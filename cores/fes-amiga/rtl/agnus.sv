@@ -83,6 +83,19 @@ module agnus
     assign frame_start = line_start && vpos == 0;
     assign int_vertb   = frame_start;
 
+    // Writes on their way into Agnus. In slot s + n, wr_*[n] is the write that
+    // was on the bus in slot s. Several registers take their value late.
+    rga_t        wr_rga  [1:4];
+    logic [15:0] wr_data [1:4];
+    logic [4:1]  wr_en;
+    always_ff @(posedge clk)
+        if (rst) wr_en <= '0;
+        else if (cck_end) begin
+            wr_en <= {wr_en[3:1], rga_we};
+            wr_rga[1] <= rga; wr_data[1] <= cdb;
+            for (int i = 2; i <= 4; i++) begin wr_rga[i] <= wr_rga[i-1]; wr_data[i] <= wr_data[i-1]; end
+        end
+
     // Slot charts. ------------------------------------------------------------
     logic [2:0] dsk_q;
     logic [3:0] aud_q, aud_rst_q;
@@ -104,15 +117,22 @@ module agnus
 
     // Bitplanes. Fetches run in units of eight slots. A unit that starts at or
     // after DDFSTOP is the last one, and adds the modulos.
-    logic       ddf_run, ddf_stop_seen, ddf_last, vdiw;
+    logic       ddf_run, ddf_stop_seen, ddf_last, ddf_open, vdiw;
     logic [2:0] ddf_cnt;
     wire hires = bplcon0[15];
     wire [2:0] bpu = bplcon0[14:12];
     wire bpl_dma = dmaen && dmacon[8] && vdiw && !vblank;
-    wire ddf_match = hpos == {ddfstrt[7:2], 2'b00} && hpos >= 8'h18 && hpos < 8'hD8;
+    // Both take a new value four slots after the write. In the slot where
+    // DDFSTRT changes neither the old nor the new value matches.
+    wire ddfstrt_wr = wr_en[4] && wr_rga[4] == R_DDFSTRT;
+    wire ddfstop_wr = wr_en[4] && wr_rga[4] == R_DDFSTOP;
+    // A fetch can start once slot 18 has gone by since the last one ended. When
+    // DDFSTRT lies before 18 that is true in every second line only.
+    wire ddf_match = hpos == {ddfstrt[7:2], 2'b00} && !ddfstrt_wr && (ddf_open || hpos == 8'h18);
     wire ddf_active = ddf_run || (ddf_match && bpl_dma);
     wire [2:0] ddf_pos = ddf_run ? ddf_cnt : 3'd0;
-    wire stop_now = ddf_stop_seen || hpos == {ddfstop[7:2], 2'b00} || hpos == 8'hD8;
+    // A stop in the slot that starts the fetch is not seen.
+    wire stop_now = ddf_run && (ddf_stop_seen || hpos == {ddfstop[7:2], 2'b00} || hpos == 8'hD8);
     wire unit_last = ddf_pos == 0 ? stop_now : ddf_last;
     logic [2:0] bpl_plane;      // 1..6, 0 for none
     always_comb begin
@@ -134,7 +154,7 @@ module agnus
 
     always_ff @(posedge clk)
         if (rst) begin
-            {ddf_run, ddf_stop_seen, ddf_last, vdiw} <= '0; ddf_cnt <= '0;
+            {ddf_run, ddf_stop_seen, ddf_last, ddf_open, vdiw} <= '0; ddf_cnt <= '0;
         end else begin
             if (phase0 && hpos == 0) begin
                 if (vpos == {1'b0, diw_v0}) vdiw <= 1'b1;
@@ -142,12 +162,14 @@ module agnus
                 if (vpos == 0) vdiw <= 1'b0;
             end
             if (cck_end) begin
+                if (hpos == 8'h18) ddf_open <= 1'b1;
                 if (line_end) {ddf_run, ddf_stop_seen, ddf_last} <= '0;
                 else if (ddf_active) begin
                     ddf_cnt  <= ddf_pos + 3'd1;
                     ddf_last <= unit_last;
-                    ddf_run  <= !(ddf_pos == 3'd7 && unit_last);
-                    if (stop_now) ddf_stop_seen <= 1'b1;
+                    ddf_stop_seen <= stop_now;
+                    if (ddf_pos == 3'd7 && unit_last) {ddf_run, ddf_stop_seen, ddf_open} <= '0;
+                    else ddf_run <= 1'b1;
                 end
             end
         end
@@ -317,14 +339,14 @@ module agnus
                 spr_ctl_q <= spr_ctl_1; spr_data_q <= spr_data_1;
                 spr_on[spr_n] <= spr_data_1 && !vblank;
             end
+            if (ddfstrt_wr) ddfstrt <= wr_data[4][7:0];
+            if (ddfstop_wr) ddfstop <= wr_data[4][7:0];
             if (reg_commit) begin
                 case (rga)
                     R_DMACON:  dmacon  <= cdb[15] ? dmacon | cdb[10:0] : dmacon & ~cdb[10:0];
                     R_BPLCON0: bplcon0 <= cdb;
                     R_BPL1MOD: bpl1mod <= cdb;
                     R_BPL2MOD: bpl2mod <= cdb;
-                    R_DDFSTRT: ddfstrt <= cdb[7:0];
-                    R_DDFSTOP: ddfstop <= cdb[7:0];
                     R_DIWSTRT: diw_v0  <= cdb[15:8];
                     R_DIWSTOP: diw_v1  <= cdb[15:8];
                     R_DSKPTH:  dskpt[18:16] <= cdb[2:0];
