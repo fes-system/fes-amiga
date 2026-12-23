@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// OCS Agnus: beam, DMA slot arbitration, address generation, Copper, blitter.
+//
+// Slot owners, in order of priority:
+//   refresh   E2, 1, 3, 5 (slot 1 carries the line strobe for Denise)
+//   disk      7, 9, B
+//   audio     D, F, 11, 13
+//   bitplanes as DDFSTRT/DDFSTOP place them; they displace sprites
+//   sprites   15 + 4n and 17 + 4n
+//   Copper    even slots
+//   blitter   any slot
+//   CPU       any slot nobody else took
+module agnus
+    import amiga_pkg::*;
+(
+    input  logic        clk, rst,
+    input  logic [2:0]  phase,
+    input  logic        ntsc,
+    // CPU side, from Gary: a cycle for chip RAM, slow RAM or custom registers
+    // that was pending at the end of the previous slot.
+    input  logic        cpu_req,
+    input  logic        cpu_is_reg,
+    input  logic        cpu_we,
+    input  logic [1:0]  cpu_be,
+    input  logic [19:1] cpu_addr,     // bit 19 selects slow RAM
+    output logic        cpu_grant,    // phase 1 to the next phase 0
+    // Paula's DMA requests, sampled at the start of each line.
+    input  logic [2:0]  dsk_req,
+    input  logic        dsk_write,    // disk DMA reads RAM (writing a track)
+    input  logic [3:0]  aud_req,
+    input  logic [3:0]  aud_rst,      // reload the channel pointer after the fetch
+    output logic        dma_latch,    // the requests above were just sampled
+    // Chip bus.
+    output rga_t        rga,
+    output logic        rga_we,       // the register on rga is written this slot
+    output logic        rga_dma,      // rga was driven by a DMA channel
+    output logic        mem_req,      // one clock, phase 1
+    output logic        mem_cyc, mem_we,
+    output logic [1:0]  mem_be,
+    output logic [19:1] mem_addr,
+    output logic [15:0] blt_dout,
+    output logic        blt_drive,    // the slot's data comes from the blitter
+    output logic        dsk_drive,    // the slot's data comes from Paula
+    input  logic [15:0] cdb,
+    output logic [15:0] reg_dout,
+    // Status.
+    output logic [7:0]  hpos,
+    output logic [8:0]  vpos,
+    output logic        int_vertb, int_blit,
+    output logic        dma_aud_dsk_en, output logic [4:0] dmacon_low,
+    output logic        hsync_n, vsync_n, csync_n, hblank, vblank, lof,
+    output logic        line_start, frame_start,
+    output logic [3:0]  slot_owner    // for debug and tests
+);
+    logic rga_we_raw;
+    typedef enum logic [3:0] {
+        O_FREE, O_REFRESH, O_DISK, O_AUDIO, O_BPL, O_SPR, O_COP, O_BLT, O_CPU, O_BLOCK
+    } owner_t;
+
+    wire phase0  = phase == 3'd0;
+    wire cck_end = phase == 3'd7;
+
+    // DMACON and display-fetch registers.
+    logic [10:0] dmacon;
+    logic [15:0] bplcon0, bpl1mod, bpl2mod;
+    logic [7:0]  ddfstrt, ddfstop, diw_v0, diw_v1;
+    logic        reg_commit;
+    assign reg_commit = rga_we;
+    wire dmaen = dmacon[9];
+    assign dma_aud_dsk_en = dmaen;
+    assign dmacon_low     = dmacon[4:0];
+    wire lace = bplcon0[2];
+
+    logic line_end, frame_end, vblank_last, lol, blit_busy, blit_zero;
+    logic [15:0] vposr, vhposr;
+    agnus_beam beam (.clk, .rst, .cck_end, .ntsc, .rga, .reg_we(reg_commit), .cdb, .lace,
+        .hpos, .vpos, .lof, .lol, .line_end, .frame_end, .vposr, .vhposr,
+        .vblank, .vblank_last, .vsync_n, .hsync_n, .csync_n, .hblank);
+
+    assign line_start  = phase0 && hpos == 0;
+    assign frame_start = line_start && vpos == 0;
+    assign int_vertb   = frame_start;
+
+    // Slot charts. ------------------------------------------------------------
+    logic [2:0] dsk_q;
+    logic [3:0] aud_q, aud_rst_q;
+    logic       dskw_q;
+    assign dma_latch = cck_end && hpos == 8'd5;
+    always_ff @(posedge clk)
+        if (rst) {dsk_q, aud_q, aud_rst_q, dskw_q} <= '0;
+        else if (dma_latch) begin
+            dsk_q <= (dmaen && dmacon[4]) ? dsk_req : 3'd0;
+            aud_q <= dmaen ? (aud_req & dmacon[3:0]) : 4'd0;
+            aud_rst_q <= aud_rst; dskw_q <= dsk_write;
+        end
+
+    wire refresh = hpos == 8'd1 || hpos == 8'd3 || hpos == 8'd5 || hpos == 8'hE2;
+    wire disk = (hpos == 8'h07 && dsk_q[0]) || (hpos == 8'h09 && dsk_q[1]) || (hpos == 8'h0B && dsk_q[2]);
+    wire [7:0] aud_off = hpos - 8'h0D;
+    wire [1:0] aud_ch  = aud_off[2:1];
+    wire audio = aud_off < 8'd8 && !aud_off[0] && aud_q[aud_ch];
+
+    // Bitplanes. Fetches run in units of eight slots. A unit that starts at or
+    // after DDFSTOP is the last one, and adds the modulos.
+    logic       ddf_run, ddf_stop_seen, ddf_last, vdiw;
+    logic [2:0] ddf_cnt;
+    wire hires = bplcon0[15];
+    wire [2:0] bpu = bplcon0[14:12];
+    wire bpl_dma = dmaen && dmacon[8] && vdiw && !vblank;
+    wire ddf_match = hpos == {ddfstrt[7:2], 2'b00} && hpos >= 8'h18 && hpos < 8'hD8;
+    wire ddf_active = ddf_run || (ddf_match && bpl_dma);
+    wire [2:0] ddf_pos = ddf_run ? ddf_cnt : 3'd0;
+    wire stop_now = ddf_stop_seen || hpos == {ddfstop[7:2], 2'b00} || hpos == 8'hD8;
+    wire unit_last = ddf_pos == 0 ? stop_now : ddf_last;
+    logic [2:0] bpl_plane;      // 1..6, 0 for none
+    always_comb begin
+        bpl_plane = 3'd0;
+        if (hires)
+            case (ddf_pos[1:0]) 2'd0: bpl_plane = 3'd4; 2'd1: bpl_plane = 3'd2; 2'd2: bpl_plane = 3'd3; default: bpl_plane = 3'd1; endcase
+        else
+            case (ddf_pos)
+                3'd1: bpl_plane = 3'd4; 3'd2: bpl_plane = 3'd6; 3'd3: bpl_plane = 3'd2;
+                3'd5: bpl_plane = 3'd3; 3'd6: bpl_plane = 3'd5; 3'd7: bpl_plane = 3'd1;
+                default: bpl_plane = 3'd0;
+            endcase
+        // Seven planes in low resolution fetch four. High resolution has no
+        // slots for more than four.
+        if (bpl_plane > ((bpu == 3'd7 || (hires && bpu > 3'd4)) ? 3'd4 : bpu)) bpl_plane = 3'd0;
+    end
+    wire bpl = ddf_active && bpl_dma && bpl_plane != 0;
+    wire bpl_mod_now = unit_last && (!hires || ddf_pos[2]);
+
+    always_ff @(posedge clk)
+        if (rst) begin
+            {ddf_run, ddf_stop_seen, ddf_last, vdiw} <= '0; ddf_cnt <= '0;
+        end else begin
+            if (phase0 && hpos == 0) begin
+                if (vpos == {1'b0, diw_v0}) vdiw <= 1'b1;
+                if (vpos == {~diw_v1[7], diw_v1}) vdiw <= 1'b0;
+                if (vpos == 0) vdiw <= 1'b0;
+            end
+            if (cck_end) begin
+                if (line_end) {ddf_run, ddf_stop_seen, ddf_last} <= '0;
+                else if (ddf_active) begin
+                    ddf_cnt  <= ddf_pos + 3'd1;
+                    ddf_last <= unit_last;
+                    ddf_run  <= !(ddf_pos == 3'd7 && unit_last);
+                    if (stop_now) ddf_stop_seen <= 1'b1;
+                end
+            end
+        end
+
+    // Sprites.
+    logic [8:0] spr_v0 [8], spr_v1 [8];
+    logic [7:0] spr_on;
+    logic       spr_ctl_q, spr_data_q;
+    wire [7:0] spr_off = hpos - 8'h15;
+    wire [2:0] spr_n   = spr_off[4:2];
+    wire       spr_slot = spr_off < 8'd32 && !spr_off[0];
+    wire       spr_second = spr_off[1];
+    wire spr_ctl_1  = vblank_last || vpos == spr_v1[spr_n];
+    wire spr_data_1 = !spr_ctl_1 && (spr_on[spr_n] || vpos == spr_v0[spr_n]);
+    wire spr_ctl  = spr_second ? spr_ctl_q : spr_ctl_1;
+    wire spr_data = spr_second ? spr_data_q : spr_data_1;
+    wire spr = spr_slot && dmaen && dmacon[5] && (!vblank || vblank_last) && (spr_ctl || spr_data);
+
+    // Copper and blitter. -----------------------------------------------------
+    logic cop_req, cop_fetch, blt_run, blt_need, blt_mem_we;
+    rga_t cop_dest, blt_dest;
+    logic [18:1] cop_pc, blt_addr;
+    owner_t owner, owner_q;
+    logic   blt_step, blt_step_q, blt_mem_q;
+
+    agnus_copper copper (.clk, .rst, .cck_end, .enable(dmaen && dmacon[7]), .hpos, .vpos,
+        .restart(vpos == 0 && hpos == 0), .blit_busy, .rga, .reg_we(reg_commit), .cdb,
+        .req(cop_req), .fetch(cop_fetch), .grant(owner_q == O_COP), .dest(cop_dest), .pc(cop_pc));
+
+    agnus_blitter blitter (.clk, .rst, .phase0, .cck_end, .enable(dmaen && dmacon[6]),
+        .rga, .reg_we(reg_commit), .cdb, .run(blt_run), .need_bus(blt_need), .step(blt_step_q),
+        .dest(blt_dest), .mem_we(blt_mem_we), .addr(blt_addr), .dout(blt_dout),
+        .busy(blit_busy), .zero(blit_zero), .done(int_blit));
+
+    // Arbitration, in phase 0. ------------------------------------------------
+    logic [1:0] cpu_denied;
+    wire fixed_dma = refresh | disk | audio | bpl | spr;
+    // The Copper cannot use slot E0, but its request still blocks it.
+    wire cop_now = cop_req && !fixed_dma;
+    wire blt_yield = cpu_req && !dmacon[10] && cpu_denied == 2'd3;
+    always_comb begin
+        blt_step = 1'b0;
+        if      (refresh) owner = O_REFRESH;
+        else if (disk)    owner = O_DISK;
+        else if (audio)   owner = O_AUDIO;
+        else if (bpl)     owner = O_BPL;
+        else if (spr)     owner = O_SPR;
+        else if (cop_now) owner = hpos == 8'hE0 ? O_BLOCK : O_COP;
+        else if (blt_run && blt_need && !blt_yield) begin owner = O_BLT; blt_step = 1'b1; end
+        else begin
+            // An idle blitter step goes by while the CPU may use the slot.
+            blt_step = blt_run && !blt_need;
+            owner = cpu_req ? O_CPU : O_FREE;
+        end
+    end
+
+    // Address generation. -----------------------------------------------------
+    logic [18:1] bplpt [6], sprpt [8], audpt [4], audlc [4], dskpt;
+    rga_t        next_rga;
+    logic        next_mem, next_memw, next_regw;
+    logic [19:1] next_addr;
+    wire [2:0]   bpl_i = bpl_plane - 3'd1;
+    always_comb begin
+        next_rga = R_NONE; next_mem = 1'b0; next_memw = 1'b0; next_regw = 1'b0;
+        next_addr = {1'b0, cop_pc};
+        case (owner)
+            O_REFRESH: if (hpos == 8'd1) begin
+                next_regw = 1'b1;
+                next_rga = !vblank ? R_STRHOR : (vpos < 9'd9) ? R_STREQU : R_STRVBL;
+            end else if (hpos == 8'd3 && lol) begin
+                next_regw = 1'b1; next_rga = R_STRLONG;
+            end
+            O_DISK: begin
+                next_mem = 1'b1; next_memw = !dskw_q; next_addr = {1'b0, dskpt};
+                next_rga = dskw_q ? R_DSKDAT : R_DSKDATR; next_regw = dskw_q;
+            end
+            O_AUDIO: begin
+                next_mem = 1'b1; next_addr = {1'b0, audpt[aud_ch]}; next_regw = 1'b1;
+                next_rga = R_AUD0 + {3'd0, aud_ch, 3'd5};
+            end
+            O_BPL: begin
+                next_mem = 1'b1; next_addr = {1'b0, bplpt[bpl_i]}; next_regw = 1'b1;
+                next_rga = R_BPL1DAT + {5'd0, bpl_i};
+            end
+            O_SPR: begin
+                next_mem = 1'b1; next_addr = {1'b0, sprpt[spr_n]}; next_regw = 1'b1;
+                next_rga = R_SPR0POS + {3'd0, spr_n, spr_data, spr_second};
+            end
+            O_COP: if (cop_fetch) begin
+                next_mem = 1'b1; next_rga = cop_dest; next_regw = cop_dest != R_COPINS;
+            end
+            O_BLT: begin
+                next_mem = 1'b1; next_memw = blt_mem_we; next_addr = {1'b0, blt_addr};
+                next_rga = blt_dest; next_regw = !blt_mem_we;
+            end
+            O_CPU: begin
+                next_mem = !cpu_is_reg; next_memw = cpu_we && !cpu_is_reg;
+                next_addr = cpu_addr;
+                if (cpu_is_reg) begin next_rga = cpu_addr[8:1]; next_regw = cpu_we; end
+            end
+            default: ;
+        endcase
+    end
+
+    always_ff @(posedge clk) begin
+        mem_req <= 1'b0;
+        if (rst) begin
+            owner_q <= O_FREE; rga <= R_NONE; rga_we_raw <= 1'b0; rga_dma <= 1'b0;
+            {mem_cyc, mem_we, blt_step_q, blt_mem_q} <= '0; mem_be <= '0; mem_addr <= '0;
+            cpu_denied <= '0;
+        end else if (phase0) begin
+            owner_q  <= owner;
+            rga      <= next_rga; rga_we_raw <= next_regw;
+            rga_dma  <= owner != O_CPU;
+            mem_req  <= next_mem; mem_cyc <= next_mem; mem_we <= next_memw;
+            mem_be   <= owner == O_CPU ? cpu_be : 2'b11;
+            mem_addr <= next_addr;
+            blt_step_q <= blt_step;
+            blt_mem_q  <= owner == O_BLT && blt_mem_we;
+            if (!cpu_req || owner == O_CPU) cpu_denied <= '0;
+            else if (cpu_denied != 2'd3) cpu_denied <= cpu_denied + 2'd1;
+        end
+    end
+    assign rga_we    = rga_we_raw & cck_end;
+    assign cpu_grant = owner_q == O_CPU;
+    assign blt_drive = blt_mem_q;
+    assign dsk_drive = owner_q == O_DISK && !dskw_q;
+    assign slot_owner = owner_q;
+
+    // Pointer updates and register writes, at the end of the slot. ------------
+    function automatic logic [18:1] sext(input logic [15:0] m);
+        return {{3{m[15]}}, m[15:1]};
+    endfunction
+    wire [7:0] ro = {rga[8:2], 1'b0};
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            dmacon <= '0; bplcon0 <= '0; bpl1mod <= '0; bpl2mod <= '0;
+            ddfstrt <= '0; ddfstop <= '0; diw_v0 <= '0; diw_v1 <= '0;
+            spr_on <= '0; spr_ctl_q <= 1'b0; spr_data_q <= 1'b0; dskpt <= '0;
+            for (int i = 0; i < 6; i++) bplpt[i] <= '0;
+            for (int i = 0; i < 8; i++) begin sprpt[i] <= '0; spr_v0[i] <= '0; spr_v1[i] <= '0; end
+            for (int i = 0; i < 4; i++) begin audpt[i] <= '0; audlc[i] <= '0; end
+        end else if (cck_end) begin
+            case (owner_q)
+                O_DISK:  dskpt <= dskpt + 18'd1;
+                O_AUDIO: audpt[aud_ch] <= aud_rst_q[aud_ch] ? audlc[aud_ch] : audpt[aud_ch] + 18'd1;
+                O_BPL:   bplpt[bpl_i] <= bplpt[bpl_i] + 18'd1 +
+                             (bpl_mod_now ? sext(bpl_i[0] ? bpl2mod : bpl1mod) : 18'd0);
+                O_SPR:   sprpt[spr_n] <= sprpt[spr_n] + 18'd1;
+                default: ;
+            endcase
+            if (spr_slot && !spr_second) begin
+                spr_ctl_q <= spr_ctl_1; spr_data_q <= spr_data_1;
+                spr_on[spr_n] <= spr_data_1 && !vblank;
+            end
+            if (reg_commit) begin
+                case (rga)
+                    R_DMACON:  dmacon  <= cdb[15] ? dmacon | cdb[10:0] : dmacon & ~cdb[10:0];
+                    R_BPLCON0: bplcon0 <= cdb;
+                    R_BPL1MOD: bpl1mod <= cdb;
+                    R_BPL2MOD: bpl2mod <= cdb;
+                    R_DDFSTRT: ddfstrt <= cdb[7:0];
+                    R_DDFSTOP: ddfstop <= cdb[7:0];
+                    R_DIWSTRT: diw_v0  <= cdb[15:8];
+                    R_DIWSTOP: diw_v1  <= cdb[15:8];
+                    R_DSKPTH:  dskpt[18:16] <= cdb[2:0];
+                    R_DSKPTL:  dskpt[15:1]  <= cdb[15:1];
+                    default: ;
+                endcase
+                // BPLxPT 0E0-0F6, SPRxPT 120-13E, AUDxLC 0A0/B0/C0/D0.
+                for (int i = 0; i < 6; i++) if (ro == (R_BPL1PTH + 8'(2 * i))) begin
+                    if (rga[1]) bplpt[i][15:1] <= cdb[15:1]; else bplpt[i][18:16] <= cdb[2:0];
+                end
+                for (int i = 0; i < 8; i++) if (ro == (R_SPR0PTH + 8'(2 * i))) begin
+                    if (rga[1]) sprpt[i][15:1] <= cdb[15:1]; else sprpt[i][18:16] <= cdb[2:0];
+                end
+                for (int i = 0; i < 4; i++) if (ro == (R_AUD0 + 8'(8 * i))) begin
+                    if (rga[1]) audlc[i][15:1] <= cdb[15:1]; else audlc[i][18:16] <= cdb[2:0];
+                end
+                // Agnus keeps its own copy of the sprite vertical positions.
+                for (int i = 0; i < 8; i++) begin
+                    if (rga == (R_SPR0POS + 8'(4 * i))) spr_v0[i][7:0] <= cdb[15:8];
+                    if (rga == (R_SPR0POS + 8'(4 * i + 1))) begin
+                        spr_v1[i] <= {cdb[1], cdb[15:8]};
+                        spr_v0[i][8] <= cdb[2];
+                    end
+                end
+            end
+        end
+    end
+
+    always_comb begin
+        reg_dout = '0;
+        case (rga)
+            R_DMACONR: reg_dout = {1'b0, blit_busy, blit_zero, 2'b00, dmacon};
+            R_VPOSR:   reg_dout = vposr;
+            R_VHPOSR:  reg_dout = vhposr;
+            default: ;
+        endcase
+    end
+    wire unused = &{1'b0, frame_end, bplcon0[11:3], bplcon0[1:0]};
+endmodule
