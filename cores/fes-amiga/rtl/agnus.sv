@@ -180,9 +180,15 @@ module agnus
     wire cop_e0   = !lol && hpos == 8'hE0;
     wire cop_turn = lol ? !hpos[0] : hpos[7:5] == 3'd7 ? hpos == 8'hE1 : !hpos[0];
 
-    agnus_copper copper (.clk, .rst, .cck_end, .enable(dmaen && dmacon[7]), .hpos, .last_slot, .vpos(vpos[7:0]),
-        .restart(frame_end), .blit_busy, .rga, .reg_we(reg_commit), .cdb,
-        .active(cop_active), .fetch(cop_fetch), .no_wait(cop_no_wait), .step(cop_step_q), .dest(cop_dest), .pc(cop_pc));
+    // Switched off in slot t the Copper still has slot t + 1; switched on, its
+    // first slot is t + 4 at the earliest.
+    logic [2:0] cop_en;
+    always_ff @(posedge clk)
+        if (rst) cop_en <= '0;
+        else if (cck_end) cop_en <= {cop_en[1:0], dmaen && dmacon[7]};
+    agnus_copper copper (.clk, .rst, .cck_end, .enable(&cop_en), .hpos, .last_slot, .vpos(vpos[7:0]),
+        .restart(frame_end), .turn(cop_turn), .blit_busy, .rga, .reg_we(reg_commit), .cdb,
+        .active(cop_active), .fetch(cop_fetch),  .no_wait(cop_no_wait), .step(cop_step_q), .dest(cop_dest), .pc(cop_pc));
 
     agnus_blitter blitter (.clk, .rst, .phase0, .cck_end, .enable(dmaen && dmacon[6]),
         .rga, .reg_we(reg_commit), .cdb, .run(blt_run), .need_bus(blt_need), .step(blt_step_q),
@@ -192,7 +198,7 @@ module agnus
     // Arbitration, in phase 0. ------------------------------------------------
     logic [1:0] cpu_denied;
     wire fixed_dma = refresh | disk | audio | bpl | spr;
-    assign cop_step = cop_active && cop_turn && (!fixed_dma || cop_no_wait);
+    assign cop_step = cop_active && (cop_no_wait ? cop_turn || cop_e0 : cop_turn && !fixed_dma);
     wire blt_yield = cpu_req && !dmacon[10] && cpu_denied == 2'd3;
     always_comb begin
         blt_step = 1'b0;
@@ -201,7 +207,7 @@ module agnus
         else if (audio)   owner = O_AUDIO;
         else if (bpl)     owner = O_BPL;
         else if (spr)     owner = O_SPR;
-        else if (cop_step && cop_fetch) owner = O_COP;
+        else if (cop_step && cop_fetch) owner = O_COP;     // no fixed DMA here
         else if (cop_active && cop_fetch && cop_e0) owner = O_BLOCK;
         else if (blt_run && blt_need && !blt_yield) begin owner = O_BLT; blt_step = 1'b1; end
         else begin

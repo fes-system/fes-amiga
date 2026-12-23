@@ -8,10 +8,15 @@
 // it passes. A SKIP evaluates it one step later than that, while the first word
 // of the next instruction is fetched.
 //
-// A jump throws two steps away before the first fetch from the new address.
-// They keep the bus, except the first one if the Copper was waiting, and the
-// second one goes by even if the slot is taken. The restart at the top of the
-// frame throws one step away, in slot 0.
+// A strobe costs two more steps before the first fetch from the new address:
+//   written by the Copper  the first goes by even if the slot is taken, the
+//                          second needs a free one; both keep the bus
+//   by the CPU while the Copper waits or is stopped
+//                          the same, but they leave the bus alone, and if the
+//                          strobe is in one of the Copper's own slots that was
+//                          the first step already
+//   by the CPU otherwise   as if the Copper had written it in its next slot
+// The restart at the top of the frame costs one step, in slot 0.
 module agnus_copper
     import amiga_pkg::*;
 (
@@ -21,19 +26,20 @@ module agnus_copper
     input  logic [7:0]  hpos, last_slot,
     input  logic [7:0]  vpos,
     input  logic        restart,       // last slot of the frame
+    input  logic        turn,          // this is one of the Copper's slots
     input  logic        blit_busy,
     input  rga_t        rga,
     input  logic        reg_we,
     input  logic [15:0] cdb,
     output logic        active,        // has a step to take
     output logic        fetch,         // and it occupies the bus
-    output logic        no_wait,       // and it goes by even if the slot is taken
+    output logic        no_wait,       // and it goes by even if it cannot have the slot
     input  logic        step,          // takes it in this slot (held to cck_end)
     output rga_t        dest,          // register the fetched word goes to
     output logic [18:1] pc
 );
     typedef enum logic [3:0] {
-        S_HALT, S_JUMP0, S_JUMP1, S_JUMP2, S_FETCH1, S_FETCH2, S_DECODE, S_WAIT, S_SKIP
+        S_HALT, S_JUMP0, S_JUMP1, S_JUMP2, S_QUIET1, S_QUIET2, S_FETCH1, S_FETCH2, S_DECODE, S_WAIT, S_SKIP
     } state_t;
     state_t state;
     logic [18:1] lc1, lc2;
@@ -41,9 +47,9 @@ module agnus_copper
     logic        danger, skip, skip_cmp, target;
 
     assign fetch   = state == S_FETCH1 || state == S_FETCH2 || state == S_JUMP1 || state == S_JUMP2;
-    assign no_wait = state == S_JUMP2;
+    assign no_wait = state == S_JUMP0 || state == S_JUMP1 || state == S_QUIET1;
     assign active  = enable && state != S_HALT;
-    wire   waiting = state == S_DECODE || state == S_WAIT || state == S_SKIP;
+    wire   idle = state == S_HALT || state == S_DECODE || state == S_WAIT || state == S_SKIP;
 
     // Register protection: below 40 never (OCS), 40-7E only with CDANG.
     wire legal = ir1[8:1] >= 8'h40 || (danger && ir1[8:1] >= 8'h20);
@@ -71,8 +77,10 @@ module agnus_copper
         end else if (cck_end) begin
             if (step)
                 case (state)
-                    S_JUMP0, S_JUMP1: state <= S_JUMP2;
-                    S_JUMP2: begin pc <= target ? lc2 : lc1; state <= S_FETCH1; end
+                    S_JUMP0:  state <= S_JUMP1;
+                    S_JUMP1:  state <= S_JUMP2;
+                    S_QUIET1: state <= S_QUIET2;
+                    S_JUMP2, S_QUIET2: begin pc <= target ? lc2 : lc1; state <= S_FETCH1; end
                     S_FETCH1: begin
                         ir1 <= cdb; pc <= pc + 18'd1; state <= S_FETCH2;
                         if (skip_cmp) skip <= cond;
@@ -106,7 +114,9 @@ module agnus_copper
             // The strobes act on reads as well as writes.
             if (rga == R_COPJMP1 || rga == R_COPJMP2) begin
                 target <= rga == R_COPJMP2;
-                state  <= waiting ? S_JUMP0 : S_JUMP1;
+                if (step && state == S_FETCH2) state <= S_JUMP1;
+                else if (idle)                 state <= turn ? S_QUIET2 : S_QUIET1;
+                else                           state <= turn ? S_JUMP1 : S_JUMP0;
                 skip   <= 1'b0; skip_cmp <= 1'b0;
             end
             if (restart) begin

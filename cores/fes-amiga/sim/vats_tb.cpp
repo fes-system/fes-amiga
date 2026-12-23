@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs one bare-metal test program on the simulated A500 and saves a frame.
 //   vats_tb --boot shim.bin --adf test.adf --out frame.bin [--frames N]
-//           [--ntsc] [--user] [--slots V] [--ram chip.bin]
+//           [--ntsc] [--user] [--slots V] [--find R] [--ram chip.bin]
 // The program is the payload of the ADF's boot block: the bench reads the
 // load address, offset and length from it and puts the payload in chip RAM.
 // --slots prints who owned each slot of line V and which registers were
-// written; --ram saves the chip RAM at the end.
+// written. --find prints the owners of the slots around every access to
+// register R (an offset such as 0x88). --ram saves the chip RAM at the end.
 #include "Va500_sim_top.h"
 #include "Va500_sim_top___024root.h"
 #include "verilated.h"
@@ -29,7 +30,7 @@ static uint32_t be32(const uint8_t *p) { return p[0] << 24 | p[1] << 16 | p[2] <
 
 int main(int argc, char **argv) {
     std::string boot, adf, out, ramfile;
-    int frames = 12, slots = -1; bool ntsc = false; uint16_t sr = 0x2000;
+    int frames = 12, slots = -1, find = -1; bool ntsc = false; uint16_t sr = 0x2000;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--boot") boot = argv[++i];
@@ -38,6 +39,7 @@ int main(int argc, char **argv) {
         else if (a == "--ram") ramfile = argv[++i];
         else if (a == "--frames") frames = atoi(argv[++i]);
         else if (a == "--slots") slots = strtol(argv[++i], nullptr, 0);
+        else if (a == "--find") find = strtol(argv[++i], nullptr, 0);
         else if (a == "--ntsc") ntsc = true;
         else if (a == "--user") sr = 0;
     }
@@ -74,7 +76,8 @@ int main(int argc, char **argv) {
     std::vector<uint16_t> img(912 * 320, 0);
     int frame = 0, last_v = 0;
     static const char *own = ".RDABSCbc#";
-    std::string chart;
+    std::string chart, recent;
+    int after = 0;
     for (uint64_t n = 0;; n++) {
         t->clk = 0; t->eval();
         if (n == 64) t->rst = 0;
@@ -85,6 +88,18 @@ int main(int argc, char **argv) {
             if (frame == frames - 1) {
                 // One sample per 14 MHz pixel.
                 if (t->phase & 1) img[v * 912 + t->video_x] = t->rgb;
+                if (find >= 0 && t->phase == 7) {
+                    recent += own[t->dbg_owner];
+                    if (recent.size() > 16) recent.erase(0, 1);
+                    if (t->dbg_rga * 2 == find) {
+                        printf("line %3d slot %02x %c data %04x  %s|", v, t->dbg_hpos, own[t->dbg_owner],
+                               t->dbg_cdb, recent.c_str());
+                        after = 24;
+                    } else if (after) {
+                        putchar(own[t->dbg_owner]);
+                        if (!--after) putchar('\n');
+                    }
+                }
                 if (v == slots && t->phase == 5) {
                     if (t->dbg_hpos == 0) chart.clear();
                     chart += own[t->dbg_owner];
