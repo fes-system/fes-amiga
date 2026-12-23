@@ -3,8 +3,8 @@
 //
 // hpos counts chip-bus slots using the slot numbers of the published DMA
 // charts: refresh owns slots 1, 3, 5 and E2, and DDFSTRT = 38 starts a fetch
-// in slot 38. The counter software reads in VHPOSR runs four slots ahead of
-// that, and its line number changes when it reaches 2.
+// in slot 38. The counter itself runs ahead of the chart: a 68000 that reads
+// VHPOSR in slot s gets s + 5, and the line number changes when that is 2.
 //
 // PAL: every line has 227 slots, 312 or 313 lines.
 // NTSC: lines alternate between 227 and 228 slots, 262 or 263 lines.
@@ -18,7 +18,7 @@ module agnus_beam
     input  logic        reg_we,
     input  logic [15:0] cdb,
     input  logic        lace,
-    output logic [7:0]  hpos,
+    output logic [7:0]  hpos, last_slot,
     output logic [8:0]  vpos,
     output logic        lof, lol,
     output logic        line_end, frame_end,
@@ -27,7 +27,7 @@ module agnus_beam
     output logic        vblank_last,  // sprite control words load on this line
     output logic        vsync_n, hsync_n, csync_n, hblank
 );
-    wire [7:0] last_slot = (ntsc && lol) ? 8'd227 : 8'd226;
+    assign last_slot = (ntsc && lol) ? 8'd227 : 8'd226;
     wire [8:0] last_line = ntsc ? (lof ? 9'd262 : 9'd261) : (lof ? 9'd312 : 9'd311);
     assign line_end  = hpos == last_slot;
     assign frame_end = line_end && vpos == last_line;
@@ -48,7 +48,7 @@ module agnus_beam
             end
             if (reg_we && rga == R_VHPOSW) begin
                 vpos[7:0] <= cdb[15:8];
-                hpos <= cdb[7:0] >= 8'd3 ? cdb[7:0] - 8'd3 : 8'd0;
+                hpos <= cdb[7:0] >= 8'd4 ? cdb[7:0] - 8'd4 : 8'd0;
             end
         end
     end
@@ -56,7 +56,7 @@ module agnus_beam
     // Counter as software sees it.
     logic [8:0] h_ahead, v_ahead;
     always_comb begin
-        h_ahead = {1'b0, hpos} + 9'd4;
+        h_ahead = {1'b0, hpos} + 9'd5;
         v_ahead = vpos;
         if (h_ahead > {1'b0, last_slot}) begin
             h_ahead = h_ahead - {1'b0, last_slot} - 9'd1;

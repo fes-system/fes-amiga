@@ -2,12 +2,13 @@
 // OCS Agnus: beam, DMA slot arbitration, address generation, Copper, blitter.
 //
 // Slot owners, in order of priority:
-//   refresh   E2, 1, 3, 5 (slot 1 carries the line strobe for Denise)
+//   refresh   the last slot of the line, 1, 3 and 5 (slot 1 carries the line
+//             strobe for Denise)
 //   disk      7, 9, B
 //   audio     D, F, 11, 13
 //   bitplanes as DDFSTRT/DDFSTOP place them; they displace sprites
 //   sprites   15 + 4n and 17 + 4n
-//   Copper    even slots
+//   Copper    every second slot
 //   blitter   any slot
 //   CPU       any slot nobody else took
 module agnus
@@ -72,9 +73,10 @@ module agnus
     wire lace = bplcon0[2];
 
     logic line_end, frame_end, vblank_last, lol, blit_busy, blit_zero;
+    logic [7:0]  last_slot;
     logic [15:0] vposr, vhposr;
     agnus_beam beam (.clk, .rst, .cck_end, .ntsc, .rga, .reg_we(reg_commit), .cdb, .lace,
-        .hpos, .vpos, .lof, .lol, .line_end, .frame_end, .vposr, .vhposr,
+        .hpos, .last_slot, .vpos, .lof, .lol, .line_end, .frame_end, .vposr, .vhposr,
         .vblank, .vblank_last, .vsync_n, .hsync_n, .csync_n, .hblank);
 
     assign line_start  = phase0 && hpos == 0;
@@ -94,7 +96,7 @@ module agnus
             aud_rst_q <= aud_rst; dskw_q <= dsk_write;
         end
 
-    wire refresh = hpos == 8'd1 || hpos == 8'd3 || hpos == 8'd5 || hpos == 8'hE2;
+    wire refresh = hpos == 8'd1 || hpos == 8'd3 || hpos == 8'd5 || line_end;
     wire disk = (hpos == 8'h07 && dsk_q[0]) || (hpos == 8'h09 && dsk_q[1]) || (hpos == 8'h0B && dsk_q[2]);
     wire [7:0] aud_off = hpos - 8'h0D;
     wire [1:0] aud_ch  = aud_off[2:1];
@@ -165,15 +167,22 @@ module agnus
     wire spr = spr_slot && dmaen && dmacon[5] && (!vblank || vblank_last) && (spr_ctl || spr_data);
 
     // Copper and blitter. -----------------------------------------------------
-    logic cop_req, cop_fetch, blt_run, blt_need, blt_mem_we;
+    logic cop_active, cop_fetch, cop_no_wait, blt_run, blt_need, blt_mem_we;
     rga_t cop_dest, blt_dest;
     logic [18:1] cop_pc, blt_addr;
     owner_t owner, owner_q;
-    logic   blt_step, blt_step_q, blt_mem_q;
+    logic   cop_step, cop_step_q, blt_step, blt_step_q, blt_mem_q;
 
-    agnus_copper copper (.clk, .rst, .cck_end, .enable(dmaen && dmacon[7]), .hpos, .vpos,
-        .restart(vpos == 0 && hpos == 0), .blit_busy, .rga, .reg_we(reg_commit), .cdb,
-        .req(cop_req), .fetch(cop_fetch), .grant(owner_q == O_COP), .dest(cop_dest), .pc(cop_pc));
+    // The Copper's slots are the even ones. A line of 227 slots would put two
+    // of them side by side at its end, so there the pattern slips by one: E0
+    // is refused, and E1 and then slot 0 follow. A refused fetch still keeps
+    // everybody else out of E0.
+    wire cop_e0   = !lol && hpos == 8'hE0;
+    wire cop_turn = lol ? !hpos[0] : hpos[7:5] == 3'd7 ? hpos == 8'hE1 : !hpos[0];
+
+    agnus_copper copper (.clk, .rst, .cck_end, .enable(dmaen && dmacon[7]), .hpos, .last_slot, .vpos(vpos[7:0]),
+        .restart(frame_end), .blit_busy, .rga, .reg_we(reg_commit), .cdb,
+        .active(cop_active), .fetch(cop_fetch), .no_wait(cop_no_wait), .step(cop_step_q), .dest(cop_dest), .pc(cop_pc));
 
     agnus_blitter blitter (.clk, .rst, .phase0, .cck_end, .enable(dmaen && dmacon[6]),
         .rga, .reg_we(reg_commit), .cdb, .run(blt_run), .need_bus(blt_need), .step(blt_step_q),
@@ -183,8 +192,7 @@ module agnus
     // Arbitration, in phase 0. ------------------------------------------------
     logic [1:0] cpu_denied;
     wire fixed_dma = refresh | disk | audio | bpl | spr;
-    // The Copper cannot use slot E0, but its request still blocks it.
-    wire cop_now = cop_req && !fixed_dma;
+    assign cop_step = cop_active && cop_turn && (!fixed_dma || cop_no_wait);
     wire blt_yield = cpu_req && !dmacon[10] && cpu_denied == 2'd3;
     always_comb begin
         blt_step = 1'b0;
@@ -193,7 +201,8 @@ module agnus
         else if (audio)   owner = O_AUDIO;
         else if (bpl)     owner = O_BPL;
         else if (spr)     owner = O_SPR;
-        else if (cop_now) owner = hpos == 8'hE0 ? O_BLOCK : O_COP;
+        else if (cop_step && cop_fetch) owner = O_COP;
+        else if (cop_active && cop_fetch && cop_e0) owner = O_BLOCK;
         else if (blt_run && blt_need && !blt_yield) begin owner = O_BLT; blt_step = 1'b1; end
         else begin
             // An idle blitter step goes by while the CPU may use the slot.
@@ -234,7 +243,7 @@ module agnus
                 next_mem = 1'b1; next_addr = {1'b0, sprpt[spr_n]}; next_regw = 1'b1;
                 next_rga = R_SPR0POS + {3'd0, spr_n, spr_data, spr_second};
             end
-            O_COP: if (cop_fetch) begin
+            O_COP: begin
                 next_mem = 1'b1; next_rga = cop_dest; next_regw = cop_dest != R_COPINS;
             end
             O_BLT: begin
@@ -254,7 +263,7 @@ module agnus
         mem_req <= 1'b0;
         if (rst) begin
             owner_q <= O_FREE; rga <= R_NONE; rga_we_raw <= 1'b0; rga_dma <= 1'b0;
-            {mem_cyc, mem_we, blt_step_q, blt_mem_q} <= '0; mem_be <= '0; mem_addr <= '0;
+            {mem_cyc, mem_we, cop_step_q, blt_step_q, blt_mem_q} <= '0; mem_be <= '0; mem_addr <= '0;
             cpu_denied <= '0;
         end else if (phase0) begin
             owner_q  <= owner;
@@ -263,6 +272,7 @@ module agnus
             mem_req  <= next_mem; mem_cyc <= next_mem; mem_we <= next_memw;
             mem_be   <= owner == O_CPU ? cpu_be : 2'b11;
             mem_addr <= next_addr;
+            cop_step_q <= cop_step;
             blt_step_q <= blt_step;
             blt_mem_q  <= owner == O_BLT && blt_mem_we;
             if (!cpu_req || owner == O_CPU) cpu_denied <= '0;
@@ -346,5 +356,5 @@ module agnus
             default: ;
         endcase
     end
-    wire unused = &{1'b0, frame_end, bplcon0[11:3], bplcon0[1:0]};
+    wire unused = &{1'b0, bplcon0[11:3], bplcon0[1:0]};
 endmodule

@@ -12,14 +12,18 @@
 // Chip RAM, slow RAM and the custom registers are behind Agnus, so those
 // cycles wait for a free slot on the chip bus. Every other access, including
 // one to an empty address, ends without wait states.
+//
+// Gary does not see the function codes, so an interrupt acknowledge is an
+// ordinary read of FFFFF1 + 2 * level. The last 16 bytes of every Kickstart
+// hold the vector numbers 18 to 1F, and that is where the 68000 gets them: the
+// Amiga does not use autovectoring.
 module gary
 (
     input  logic        clk, rst,
     input  logic [2:0]  phase,
     // 68000 bus.
     input  logic [23:1] addr,
-    input  logic        as_n, uds_n, lds_n, rw,
-    input  logic [2:0]  fc,
+    input  logic        as_n,
     output logic        dtack_n, vpa_n, berr_n,
     // Configuration and overlay.
     input  logic        ovl,
@@ -31,8 +35,7 @@ module gary
     // Decodes, valid while the address strobe is low.
     output logic        sel_rom, sel_ciaa, sel_ciab, sel_none
 );
-    wire iack  = fc == 3'b111;
-    wire start = !as_n && !iack;
+    wire start = !as_n;
     wire [4:0] bank = addr[23:19];               // 512 KiB banks
 
     wire low_2m  = addr[23:21] == 3'b000;
@@ -63,7 +66,6 @@ module gary
     assign chip_addr   = {slow, addr[18:1]};
 
     assign dtack_n = !(start && (on_chip_bus ? (chip_grant || done) : !cia));
-    assign vpa_n   = as_n || !(iack || cia);
+    assign vpa_n   = !(start && cia);
     assign berr_n  = 1'b1;
-    wire unused = &{1'b0, uds_n, lds_n, rw};
 endmodule

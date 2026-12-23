@@ -107,10 +107,9 @@ module a500_machine
     logic ovl, chip_req, chip_is_reg, chip_grant;
     logic sel_rom, sel_ciaa, sel_ciab, sel_none;
     logic [19:1] chip_addr;
-    gary gary_i (.clk, .rst(chip_rst), .phase, .addr(cpu_addr), .as_n(cpu_as_n), .uds_n(cpu_uds_n),
-        .lds_n(cpu_lds_n), .rw(cpu_rw), .fc(cpu_fc), .dtack_n(cpu_dtack_n), .vpa_n(cpu_vpa_n),
-        .berr_n(cpu_berr_n), .ovl, .slow_ram, .chip_req, .chip_is_reg, .chip_addr, .chip_grant,
-        .sel_rom, .sel_ciaa, .sel_ciab, .sel_none);
+    gary gary_i (.clk, .rst(chip_rst), .phase, .addr(cpu_addr), .as_n(cpu_as_n),
+        .dtack_n(cpu_dtack_n), .vpa_n(cpu_vpa_n), .berr_n(cpu_berr_n), .ovl, .slow_ram, .chip_req,
+        .chip_is_reg, .chip_addr, .chip_grant, .sel_rom, .sel_ciaa, .sel_ciab, .sel_none);
 
     // Agnus and the chip bus. --------------------------------------------------------
     rga_t        rga;

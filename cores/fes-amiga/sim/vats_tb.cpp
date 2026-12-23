@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs one bare-metal test program on the simulated A500 and saves a frame.
 //   vats_tb --boot shim.bin --adf test.adf --out frame.bin [--frames N]
-//           [--ntsc] [--user] [--trace-line V] [--slots V]
+//           [--ntsc] [--user] [--slots V] [--ram chip.bin]
 // The program is the payload of the ADF's boot block: the bench reads the
 // load address, offset and length from it and puts the payload in chip RAM.
+// --slots prints who owned each slot of line V and which registers were
+// written; --ram saves the chip RAM at the end.
 #include "Va500_sim_top.h"
 #include "Va500_sim_top___024root.h"
 #include "verilated.h"
@@ -26,13 +28,14 @@ static std::vector<uint8_t> load(const std::string &p) {
 static uint32_t be32(const uint8_t *p) { return p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 
 int main(int argc, char **argv) {
-    std::string boot, adf, out;
+    std::string boot, adf, out, ramfile;
     int frames = 12, slots = -1; bool ntsc = false; uint16_t sr = 0x2000;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--boot") boot = argv[++i];
         else if (a == "--adf") adf = argv[++i];
         else if (a == "--out") out = argv[++i];
+        else if (a == "--ram") ramfile = argv[++i];
         else if (a == "--frames") frames = atoi(argv[++i]);
         else if (a == "--slots") slots = strtol(argv[++i], nullptr, 0);
         else if (a == "--ntsc") ntsc = true;
@@ -49,6 +52,8 @@ int main(int argc, char **argv) {
         rom[i / 2] = b[i] << 8 | b[i + 1];
         rom[(i / 2) + (1 << 17)] = rom[i / 2];
     }
+    // Interrupt vector numbers, which an Amiga reads from the end of its ROM.
+    for (int i = 0; i < 8; i++) rom[(1 << 18) - 8 + i] = 0x18 + i;
     auto d = load(adf);
     // lea dest,a5 / move.l #len,36(a1) / move.l a5,40(a1) / move.l #off,44(a1)
     uint32_t dest = 0x70000, len = 0xce00, off = 0x400;
@@ -83,7 +88,6 @@ int main(int argc, char **argv) {
                 if (v == slots && t->phase == 5) {
                     if (t->dbg_hpos == 0) chart.clear();
                     chart += own[t->dbg_owner];
-                    if (t->dbg_rga_we && 0) printf(" ");
                 }
                 if (v == slots && t->phase == 7 && t->dbg_rga_we && t->dbg_owner != 4 && t->dbg_owner != 1)
                     printf("  %02x %c %03x=%04x\n", t->dbg_hpos, own[t->dbg_owner], t->dbg_rga * 2, t->dbg_cdb);
@@ -96,6 +100,11 @@ int main(int argc, char **argv) {
     if (!out.empty()) {
         FILE *f = fopen(out.c_str(), "wb");
         fwrite(img.data(), 2, img.size(), f); fclose(f);
+    }
+    if (!ramfile.empty()) {
+        FILE *f = fopen(ramfile.c_str(), "wb");
+        for (int i = 0; i < 1 << 18; i++) { fputc(ram[i] >> 8, f); fputc(ram[i] & 0xff, f); }
+        fclose(f);
     }
     t->final();
     return 0;
