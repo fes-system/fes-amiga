@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Simulations of the FES 68000. Run from anywhere: make -C <this directory> TARGET
+#   test       all of the next five; needs only Verilator, a C++ compiler and Python
 #   lint       Verilator lint
-#   sst        SingleStepTests vectors (SST=<directory with *.json.bin>)
+#   sst        single instructions against SingleStepTests: a sample, or the full
+#              set with SST=<checkout of SingleStepTests/m68000>/v1
+#   corner     single instructions with operands that are missing there (corner.py)
 #   pins       bus protocol, interrupts, exceptions and the opcode map
 #   prog       a compiled program under random waits, interrupts and DMA
 #   prog-hex   builds prog/torture.hex again, needs an m68k gcc (CROSS=prefix)
@@ -14,8 +17,11 @@ VFLAGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM --top-modul
 SST ?= vendor/singlesteptests
 JOBS ?= $(shell nproc)
 CROSS ?= m68k-linux-gnu-
+PYTHON ?= python3
 
-.PHONY: lint sst pins prog prog-hex clean
+.PHONY: test lint sst corner pins prog prog-hex clean
+test: lint sst corner pins prog
+
 lint:
 	$(VERILATOR) --lint-only $(VFLAGS) $(SRCS)
 
@@ -27,9 +33,18 @@ $(BUILD)/sst/Vm68000: $(SRCS) sst_main.cpp $(BUILD)/steps.h
 	$(VERILATOR) --cc --exe --build -j $(JOBS) -O3 --x-assign fast --x-initial fast $(VFLAGS) --public-flat-rw \
 		-CFLAGS "-O2 -std=c++17 -I$(abspath $(BUILD))" --Mdir $(BUILD)/sst $(SRCS) $(abspath sst_main.cpp) > $(BUILD)/sst.log || { tail -40 $(BUILD)/sst.log; exit 1; }
 
+# $(call vectors,DIRECTORY,NAME) runs every vector file in a directory
+define vectors
+	@ls $(1)/*.json.bin | xargs -P $(JOBS) -n 4 $(BUILD)/sst/Vm68000 -v 0 | grep -v '^total' | sort > $(BUILD)/$(2).txt; \
+	awk '{p+=$$2; n+=$$4; if ($$2!=$$4) {bad++; print}} END {printf "$(2): %d of %d vectors pass\n", p, n; exit bad!=0 || n==0}' $(BUILD)/$(2).txt
+endef
+
 sst: $(BUILD)/sst/Vm68000
-	@ls $(SST)/*.json.bin | xargs -P $(JOBS) -n 4 $< -v 0 | grep -v '^total' | sort > $(BUILD)/sst.txt; \
-	awk '{p+=$$2; n+=$$4; if ($$2!=$$4) {bad++; print}} END {printf "%d of %d vectors pass, %d groups with failures\n", p, n, bad; exit bad!=0 || n==0}' $(BUILD)/sst.txt
+	$(call vectors,$(SST),sst)
+
+corner: $(BUILD)/sst/Vm68000
+	$(PYTHON) corner.py $(BUILD)/corner
+	$(call vectors,$(BUILD)/corner,corner)
 
 # Registers without a reset start with random values in the next two.
 PINFLAGS := -O3 --x-assign unique --x-initial unique $(VFLAGS) -CFLAGS "-O2 -std=c++17 -I$(CURDIR)"

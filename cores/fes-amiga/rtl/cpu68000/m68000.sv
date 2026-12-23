@@ -7,11 +7,13 @@
 // One clock, two enables: clk_en_p marks the rising edges of the CPU clock and
 // clk_en_n the falling edges. They must alternate and never coincide; any
 // spacing from one clk upwards works. Bus states S0, S2, S4, S6 start at
-// clk_en_p and S1, S3, S5, S7 at clk_en_n. Outputs are registered.
+// clk_en_p and S1, S3, S5, S7 at clk_en_n. Outputs are registered; FC follows
+// the start of S0 by one clk. Inputs have to be synchronous to clk.
 //
 // There are no internal tristates. bus_oe is low while the CPU has released
-// the bus (address, FC, strobes, R/W and data). reset_out and halt_out are
-// active high and mean "pull the open drain line low".
+// the bus (address, FC, strobes, R/W and data); it stays high when HALT stops
+// the CPU. reset_out and halt_out are active high and mean "pull the open
+// drain line low".
 module m68000
     import m68000_pkg::*;
 (

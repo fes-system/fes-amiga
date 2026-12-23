@@ -127,6 +127,8 @@ public:
         p->reset_in_n = 0; p->halt_in_n = 0;
         auto keep = tick; tick = nullptr;
         run(24 + 2 * extra_clocks); if (t & 1) half();
+        if (p->reset_out || p->halt_out || p->bus_oe || !(p->as_n && p->uds_n && p->lds_n && p->vma_n && p->bg_n))
+            fail("an output is active during a processor reset");
         tick = keep;
         while (!undo.empty()) { mem[undo.back().first] = undo.back().second; undo.pop_back(); }
     }
