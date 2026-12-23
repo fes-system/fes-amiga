@@ -123,13 +123,15 @@ module a500_machine
     logic [4:0]  dmacon_low;
     logic [2:0]  dsk_req;
     logic [3:0]  aud_req, aud_rst;
+    logic        beam_hsync_n, beam_vsync_n, beam_csync_n, beam_hblank, beam_vblank;
     agnus agnus_i (.clk, .rst(chip_rst), .phase, .ntsc, .cpu_req(chip_req), .cpu_is_reg(chip_is_reg),
         .cpu_we(!cpu_rw), .cpu_be({!cpu_uds_n, !cpu_lds_n}), .cpu_addr(chip_addr), .cpu_grant(chip_grant),
         .dsk_req, .dsk_write, .aud_req, .aud_rst, .dma_latch,
         .rga, .rga_we, .rga_dma, .mem_req, .mem_cyc, .mem_we, .mem_be, .mem_addr, .blt_dout,
         .blt_drive, .dsk_drive, .cdb, .reg_dout(agnus_dout), .hpos, .vpos, .int_vertb, .int_blit,
-        .dma_aud_dsk_en(dmaen), .dmacon_low, .hsync_n, .vsync_n, .csync_n, .hblank, .vblank,
-        .lof(long_field), .line_start, .frame_start, .slot_owner(dbg_owner));
+        .dma_aud_dsk_en(dmaen), .dmacon_low, .hsync_n(beam_hsync_n), .vsync_n(beam_vsync_n),
+        .csync_n(beam_csync_n), .hblank(beam_hblank), .vblank(beam_vblank), .lof(long_field), .line_start,
+        .frame_start, .slot_owner(dbg_owner));
 
     // The data bus keeps its last value when nothing drives it.
     logic [15:0] cdb_hold;
@@ -154,8 +156,14 @@ module a500_machine
     // Denise. ------------------------------------------------------------------------
     denise denise_i (.clk, .rst(chip_rst), .phase, .rga, .rga_we, .clx_read(cpu_reg_read && rga == R_CLXDAT),
         .cdb, .reg_dout(denise_dout), .joy0_n, .joy1_n, .rgb);
-    assign video_x = {hpos, phase[2:1]};
-    assign video_y = vpos;
+    // A pixel leaves Denise one slot late, so the beam signals that go with it wait too.
+    logic [7:0] video_h;
+    always_ff @(posedge clk)
+        if (cck_end) begin
+            {video_h, video_y, hblank, vblank} <= {hpos, vpos, beam_hblank, beam_vblank};
+            {hsync_n, vsync_n, csync_n} <= {beam_hsync_n, beam_vsync_n, beam_csync_n};
+        end
+    assign video_x = {video_h, phase[2:1]};
 
     // Paula. -------------------------------------------------------------------------
     logic dsk_rd_n, dsk_wd, dsk_wg, int2_n, int6_n;
@@ -190,7 +198,7 @@ module a500_machine
         .din(ciaa_din), .dout(ciaa_dout), .irq_n(int2_n),
         .pa_i({fire1_n[0], fire0_n[0], rdy_n, tk0_n, wpro_n, chng_n, 2'b11}), .pb_i(par_i),
         .pa_o(a_pa_o), .pa_oe(a_pa_oe), .pb_o(par_o), .pb_oe(par_oe), .pc_n(par_strobe_n),
-        .flag_n(par_ack_n), .tod(vsync_n), .cnt_i(kclk && a_cnt_o), .sp_i(kdat_line),
+        .flag_n(par_ack_n), .tod(beam_vsync_n), .cnt_i(kclk && a_cnt_o), .sp_i(kdat_line),
         .cnt_o(a_cnt_o), .sp_o(a_sp_o), .sp_dir_out());
     assign ovl       = !a_pa_oe[0] || a_pa_o[0];
     assign power_led = a_pa_oe[1] && !a_pa_o[1];
@@ -199,7 +207,7 @@ module a500_machine
         .din(ciab_din), .dout(ciab_dout), .irq_n(int6_n),
         .pa_i({2'b11, ser_cd_n, ser_cts_n, ser_dsr_n, par_sel, par_pout, par_busy}), .pb_i(8'hFF),
         .pa_o(b_pa_o), .pa_oe(b_pa_oe), .pb_o(b_pb_o), .pb_oe(b_pb_oe), .pc_n(),
-        .flag_n(index_n), .tod(hsync_n), .cnt_i(par_pout), .sp_i(par_busy),
+        .flag_n(index_n), .tod(beam_hsync_n), .cnt_i(par_pout), .sp_i(par_busy),
         .cnt_o(), .sp_o(), .sp_dir_out());
     assign ser_rts_n = !b_pa_oe[6] || b_pa_o[6];
     assign ser_dtr_n = !b_pa_oe[7] || b_pa_o[7];

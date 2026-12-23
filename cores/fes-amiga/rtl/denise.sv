@@ -2,9 +2,9 @@
 // OCS Denise (8362): bitplane serialisers, sprites, priority, collisions,
 // colour, and the controller-port counters.
 //
-// hcnt is Denise's own horizontal counter in low-resolution pixels, set by the
-// line strobe so that it is twice Agnus's slot number. DIWSTRT/DIWSTOP and the
-// sprite positions compare against it.
+// hcnt is Denise's own horizontal counter in low-resolution pixels. The line
+// strobe sets it to 2, so in a line of 227 slots it runs from 2 to $1C7.
+// DIWSTRT, DIWSTOP and the sprite positions compare against it.
 module denise
     import amiga_pkg::*;
 (
@@ -33,22 +33,42 @@ module denise
     wire dpf   = con0[10];
     wire [2:0] bpu = con0[14:12];
 
+    // A register write acts one slot after it was on the bus. The line strobe
+    // does not wait, and neither does the high-resolution bit at the output.
+    rga_t        wa;
+    logic [15:0] wd;
+    logic        we_q;
+    always_ff @(posedge clk)
+        if (rst) begin we_q <= 1'b0; wa <= '0; wd <= '0; end
+        else if (cck_end) begin we_q <= rga_we; wa <= rga; wd <= cdb; end
+    wire we = we_q && cck_end;
+
     wire strobe = rga_we && (rga == R_STRHOR || rga == R_STRVBL || rga == R_STREQU);
     logic [8:0] hcnt;
-    wire  [8:0] hnext = hcnt + 9'd1;
+    wire  [8:0] hnext = strobe ? 9'd2 : hcnt + 9'd1;
     always_ff @(posedge clk)
         if (rst) hcnt <= '0;
-        else if (strobe) hcnt <= 9'd4;       // the strobe is in slot 1
         else if (ce7) hcnt <= hnext;
 
     // Bitplanes. BPL1DAT moves all six words to the holding latches; each
     // playfield loads its serialisers when the counter reaches its scroll.
+    //
+    // In high resolution a serialiser moves two bits per low-resolution pixel,
+    // and the second bit fills the second half. After BPLCON0 switches high
+    // resolution on, the serialiser moves by one bit for one pixel more, and
+    // the second half stays empty for two. Switched off, both stop at once.
     logic [15:0] dat [6], hold [6], sh [6];
     logic [1:0]  pending;
+    logic        hires_q, hires_qq;
+    wire         by_two = hires && hires_q;
+    wire         halves = by_two && hires_qq;
+    always_ff @(posedge clk)
+        if (rst) {hires_q, hires_qq} <= '0;
+        else if (ce7) {hires_q, hires_qq} <= {hires, hires_q};
     wire [1:0] load;
     assign load[0] = pending[0] && ce7 && (hires ? hcnt[2:0] == con1[2:0] : hcnt[3:0] == con1[3:0]);
     assign load[1] = pending[1] && ce7 && (hires ? hcnt[2:0] == con1[6:4] : hcnt[3:0] == con1[7:4]);
-    wire bpl1_write = rga_we && rga == R_BPL1DAT;
+    wire bpl1_write = we && wa == R_BPL1DAT;
     always_ff @(posedge clk) begin
         if (rst) begin
             pending <= '0;
@@ -57,16 +77,17 @@ module denise
             for (int i = 0; i < 6; i++) begin
                 // BPLCON0 decides which serialisers load; what is in them runs out.
                 if (load[i & 1] && (bpu == 3'd7 || 3'(i) < bpu)) sh[i] <= hold[i];
-                else if (hires ? ce14 : ce7) sh[i] <= {sh[i][14:0], 1'b0};
-                if (rga_we && rga == R_BPL1DAT + 8'(i)) dat[i] <= cdb;
-                if (bpl1_write) hold[i] <= i == 0 ? cdb : dat[i];
+                else if (ce7) sh[i] <= by_two ? {sh[i][13:0], 2'b00} : {sh[i][14:0], 1'b0};
+                if (we && wa == R_BPL1DAT + 8'(i)) dat[i] <= wd;
+                if (bpl1_write) hold[i] <= i == 0 ? wd : dat[i];
             end
             pending <= bpl1_write ? 2'b11 : pending & ~load;
         end
     end
+    wire        second = phase[1];          // second half of a low-resolution pixel
     logic [5:0] bp;
     always_comb
-        for (int i = 0; i < 6; i++) bp[i] = sh[i][15];
+        for (int i = 0; i < 6; i++) bp[i] = second ? sh[i][14] && halves : sh[i][15];
 
     // Display window. The border also covers a line until its first BPL1DAT.
     logic win, line_live;
@@ -98,12 +119,12 @@ module denise
                     if (armed[i] && hcnt == sph[i]) begin ssa[i] <= spa[i]; ssb[i] <= spb[i]; end
                     else begin ssa[i] <= {ssa[i][14:0], 1'b0}; ssb[i] <= {ssb[i][14:0], 1'b0}; end
                 end
-                if (rga_we && rga[8:3] == 6'(R_SPR0POS >> 2) + 6'(i))
-                    case (rga[2:1])
-                        2'd0: sph[i][8:1] <= cdb[7:0];
-                        2'd1: begin sph[i][0] <= cdb[0]; attach[i] <= cdb[7]; armed[i] <= 1'b0; end
-                        2'd2: begin spa[i] <= cdb; armed[i] <= 1'b1; end
-                        2'd3: spb[i] <= cdb;
+                if (we && wa[8:3] == 6'(R_SPR0POS >> 2) + 6'(i))
+                    case (wa[2:1])
+                        2'd0: sph[i][8:1] <= wd[7:0];
+                        2'd1: begin sph[i][0] <= wd[0]; attach[i] <= wd[7]; armed[i] <= 1'b0; end
+                        2'd2: begin spa[i] <= wd; armed[i] <= 1'b1; end
+                        2'd3: spb[i] <= wd;
                     endcase
             end
     end
@@ -139,8 +160,11 @@ module denise
             end else begin
                 pf_index = {3'b000, pf1}; pf_prio = con2[2:0];
             end
+            if (pf_prio > 3'd4) pf_index = '0;      // no such priority: the playfield shows colour 0
         end else begin
             pf_index = bp; pf_solid = bp != 0; pf_prio = con2[5:3];
+            // No such priority: a set bit in plane 5 hides planes 1 to 4.
+            if (pf_prio > 3'd4 && bp[4] && !ham) pf_index[3:0] = '0;
         end
         sprite_wins = spr_group != 3'd4 && (!pf_solid || spr_group < pf_prio);
     end
@@ -159,7 +183,7 @@ module denise
     always_ff @(posedge clk)
         if (rst) clxdat <= '0;
         else if (clx_read && cck_end) clxdat <= '0;
-        else if (ce14 && show) clxdat <= clxdat | hit;
+        else if (ce14 && show && (!second || halves)) clxdat <= clxdat | hit;
 
     // Colour. ---------------------------------------------------------------
     typedef enum logic [2:0] {C_REG, C_HALF, C_BLUE, C_RED, C_GREEN} mode_t;
@@ -178,17 +202,16 @@ module denise
         if (show && sprite_wins) px_now.index = spr_color;
         else if (show) begin
             px_now.index = pf_index[4:0];
-            if (bpu >= 3'd5 && !hires && !dpf) begin
-                if (ham) begin
-                    px_now.index = {1'b0, bp[3:0]};
-                    case (bp[5:4])
-                        2'b01: px_now.mode = C_BLUE;
-                        2'b10: px_now.mode = C_RED;
-                        2'b11: px_now.mode = C_GREEN;
-                        default: ;
-                    endcase
-                end else if (bp[5]) px_now.mode = C_HALF;
-            end
+            px_now.data  = pf_index[3:0];
+            if (ham) begin
+                px_now.index[4] = 1'b0;
+                case (bp[5:4])
+                    2'b01: px_now.mode = C_BLUE;
+                    2'b10: px_now.mode = C_RED;
+                    2'b11: px_now.mode = C_GREEN;
+                    default: ;
+                endcase
+            end else if (bp[5] && !dpf && !hires) px_now.mode = C_HALF;
         end
     end
     logic p_step;
@@ -213,9 +236,22 @@ module denise
             default: ;
         endcase
     end
+    // In low resolution the first half of a pixel stays for the second. This
+    // stage sees BPLCON0 four pixels before what the serialisers make of it
+    // gets here. High resolution goes off at once and takes two pixels to come
+    // on, as in the serialisers.
+    logic       out_hires;
+    logic [1:0] out_hires_q;
+    always_ff @(posedge clk)
+        if (rst) begin out_hires <= 1'b0; out_hires_q <= '0; end
+        else begin
+            if (rga_we && rga == R_BPLCON0) out_hires <= cdb[15];
+            if (ce7) out_hires_q <= {out_hires_q[0], out_hires};
+        end
+    wire hold_half = second && !(out_hires && &out_hires_q);
     always_ff @(posedge clk)
         if (rst) begin rgb <= '0; ham_hold <= '0; end
-        else if (p_step) begin
+        else if (p_step && !hold_half) begin
             rgb <= p.mode == C_HALF ? {1'b0, base[11:9], 1'b0, base[7:5], 1'b0, base[3:1]} : ham_next;
             if (!p.show) ham_hold <= color[0];
             else if (!p.sprite) ham_hold <= ham_next;
@@ -235,8 +271,8 @@ module denise
                 if (joy[p][1:0] == 2'd0 && x == 2'd3) joy[p][7:2] <= joy[p][7:2] - 6'd1;
                 if (joy[p][9:8] == 2'd3 && y == 2'd0) joy[p][15:10] <= joy[p][15:10] + 6'd1;
                 if (joy[p][9:8] == 2'd0 && y == 2'd3) joy[p][15:10] <= joy[p][15:10] - 6'd1;
-                if (rga_we && rga == R_JOYTEST) begin
-                    joy[p][7:2] <= cdb[7:2]; joy[p][15:10] <= cdb[15:10];
+                if (we && wa == R_JOYTEST) begin
+                    joy[p][7:2] <= wd[7:2]; joy[p][15:10] <= wd[15:10];
                 end
             end
         end
@@ -245,17 +281,17 @@ module denise
         if (rst) begin
             con0 <= '0; con1 <= '0; con2 <= '0; clxcon <= '0; diw_h0 <= '0; diw_h1 <= '0;
             for (int i = 0; i < 32; i++) color[i] <= '0;
-        end else if (rga_we) begin
-            case (rga)
-                R_BPLCON0: con0 <= cdb;
-                R_BPLCON1: con1 <= cdb[7:0];
-                R_BPLCON2: con2 <= cdb[6:0];
-                R_CLXCON:  clxcon <= cdb;
-                R_DIWSTRT: diw_h0 <= cdb[7:0];
-                R_DIWSTOP: diw_h1 <= cdb[7:0];
+        end else if (we) begin
+            case (wa)
+                R_BPLCON0: con0 <= wd;
+                R_BPLCON1: con1 <= wd[7:0];
+                R_BPLCON2: con2 <= wd[6:0];
+                R_CLXCON:  clxcon <= wd;
+                R_DIWSTRT: diw_h0 <= wd[7:0];
+                R_DIWSTOP: diw_h1 <= wd[7:0];
                 default: ;
             endcase
-            if (rga[8:6] == 3'b110) color[rga[5:1]] <= cdb[11:0];
+            if (wa[8:6] == 3'b110) color[wa[5:1]] <= wd[11:0];
         end
 
     always_comb
