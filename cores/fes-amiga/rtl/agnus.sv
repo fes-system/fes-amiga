@@ -85,16 +85,29 @@ module agnus
 
     // Writes on their way into Agnus. In slot s + n, wr_*[n] is the write that
     // was on the bus in slot s. Several registers take their value late.
-    rga_t        wr_rga  [1:4];
-    logic [15:0] wr_data [1:4];
-    logic [4:1]  wr_en;
+    parameter int BPLEN_DELAY = 5;
+    parameter int MOD_DELAY = 2;
+    parameter int PTR_DELAY = 2;
+    parameter int DIW_DELAY = 5;
+    localparam int BPLCON0_DELAY = 4;
+    rga_t        wr_rga  [0:4];
+    logic [15:0] wr_data [0:4];
+    logic [4:0]  wr_en;
+    logic [4:1]  wr_en_q;
+    assign wr_en = {wr_en_q, rga_we};
+    assign wr_rga[0] = rga;
+    assign wr_data[0] = cdb;
     always_ff @(posedge clk)
-        if (rst) wr_en <= '0;
+        if (rst) wr_en_q <= '0;
         else if (cck_end) begin
-            wr_en <= {wr_en[3:1], rga_we};
-            wr_rga[1] <= rga; wr_data[1] <= cdb;
-            for (int i = 2; i <= 4; i++) begin wr_rga[i] <= wr_rga[i-1]; wr_data[i] <= wr_data[i-1]; end
+            wr_en_q <= wr_en[3:0];
+            for (int i = 1; i <= 4; i++) begin wr_rga[i] <= wr_rga[i-1]; wr_data[i] <= wr_data[i-1]; end
         end
+    logic [4:1] bplen_q;
+    always_ff @(posedge clk)
+        if (rst) bplen_q <= '0;
+        else if (cck_end) bplen_q <= {bplen_q[3:1], dmaen && dmacon[8]};
+    wire [4:0] bplen_d = {bplen_q, dmaen && dmacon[8]};
 
     // Slot charts. ------------------------------------------------------------
     logic [2:0] dsk_q;
@@ -121,7 +134,7 @@ module agnus
     logic [2:0] ddf_cnt;
     wire hires = bplcon0[15];
     wire [2:0] bpu = bplcon0[14:12];
-    wire bpl_dma = dmaen && dmacon[8] && vdiw && !vblank;
+    wire bpl_dma = bplen_d[BPLEN_DELAY-1] && vdiw && !vblank;
     // Both take a new value four slots after the write. In the slot where
     // DDFSTRT changes neither the old nor the new value matches.
     wire ddfstrt_wr = wr_en[4] && wr_rga[4] == R_DDFSTRT;
@@ -131,8 +144,9 @@ module agnus
     wire ddf_match = hpos == {ddfstrt[7:2], 2'b00} && !ddfstrt_wr && (ddf_open || hpos == 8'h18);
     wire ddf_active = ddf_run || (ddf_match && bpl_dma);
     wire [2:0] ddf_pos = ddf_run ? ddf_cnt : 3'd0;
-    // A stop in the slot that starts the fetch is not seen.
-    wire stop_now = ddf_run && (ddf_stop_seen || hpos == {ddfstop[7:2], 2'b00} || hpos == 8'hD8);
+    // A stop in the slot that starts the fetch is not seen. One that was seen
+    // stays on record until a fetch runs to its end.
+    wire stop_now  = ddf_stop_seen || (ddf_run && (hpos == {ddfstop[7:2], 2'b00} || hpos == 8'hD8));
     wire unit_last = ddf_pos == 0 ? stop_now : ddf_last;
     logic [2:0] bpl_plane;      // 1..6, 0 for none
     always_comb begin
@@ -145,9 +159,9 @@ module agnus
                 3'd5: bpl_plane = 3'd3; 3'd6: bpl_plane = 3'd5; 3'd7: bpl_plane = 3'd1;
                 default: bpl_plane = 3'd0;
             endcase
-        // Seven planes in low resolution fetch four. High resolution has no
-        // slots for more than four.
-        if (bpl_plane > ((bpu == 3'd7 || (hires && bpu > 3'd4)) ? 3'd4 : bpu)) bpl_plane = 3'd0;
+        // Seven planes in low resolution fetch four, five and more in high
+        // resolution fetch none.
+        if (bpl_plane > (hires ? (bpu > 3'd4 ? 3'd0 : bpu) : (bpu == 3'd7 ? 3'd4 : bpu))) bpl_plane = 3'd0;
     end
     wire bpl = ddf_active && bpl_dma && bpl_plane != 0;
     wire bpl_mod_now = unit_last && (!hires || ddf_pos[2]);
@@ -156,20 +170,23 @@ module agnus
         if (rst) begin
             {ddf_run, ddf_stop_seen, ddf_last, ddf_open, vdiw} <= '0; ddf_cnt <= '0;
         end else begin
-            if (phase0 && hpos == 0) begin
+            // The vertical window compares all the time, not once per line.
+            if (phase0) begin
+                if (frame_start) vdiw <= 1'b0;
                 if (vpos == {1'b0, diw_v0}) vdiw <= 1'b1;
                 if (vpos == {~diw_v1[7], diw_v1}) vdiw <= 1'b0;
-                if (vpos == 0) vdiw <= 1'b0;
             end
             if (cck_end) begin
                 if (hpos == 8'h18) ddf_open <= 1'b1;
-                if (line_end) {ddf_run, ddf_stop_seen, ddf_last} <= '0;
-                else if (ddf_active) begin
+                if (ddf_active) begin      // the end of the line does not stop it
                     ddf_cnt  <= ddf_pos + 3'd1;
                     ddf_last <= unit_last;
-                    ddf_stop_seen <= stop_now;
                     if (ddf_pos == 3'd7 && unit_last) {ddf_run, ddf_stop_seen, ddf_open} <= '0;
-                    else ddf_run <= 1'b1;
+                    else begin
+                        // Losing its DMA enable ends the fetch for this line.
+                        ddf_run <= bpl_dma;
+                        ddf_stop_seen <= stop_now;
+                    end
                 end
             end
         end
@@ -327,6 +344,13 @@ module agnus
             for (int i = 0; i < 8; i++) begin sprpt[i] <= '0; spr_v0[i] <= '0; spr_v1[i] <= '0; end
             for (int i = 0; i < 4; i++) begin audpt[i] <= '0; audlc[i] <= '0; end
         end else if (cck_end) begin
+            // A pointer takes a new value one slot after the write. A fetch
+            // through the same pointer in that slot wins and the write is lost.
+            if (wr_en[PTR_DELAY-1])
+                for (int i = 0; i < 6; i++) if (wr_rga[PTR_DELAY-1][8:2] == (R_BPL1PTH[8:2] + 7'(i))) begin
+                    if (wr_rga[PTR_DELAY-1][1]) bplpt[i][15:1] <= wr_data[PTR_DELAY-1][15:1];
+                    else bplpt[i][18:16] <= wr_data[PTR_DELAY-1][2:0];
+                end
             case (owner_q)
                 O_DISK:  dskpt <= dskpt + 18'd1;
                 O_AUDIO: audpt[aud_ch] <= aud_rst_q[aud_ch] ? audlc[aud_ch] : audpt[aud_ch] + 18'd1;
@@ -339,24 +363,25 @@ module agnus
                 spr_ctl_q <= spr_ctl_1; spr_data_q <= spr_data_1;
                 spr_on[spr_n] <= spr_data_1 && !vblank;
             end
+            if (wr_en[BPLCON0_DELAY-1] && wr_rga[BPLCON0_DELAY-1] == R_BPLCON0) bplcon0 <= wr_data[BPLCON0_DELAY-1];
+            if (wr_en[MOD_DELAY-1]) begin
+                if (wr_rga[MOD_DELAY-1] == R_BPL1MOD) bpl1mod <= wr_data[MOD_DELAY-1];
+                if (wr_rga[MOD_DELAY-1] == R_BPL2MOD) bpl2mod <= wr_data[MOD_DELAY-1];
+            end
+            if (wr_en[DIW_DELAY-1]) begin
+                if (wr_rga[DIW_DELAY-1] == R_DIWSTRT) diw_v0 <= wr_data[DIW_DELAY-1][15:8];
+                if (wr_rga[DIW_DELAY-1] == R_DIWSTOP) diw_v1 <= wr_data[DIW_DELAY-1][15:8];
+            end
             if (ddfstrt_wr) ddfstrt <= wr_data[4][7:0];
             if (ddfstop_wr) ddfstop <= wr_data[4][7:0];
             if (reg_commit) begin
                 case (rga)
                     R_DMACON:  dmacon  <= cdb[15] ? dmacon | cdb[10:0] : dmacon & ~cdb[10:0];
-                    R_BPLCON0: bplcon0 <= cdb;
-                    R_BPL1MOD: bpl1mod <= cdb;
-                    R_BPL2MOD: bpl2mod <= cdb;
-                    R_DIWSTRT: diw_v0  <= cdb[15:8];
-                    R_DIWSTOP: diw_v1  <= cdb[15:8];
                     R_DSKPTH:  dskpt[18:16] <= cdb[2:0];
                     R_DSKPTL:  dskpt[15:1]  <= cdb[15:1];
                     default: ;
                 endcase
                 // BPLxPT 0E0-0F6, SPRxPT 120-13E, AUDxLC 0A0/B0/C0/D0.
-                for (int i = 0; i < 6; i++) if (ro == (R_BPL1PTH + 8'(2 * i))) begin
-                    if (rga[1]) bplpt[i][15:1] <= cdb[15:1]; else bplpt[i][18:16] <= cdb[2:0];
-                end
                 for (int i = 0; i < 8; i++) if (ro == (R_SPR0PTH + 8'(2 * i))) begin
                     if (rga[1]) sprpt[i][15:1] <= cdb[15:1]; else sprpt[i][18:16] <= cdb[2:0];
                 end

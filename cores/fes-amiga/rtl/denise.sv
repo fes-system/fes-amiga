@@ -55,7 +55,8 @@ module denise
             for (int i = 0; i < 6; i++) begin dat[i] <= '0; hold[i] <= '0; sh[i] <= '0; end
         end else begin
             for (int i = 0; i < 6; i++) begin
-                if (load[i & 1]) sh[i] <= hold[i];
+                // BPLCON0 decides which serialisers load; what is in them runs out.
+                if (load[i & 1] && (bpu == 3'd7 || 3'(i) < bpu)) sh[i] <= hold[i];
                 else if (hires ? ce14 : ce7) sh[i] <= {sh[i][14:0], 1'b0};
                 if (rga_we && rga == R_BPL1DAT + 8'(i)) dat[i] <= cdb;
                 if (bpl1_write) hold[i] <= i == 0 ? cdb : dat[i];
@@ -65,7 +66,7 @@ module denise
     end
     logic [5:0] bp;
     always_comb
-        for (int i = 0; i < 6; i++) bp[i] = sh[i][15] && (bpu == 3'd7 ? 1'b1 : 3'(i) < bpu);
+        for (int i = 0; i < 6; i++) bp[i] = sh[i][15];
 
     // Display window. The border also covers a line until its first BPL1DAT.
     logic win, line_live;
