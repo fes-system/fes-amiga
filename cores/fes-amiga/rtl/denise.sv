@@ -147,43 +147,58 @@ module denise
             end
         end
     end
+    // Dual playfield. BPLCON0's bit reaches the colour index one low-resolution
+    // pixel before it reaches the choice of the playfield. So switching it on
+    // gives one pixel of colour 0, because neither playfield is chosen yet, and
+    // switching it off leaves bit 3 set for one pixel where playfield 2 was in
+    // front (seen on photos of an A500 with OCS chips).
+    logic dpf_mix;
+    always_ff @(posedge clk)
+        if (rst) dpf_mix <= 1'b0;
+        else if (we_q && wa == R_BPLCON0 && phase == 3'd3) dpf_mix <= wd[10];
     wire [2:0] pf1 = {bp[4], bp[2], bp[0]};
     wire [2:0] pf2 = {bp[5], bp[3], bp[1]};
-    logic [5:0] pf_index;
-    logic       pf_solid, sprite_wins;
-    logic [2:0] pf_prio;
+    wire       pf2_front = pf2 != 0 && (con2[6] || pf1 == 0);
+    wire [2:0] pf_prio = dpf && !pf2_front ? con2[2:0] : con2[5:3];
+    wire       prio_ok = pf_prio <= 3'd4;               // 5 to 7 choose nothing
+    wire       sel1 = dpf && !pf2_front && prio_ok;
+    wire       sel2 = dpf && pf2_front && prio_ok;
+    logic [4:0] pf_index;
+    logic       sprite_wins;
     always_comb begin
-        if (dpf) begin
-            pf_solid = pf1 != 0 || pf2 != 0;
-            if (pf2 != 0 && (con2[6] || pf1 == 0)) begin
-                pf_index = {3'b001, pf2}; pf_prio = con2[5:3];
-            end else begin
-                pf_index = {3'b000, pf1}; pf_prio = con2[2:0];
-            end
-            if (pf_prio > 3'd4) pf_index = '0;      // no such priority: the playfield shows colour 0
-        end else begin
-            pf_index = bp; pf_solid = bp != 0; pf_prio = con2[5:3];
-            // No such priority: a set bit in plane 5 hides planes 1 to 4.
-            if (pf_prio > 3'd4 && bp[4] && !ham) pf_index[3:0] = '0;
+        if (dpf_mix) pf_index = {2'b00, ({3{sel1}} & pf1) | ({3{sel2}} & pf2)};
+        else begin
+            pf_index = bp[4:0];
+            // With a single playfield a set bit in plane 5 then hides planes 1 to 4.
+            if (!prio_ok && !dpf && bp[4] && !ham) pf_index[3:0] = '0;
         end
-        sprite_wins = spr_group != 3'd4 && (!pf_solid || spr_group < pf_prio);
+        if (sel2) pf_index[3] = 1'b1;
+        sprite_wins = spr_group != 3'd4 && (bp == 0 || spr_group < pf_prio);
     end
 
-    // Collisions. Odd planes form playfield 1, even planes playfield 2.
+    // Collisions. Odd planes form playfield 1, even planes playfield 2. With a
+    // single playfield, playfield 1 only matches where playfield 2 does too.
+    // The display window gets here one pixel late: where the bitplane data just
+    // fills the window an A500 still reports the empty planes next to it. That
+    // it is the pixel on the right and not the one on the left is a guess.
     logic [14:0] clxdat, hit;
-    logic        odd_m, even_m;
+    logic        odd_m, even_m, show_q;
     logic [3:0]  sg;
     always_comb begin
-        odd_m  = !(|({clxcon[10], clxcon[8], clxcon[6]} & ({bp[4], bp[2], bp[0]} ^ {clxcon[4], clxcon[2], clxcon[0]})));
         even_m = !(|({clxcon[11], clxcon[9], clxcon[7]} & ({bp[5], bp[3], bp[1]} ^ {clxcon[5], clxcon[3], clxcon[1]})));
+        odd_m  = !(|({clxcon[10], clxcon[8], clxcon[6]} & ({bp[4], bp[2], bp[0]} ^ {clxcon[4], clxcon[2], clxcon[0]}))) &&
+                 (dpf || even_m);
         for (int g = 0; g < 4; g++) sg[g] = sp[2*g] != 0 || (clxcon[12+g] && sp[2*g+1] != 0);
         hit = {sg[2] & sg[3], sg[1] & sg[3], sg[1] & sg[2], sg[0] & sg[3], sg[0] & sg[2], sg[0] & sg[1],
                {4{even_m}} & sg, {4{odd_m}} & sg, odd_m & even_m};
     end
     always_ff @(posedge clk)
-        if (rst) clxdat <= '0;
-        else if (clx_read && cck_end) clxdat <= '0;
-        else if (ce14 && show && (!second || halves)) clxdat <= clxdat | hit;
+        if (rst) begin clxdat <= '0; show_q <= 1'b0; end
+        else begin
+            if (ce7) show_q <= show;
+            if (clx_read && cck_end) clxdat <= '0;
+            else if (ce14 && show_q && (!second || halves)) clxdat <= clxdat | hit;
+        end
 
     // Colour. ---------------------------------------------------------------
     typedef enum logic [2:0] {C_REG, C_HALF, C_BLUE, C_RED, C_GREEN} mode_t;
@@ -201,7 +216,7 @@ module denise
         px_now = '{show: show, sprite: show && sprite_wins, mode: C_REG, index: 5'd0, data: bp[3:0]};
         if (show && sprite_wins) px_now.index = spr_color;
         else if (show) begin
-            px_now.index = pf_index[4:0];
+            px_now.index = pf_index;
             px_now.data  = pf_index[3:0];
             if (ham) begin
                 px_now.index[4] = 1'b0;
@@ -211,7 +226,7 @@ module denise
                     2'b11: px_now.mode = C_GREEN;
                     default: ;
                 endcase
-            end else if (bp[5] && !dpf && !hires) px_now.mode = C_HALF;
+            end else if (bp[5] && !dpf_mix && !hires) px_now.mode = C_HALF;
         end
     end
     logic p_step;
