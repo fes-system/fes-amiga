@@ -185,7 +185,7 @@ module m68000
 
         case (u.bus)
         B_FETCH: baddr = pc;
-        B_IACK:  baddr = {28'hFFFFFFF, ilvl, 1'b1};
+        B_IACK:  baddr = {28'hFFFFFFF, ilvl, 1'b0};
         default: baddr = u.auaddr ? au : au_base;
         endcase
     end
@@ -239,7 +239,7 @@ module m68000
                            (chk_diff[16] != chk_diff[15]);
 
     // =============================================================== bus unit
-    logic        step_begin, step_end, fault_addr, fault_bus, autovec;
+    logic        step_begin, step_smp, step_end, fault_addr, fault_bus, autovec;
     logic [15:0] rdata, wdata;
     logic [31:0] cycle_addr;
     logic [2:0]  s_fc;
@@ -276,7 +276,7 @@ module m68000
         .clk(clk), .rst(rst), .cpu_rst(cpu_rst), .en_p(clk_en_p), .en_n(clk_en_n),
         .s_bus(s_bus), .s_write(s_write), .s_byte(s_byte), .s_lock(s_lock),
         .s_fc(s_fc), .s_addr(baddr), .s_wdata(wdata),
-        .step_begin(step_begin), .step_end(step_end),
+        .step_begin(step_begin), .step_smp(step_smp), .step_end(step_end),
         .fault_addr(fault_addr), .fault_bus(fault_bus), .autovec(autovec),
         .rdata(rdata), .cycle_addr(cycle_addr),
         .addr(addr), .as_n(as_n), .uds_n(uds_n), .lds_n(lds_n), .rw(rw),
@@ -306,12 +306,17 @@ module m68000
     );
 
     // =========================================================== interrupts
-    // A level counts once it has been the same at two falling edges. Level 7
-    // is edge triggered: it is taken again only after another level was seen.
+    // A level counts once it has been the same at two falling edges. A change
+    // to level 7 is remembered until it is served, whatever the mask is.
     logic [2:0] ipl_a, ipl;
     logic       nmi;
-    wire        int_pend = (ipl > sr_i) || nmi;
-    logic       int_take;
+    // The decision for the end of the instruction, see smp_t. STOP also looks
+    // at the S bit there.
+    logic       int_s, int_held, stop_s;
+    logic [2:0] int_l;
+    wire        int_take;
+    wire        early  = u.smp == SM_EARLY || (u.smp == SM_DEC && dec.early);
+    wire        sample = step_smp && !int_held && (u.last || early || u.smp == SM_HERE);
 
     // ============================================================= sequencer
     logic cond;
@@ -428,10 +433,8 @@ module m68000
     // the opcode a fault reports is already the next one in a final write
     wire [15:0] fault_op = (s_write && u.nxt == U_END) ? irn : ir;
 
-    always_comb begin
-        // exceptions between instructions
-        int_take = (insn_end || idle_end) && !trace && int_pend;
-    end
+    // trace comes before interrupts, interrupts before what the next opcode does
+    assign int_take = (insn_end || idle_end) && !trace && int_s;
 
     always_ff @(posedge clk) begin
         if (cpu_rst) begin
@@ -449,7 +452,16 @@ module m68000
             stopped   <= 1'b0;
             reset_out <= 1'b0;
             halt_out  <= 1'b0;
+            int_s     <= 1'b0;
+            int_held  <= 1'b0;
         end else begin
+            if (sample) begin
+                int_s    <= nmi || ipl > sr_i;
+                int_l    <= nmi ? 3'd7 : ipl;
+                int_held <= early;
+                stop_s   <= sr_s;
+            end
+
             if (step_begin) begin
                 case (u.fp)
                 FP_PC:    fpc <= pc;
@@ -471,6 +483,7 @@ module m68000
                 fault_sw <= {fault_op[15:5], !s_write, in_exc, fc};
                 vec      <= fault_addr ? 8'd3 : 8'd2;
                 trace    <= 1'b0;
+                int_held <= 1'b0;
                 group0   <= 1'b1;
                 in_exc   <= 1'b1;
                 upc      <= group0 ? U_HALT : U_G0;
@@ -564,13 +577,13 @@ module m68000
                 endcase
                 if (u.fp == FP_INT) stopped <= 1'b0;
 
-                if (idle_end) begin
-                    if (trace) begin
-                        upc    <= U_TRAPI;
-                        vec    <= 8'd9;
-                        trace  <= 1'b0;
-                        in_exc <= 1'b1;
-                    end
+                if (idle_end && (trace || !stop_s)) begin
+                    // a STOP that cleared S is a privilege violation in its
+                    // second pass
+                    upc    <= U_TRAPI;
+                    vec    <= trace ? 8'd9 : 8'd8;
+                    trace  <= 1'b0;
+                    in_exc <= 1'b1;
                 end
 
                 if (insn_end) begin
@@ -578,6 +591,7 @@ module m68000
                     ir       <= irn;
                     dec      <= dec_next;
                     fpc      <= (u.bus == B_FETCH) ? cycle_addr : pc2;
+                    int_held <= 1'b0;
                     group0   <= 1'b0;
                     in_reset <= 1'b0;
                     if (trace) begin
@@ -606,7 +620,7 @@ module m68000
 
                 if (int_take) begin
                     upc    <= U_INT;
-                    ilvl   <= ipl;
+                    ilvl   <= int_l;
                     trace  <= 1'b0;
                     in_exc <= 1'b1;
                 end
@@ -615,19 +629,16 @@ module m68000
     end
 
     always_ff @(posedge clk) begin
-        if (cpu_rst) begin
+        if (rst) begin
             ipl_a <= 3'd0;
             ipl   <= 3'd0;
-            nmi   <= 1'b0;
-        end else begin
-            if (int_take && ipl == 3'd7) nmi <= 1'b0;
-            if (clk_en_n) begin
-                ipl_a <= ~ipl_n;
-                if (ipl_a == ~ipl_n) begin
-                    ipl <= ipl_a;
-                    if (ipl_a == 3'd7 && ipl != 3'd7) nmi <= 1'b1;
-                end
-            end
+        end else if (clk_en_n) begin
+            ipl_a <= ~ipl_n;
+            if (ipl_a == ~ipl_n) ipl <= ipl_a;
         end
+        // a level 7 that was there before the end of reset is no change
+        if (cpu_rst)                                                        nmi <= 1'b0;
+        else if (clk_en_n && &ipl_a && ipl_n == 3'd0 && ipl != 3'd7)        nmi <= 1'b1;
+        else if (int_take && int_l == 3'd7)                                 nmi <= 1'b0;
     end
 endmodule

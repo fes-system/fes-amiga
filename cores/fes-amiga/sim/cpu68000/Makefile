@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Simulations of the FES 68000. Run from anywhere: make -C <this directory> TARGET
 #   sst        SingleStepTests vectors (SST=<directory with *.json.bin>)
+#   pins       bus protocol, interrupts, exceptions and the opcode map
 VERILATOR ?= verilator
 RTL := ../../rtl/cpu68000
 BUILD ?= build
@@ -10,7 +11,7 @@ VFLAGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM --top-modul
 SST ?= vendor/singlesteptests
 JOBS ?= $(shell nproc)
 
-.PHONY: lint sst clean
+.PHONY: lint sst pins clean
 lint:
 	$(VERILATOR) --lint-only $(VFLAGS) $(SRCS)
 
@@ -25,6 +26,15 @@ $(BUILD)/sst/Vm68000: $(SRCS) sst_main.cpp $(BUILD)/steps.h
 sst: $(BUILD)/sst/Vm68000
 	@ls $(SST)/*.json.bin | xargs -P $(JOBS) -n 4 $< -v 0 | grep -v '^total' | sort > $(BUILD)/sst.txt; \
 	awk '{p+=$$2; n+=$$4; if ($$2!=$$4) {bad++; print}} END {printf "%d of %d vectors pass, %d groups with failures\n", p, n, bad; exit bad!=0 || n==0}' $(BUILD)/sst.txt
+
+# Registers without a reset start with random values here.
+$(BUILD)/pins/Vm68000: $(SRCS) pins_main.cpp rig.h opcodes.h
+	@mkdir -p $(BUILD)
+	$(VERILATOR) --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique $(VFLAGS) \
+		-CFLAGS "-O2 -std=c++17" --Mdir $(BUILD)/pins $(SRCS) $(abspath pins_main.cpp) > $(BUILD)/pins.log || { tail -40 $(BUILD)/pins.log; exit 1; }
+
+pins: $(BUILD)/pins/Vm68000
+	@printf '%s\n' '-g 0' '-g 1' '-g -5' '-o 0/3' '-o 1/3' '-o 2/3' | xargs -P $(JOBS) -L 1 $<
 
 clean:
 	rm -rf $(BUILD)

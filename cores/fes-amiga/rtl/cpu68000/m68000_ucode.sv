@@ -57,9 +57,9 @@ module m68000_ucode
         U_RMWL3: begin u.bus=B_WR; u.base=AB_EA; u.wd=WD_MHI; end
 
         // -------------------------------------------- MOVE to memory, by mode
-        U_MVIW:  begin u.bus=B_WR; u.base=AB_AX; u.off=AO_PINC; u.rw=RW_AU_PID; u.wd=WD_RESLO; u.fp=FP_PC; u.sp=SP_FLAGS; u.flfault=1; u.nxt=U_FIN; end
+        U_MVIW:  begin u.bus=B_WR; u.base=AB_AX; u.off=AO_PINC; u.rw=RW_AU_PID; u.wd=WD_RESLO; u.fp=FP_PC; u.sp=SP_FLAGS; u.flfault=1; u.smp=SM_DEC; u.nxt=U_FIN; end
         U_MVIL:  begin u.bus=B_WR; u.base=AB_AX; u.off=AO_P2; u.ea=EA_AU; u.wd=WD_RESHI; u.fp=FP_PC; u.flfault=1; u.nxt=U_MVIL2; end
-        U_MVIL2: begin u.bus=B_WR; u.base=AB_EA; u.off=AO_P2; u.rw=RW_AU_PID; u.wd=WD_RESLO; u.sp=SP_FLAGS; u.nxt=U_FIN; end
+        U_MVIL2: begin u.bus=B_WR; u.base=AB_EA; u.off=AO_P2; u.rw=RW_AU_PID; u.wd=WD_RESLO; u.sp=SP_FLAGS; u.smp=SM_DEC; u.nxt=U_FIN; end
         U_MVPW:  begin u.bus=B_FETCH; u.last=1; u.base=AB_AX; u.off=AO_MINC; u.ea=EA_AU; u.rw=RW_AU_AX; u.m=TL_RES; u.fp=FP_PC; u.sp=SP_FLAGS; u.nxt=U_MVPW2; end
         U_MVPW2: begin u.bus=B_WR; u.base=AB_EA; u.wd=WD_MLO; end
         U_MVPL:  begin u.bus=B_FETCH; u.last=1; u.base=AB_AX; u.off=AO_M2; u.ea=EA_AU; u.fp=FP_PC; u.sp=SP_FLAGS; u.nxt=U_MVPL2; end
@@ -73,7 +73,7 @@ module m68000_ucode
         U_MVABSL:begin u.bus=B_FETCH; u.base=AB_ABSL; u.ea=EA_AU; u.fp=FP_PC; u.sp=SP_FLAGS; u.cond=C_LONG; u.nxt=U_MVWW; u.alt=U_MVWL; end
         U_MVWW:  begin u.bus=B_WR; u.base=AB_EA; u.wd=WD_RESLO; u.nxt=U_FIN; end
         U_MVWL:  begin u.bus=B_WR; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.wd=WD_RESHI; u.nxt=U_MVWL2; end
-        U_MVWL2: begin u.bus=B_WR; u.base=AB_EA; u.wd=WD_RESLO; u.sp=SP_FLAGS; u.nxt=U_FIN; end
+        U_MVWL2: begin u.bus=B_WR; u.base=AB_EA; u.wd=WD_RESLO; u.sp=SP_FLAGS; u.smp=SM_DEC; u.nxt=U_FIN; end
         // memory to abs.l writes before it has replaced the low address word
         U_MVMAH: begin u.bus=B_FETCH; u.ea=EA_IRCHI; u.fp=FP_PC; u.sp=SP_FLAGSLO; u.cond=C_LONG; u.nxt=U_MVMAW; u.alt=U_MVMAL; end
         U_MVMAW: begin u.bus=B_WR; u.base=AB_ABSL; u.wd=WD_RESLO; u.nxt=U_FIN2; end
@@ -82,21 +82,21 @@ module m68000_ucode
 
         // ------------------------------------------------- CMPM, ADDX -(An)
         U_CMPMW: begin u.bus=B_RD; u.base=AB_AY; u.off=AO_PINC; u.rw=RW_AU_AY; u.rwfault=1; u.i=TL_BUSW; u.fp=FP_PC; u.nxt=U_CMPMW2; end
-        U_CMPMW2:begin u.bus=B_RD; u.base=AB_AX; u.off=AO_PINC; u.rw=RW_AU_AX; u.m=TL_BUSW; u.nxt=U_ALU0; end
+        U_CMPMW2:begin u.bus=B_RD; u.base=AB_AX; u.off=AO_PINC; u.rw=RW_AU_AX; u.m=TL_BUSW; u.smp=SM_EARLY; u.nxt=U_ALU0; end
         U_CMPML: begin u.bus=B_RD; u.base=AB_AY; u.off=AO_P2; u.rw=RW_AU_AY; u.rwfault=1; u.i=TL_BUSHI; u.fp=FP_PC; u.nxt=U_CMPML2; end
         U_CMPML2:begin u.bus=B_RD; u.base=AB_AY; u.off=AO_P2; u.rw=RW_AU_AY; u.i=TL_BUSLO; u.nxt=U_CMPML3; end
-        U_CMPML3:begin u.bus=B_RD; u.base=AB_AX; u.off=AO_P2; u.rw=RW_AU_AX; u.m=TL_BUSHI; u.nxt=U_CMPML4; end
+        U_CMPML3:begin u.bus=B_RD; u.base=AB_AX; u.off=AO_P2; u.rw=RW_AU_AX; u.m=TL_BUSHI; u.smp=SM_EARLY; u.nxt=U_CMPML4; end
         U_CMPML4:begin u.bus=B_RD; u.base=AB_AX; u.off=AO_P2; u.rw=RW_AU_AX; u.m=TL_BUSLO; u.nxt=U_ALU0; end
         U_ADXW:  begin u.base=AB_AY; u.off=AO_MINC; u.ea=EA_AU; u.rw=RW_AU_AY; u.nxt=U_ADXW2; end
         U_ADXW2: begin u.bus=B_RD; u.base=AB_EA; u.i=TL_BUSW; u.fp=FP_PC; u.nxt=U_ADXW3; end
-        U_ADXW3: begin u.bus=B_RD; u.base=AB_AX; u.off=AO_MINC; u.auaddr=1; u.ea=EA_AU; u.rw=RW_AU_AX; u.rwfault=1; u.m=TL_BUSW; u.nxt=U_RMWW; end
+        U_ADXW3: begin u.bus=B_RD; u.base=AB_AX; u.off=AO_MINC; u.auaddr=1; u.ea=EA_AU; u.rw=RW_AU_AX; u.rwfault=1; u.m=TL_BUSW; u.smp=SM_EARLY; u.nxt=U_RMWW; end
         // long: n r(lo) r(hi) r(lo) r(hi) w(lo) P w(hi)
         U_ADXL:  begin u.base=AB_AY; u.off=AO_M2; u.ea=EA_AU; u.nxt=U_ADXL2; end
         U_ADXL2: begin u.bus=B_RD; u.base=AB_EA; u.i=TL_BUSLO; u.fp=FP_PC; u.nxt=U_ADXL3; end
         U_ADXL3: begin u.bus=B_RD; u.base=AB_EA; u.off=AO_M2; u.auaddr=1; u.rw=RW_AU_AY; u.i=TL_BUSHI; u.nxt=U_ADXL4; end
         U_ADXL4: begin u.bus=B_RD; u.base=AB_AX; u.off=AO_M2; u.auaddr=1; u.ea=EA_AU; u.m=TL_BUSLO; u.nxt=U_ADXL5; end
         U_ADXL5: begin u.bus=B_RD; u.base=AB_EA; u.off=AO_M2; u.auaddr=1; u.ea=EA_AU; u.rw=RW_AU_AX; u.m=TL_BUSHI; u.nxt=U_ADXL6; end
-        U_ADXL6: begin u.bus=B_WR; u.base=AB_EA; u.off=AO_P2; u.auaddr=1; u.wd=WD_RESLO; u.nxt=U_ADXL7; end
+        U_ADXL6: begin u.bus=B_WR; u.base=AB_EA; u.off=AO_P2; u.auaddr=1; u.wd=WD_RESLO; u.smp=SM_EARLY; u.nxt=U_ADXL7; end
         U_ADXL7: begin u.bus=B_FETCH; u.last=1; u.m=TL_RES; u.sp=SP_FLAGS; u.nxt=U_RMWL3; end
 
         // ------------------------------------------ bits, Scc, shifts, MUL, DIV
@@ -122,7 +122,7 @@ module m68000_ucode
         U_LEAX:  begin u.nxt=U_LEA; end
         U_LEA:   begin u.bus=B_FETCH; u.last=1; u.base=AB_EA; u.rw=RW_AU_AX; end
         U_PEAAI: begin u.bus=B_FETCH; u.last=1; u.base=AB_AY; u.ea=EA_AU; u.nxt=U_PEAW; end
-        U_PEAX:  begin u.nxt=U_PEA; end
+        U_PEAX:  begin u.smp=SM_EARLY; u.nxt=U_PEA; end
         U_PEA:   begin u.bus=B_FETCH; u.last=1; u.nxt=U_PEAW; end
         U_PEAW:  begin u.bus=B_WR; u.word=1; u.base=AB_SP; u.off=AO_M4; u.auaddr=1; u.rw=RW_AU_SP; u.wd=WD_EAHI; u.nxt=U_PEAW2; end
         U_PEAW2: begin u.bus=B_WR; u.word=1; u.base=AB_SP; u.off=AO_P2; u.auaddr=1; u.wd=WD_EALO; end
@@ -163,11 +163,11 @@ module m68000_ucode
         U_RTR2:  begin u.bus=B_RD; u.word=1; u.base=AB_SP; u.off=AO_P2; u.rw=RW_AU_SP; u.ea=EA_BUSHI; u.nxt=U_RTR3; end
         U_RTR3:  begin u.bus=B_RD; u.word=1; u.base=AB_SP; u.off=AO_P2; u.rw=RW_AU_SP; u.ea=EA_BUSLO; u.sp=SP_RTE; u.nxt=U_BTAKEN; end
         U_LINK:  begin u.bus=B_FETCH; u.i=TL_IRC; u.base=AB_SP; u.off=AO_M4; u.ea=EA_AU; u.nxt=U_LINK2; end
-        U_LINK2: begin u.bus=B_WR; u.word=1; u.base=AB_EA; u.wd=WD_RESHI; u.nxt=U_LINK3; end
+        U_LINK2: begin u.bus=B_WR; u.word=1; u.base=AB_EA; u.wd=WD_RESHI; u.smp=SM_EARLY; u.nxt=U_LINK3; end
         U_LINK3: begin u.bus=B_WR; u.word=1; u.base=AB_EA; u.off=AO_P2; u.auaddr=1; u.rw=RW_BASE_AY; u.wd=WD_RESLO; u.nxt=U_LINK4; end
         U_LINK4: begin u.bus=B_FETCH; u.last=1; u.base=AB_EA; u.off=AO_I; u.rw=RW_AU_SP; end
         U_UNLK:  begin u.bus=B_RD; u.word=1; u.base=AB_AY; u.off=AO_P4; u.ea=EA_BASE; u.rw=RW_AU_SP; u.m=TL_BUSHI; u.fp=FP_PC; u.nxt=U_UNLK2; end
-        U_UNLK2: begin u.bus=B_RD; u.word=1; u.base=AB_EA; u.off=AO_P2; u.auaddr=1; u.m=TL_BUSLO; u.nxt=U_UNLK3; end
+        U_UNLK2: begin u.bus=B_RD; u.word=1; u.base=AB_EA; u.off=AO_P2; u.auaddr=1; u.m=TL_BUSLO; u.smp=SM_EARLY; u.nxt=U_UNLK3; end
         U_UNLK3: begin u.bus=B_FETCH; u.last=1; u.rw=RW_M_RY; end
         U_EXG:   begin u.bus=B_FETCH; u.last=1; u.rw=RW_RES; u.m=TL_REGB; u.nxt=U_EXG2; end
         U_EXG2:  begin u.rw=RW_M_RY; end
@@ -175,8 +175,8 @@ module m68000_ucode
         // -------------------------------------------------------------- MOVEM
         U_MM:    begin u.bus=B_FETCH; u.i=TL_IRC; u.base=AB_AY; u.ea=EA_AU; u.nxt=U_EA; end
         // loads read one word more than they need
-        U_MMRW:  begin u.bus=B_RD; u.prog=1; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.rw=RW_MOVEM; u.i=TL_MASKCLR; u.fp=FP_PC; u.cond=C_MASK0; u.alt=U_MMRE; u.nxt=U_MMRW; end
-        U_MMRL:  begin u.bus=B_RD; u.prog=1; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.m=TL_BUSHI; u.fp=FP_PC; u.cond=C_MASK0; u.alt=U_MMRE; u.nxt=U_MMRL2; end
+        U_MMRW:  begin u.bus=B_RD; u.prog=1; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.rw=RW_MOVEM; u.i=TL_MASKCLR; u.fp=FP_PC; u.smp=SM_DEC; u.cond=C_MASK0; u.alt=U_MMRE; u.nxt=U_MMRW; end
+        U_MMRL:  begin u.bus=B_RD; u.prog=1; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.m=TL_BUSHI; u.fp=FP_PC; u.smp=SM_DEC; u.cond=C_MASK0; u.alt=U_MMRE; u.nxt=U_MMRL2; end
         U_MMRL2: begin u.bus=B_RD; u.prog=1; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.rw=RW_MOVEM; u.i=TL_MASKCLR; u.nxt=U_MMRL; end
         U_MMRE:  begin u.bus=B_FETCH; u.last=1; u.base=AB_EA; u.off=AO_M2; u.rw=RW_AU_AYPI; end
         U_MMWW:  begin u.bus=B_WR; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.i=TL_MASKCLR; u.wd=WD_RESLO; u.fp=FP_PC; u.cond=C_MASKN; u.alt=U_FIN; u.nxt=U_MMWW; end
@@ -188,11 +188,11 @@ module m68000_ucode
         U_MMPE:  begin u.bus=B_FETCH; u.last=1; u.base=AB_EA; u.rw=RW_AU_AY; end
 
         // -------------------------------------------------------------- MOVEP
-        U_MPR:   begin u.bus=B_FETCH; u.base=AB_AY; u.off=AO_D16; u.ea=EA_AU; u.nxt=U_MPR1; end
+        U_MPR:   begin u.bus=B_FETCH; u.base=AB_AY; u.off=AO_D16; u.ea=EA_AU; u.cond=C_LONG; u.alt=U_MPR1; u.nxt=U_MPR3; end
         U_MPR1:  begin u.bus=B_RD; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.m=TL_BUSSH; u.nxt=U_MPR2; end
-        U_MPR2:  begin u.bus=B_RD; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.m=TL_BUSSH; u.cond=C_LONG; u.alt=U_MPR3; u.nxt=U_ALU0; end
+        U_MPR2:  begin u.bus=B_RD; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.m=TL_BUSSH; u.nxt=U_MPR3; end
         U_MPR3:  begin u.bus=B_RD; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.m=TL_BUSSH; u.nxt=U_MPR4; end
-        U_MPR4:  begin u.bus=B_RD; u.base=AB_EA; u.m=TL_BUSSH; u.nxt=U_ALU0; end
+        U_MPR4:  begin u.bus=B_RD; u.base=AB_EA; u.m=TL_BUSSH; u.smp=SM_EARLY; u.nxt=U_ALU0; end
         U_MPW:   begin u.bus=B_FETCH; u.base=AB_AY; u.off=AO_D16; u.ea=EA_AU; u.cond=C_LONG; u.alt=U_MPW1; u.nxt=U_MPW3; end
         U_MPW1:  begin u.bus=B_WR; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.wd=WD_B3; u.nxt=U_MPW2; end
         U_MPW2:  begin u.bus=B_WR; u.base=AB_EA; u.off=AO_P2; u.ea=EA_AU; u.wd=WD_B2; u.nxt=U_MPW3; end
@@ -207,9 +207,11 @@ module m68000_ucode
         U_TOSR:  begin u.nxt=U_TOSR2; end
         U_TOSR2: begin u.sp=SP_SR; u.nxt=U_TOSR3; end
         U_TOSR3: begin u.bus=B_JUMP; u.base=AB_PC2; u.nxt=U_FIN; end
-        U_STOP:  begin u.nxt=U_STOP2; end
+        // STOP repeats passes of 4 clocks until an exception ends it
+        U_STOP:  begin u.smp=SM_HERE; u.nxt=U_STOP2; end
         U_STOP2: begin u.sp=SP_STOP; u.nxt=U_STOPPED; end
-        U_STOPPED:begin u.nxt=U_STOPPED; end
+        U_STOPPED: begin u.smp=SM_HERE; u.nxt=U_STOPPED2; end
+        U_STOPPED2:begin u.nxt=U_STOPPED; end
         U_RSTI:  begin u.sp=SP_RESETON; u.nxt=U_RSTI2; end
         U_RSTI2: begin u.sp=SP_RESET; u.cond=C_RSTCNT; u.alt=U_RSTI2; u.nxt=U_FIN; end
 

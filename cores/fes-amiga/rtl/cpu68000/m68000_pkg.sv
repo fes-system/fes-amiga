@@ -155,6 +155,17 @@ package m68000_pkg;
         C_RSTCNT        // RESET counter still running
     } cond_t;
 
+    // ----------------------------------------------------- interrupt sampling
+    // An instruction decides once whether an interrupt follows it. It does so
+    // where the 68000 loads its instruction register from the prefetched word.
+    // For most instructions that is the last prefetch (steps with "last").
+    typedef enum logic [1:0] {
+        SM_LAST,        // only if "last" is set
+        SM_HERE,        // in this step (STOP)
+        SM_EARLY,       // in this step and not again in the last prefetch
+        SM_DEC          // SM_EARLY if the decoder says so
+    } smp_t;
+
     // ---------------------------------------------------------- step numbers
     // Values from U_END up are not steps, they select where to go next.
     localparam int UW = 8;
@@ -190,7 +201,7 @@ package m68000_pkg;
         U_TRW2=166, U_TRW3=167, U_TRAPV=168, U_FR1=169, U_FR2=170, U_FR3=171, U_VEC=172, U_VEC2=173,
         U_VEC3=174, U_VEC4=175, U_G0=176, U_G0B=177, U_G0F1=178, U_G0F2=179, U_G0F3=180, U_G0F4=181,
         U_INT=182, U_INT2=183, U_INT3=184, U_INT4=185, U_INT5=186, U_INT6=187, U_INT7=188,
-        U_RESET0=189, U_RESET1=190, U_RESET2=191, U_HALT=192;
+        U_RESET0=189, U_RESET1=190, U_RESET2=191, U_HALT=192, U_STOPPED2=193;
 
     typedef struct packed {
         bus_t     bus;
@@ -209,6 +220,7 @@ package m68000_pkg;
         wdata_t   wd;
         fpc_t     fp;
         special_t sp;
+        smp_t     smp;
         cond_t    cond;
         uaddr_t   nxt;      // next step
         uaddr_t   alt;      // next step if cond is true
@@ -263,6 +275,7 @@ package m68000_pkg;
         dvec_t   vec;
         logic    mdsigned;  // MULS, DIVS
         logic    mmstore;   // MOVEM registers to memory
+        logic    early;     // interrupts are sampled at the SM_DEC step
     } dec_t;
 
 endpackage

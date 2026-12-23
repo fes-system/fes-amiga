@@ -21,6 +21,7 @@ module m68000_bus (
     input  logic [31:0] s_addr,         // valid from the start of the step
     input  logic [15:0] s_wdata,
     output logic        step_begin,     // S0 to S1
+    output logic        step_smp,       // S1 to S2, interrupts are sampled
     output logic        step_end,       // last edge of the step
     output logic        fault_addr,     // with step_end: odd word address
     output logic        fault_bus,      // with step_end: BERR
@@ -55,8 +56,21 @@ module m68000_bus (
     logic       odd;            // word access to an odd address: no strobes
     logic       berr;
     logic       rerun;          // BERR with HALT: repeat the cycle
+    logic       berr_hold;      // BERR has not gone away yet
     logic       vpa;            // VPA was recognised in this cycle
-    logic       halt_s;
+
+    // BR, BGACK and HALT are sampled at a falling edge and count from the next
+    // falling edge on.
+    logic br_a, br_s, bgack_a, bgack_s, halt_a, halt_s;
+    always_ff @(posedge clk) begin
+        if (rst)
+            {br_a, br_s, bgack_a, bgack_s, halt_a, halt_s} <= '0;
+        else if (en_n) begin
+            br_a    <= !br_n;       br_s    <= br_a;
+            bgack_a <= !bgack_n;    bgack_s <= bgack_a;
+            halt_a  <= !halt_n;     halt_s  <= halt_a;
+        end
+    end
 
     // -------------------------------------------------------------- E clock
     // 6 clocks low, 4 high, changes with the falling CPU clock edge.
@@ -72,13 +86,16 @@ module m68000_bus (
     end
 
     // --------------------------------------------------------- step sequence
-    wire go       = !s_bus || ((owner || locked) && !halt_s && !rerun);
+    wire go       = !s_bus || locked || (owner && !halt_s && !berr_hold);
     wire last     = s_bus ? (phase == 3'd7) : (phase == 3'd3);
-    // S4 ends when the cycle is acknowledged; a VPA cycle waits for E
+    // S4 ends when the cycle is acknowledged; a VPA cycle waits for E. BERR
+    // without DTACK takes one clock more. A BERR after DTACK is not seen.
     wire sync_end = vpa && !vma_n && (e_cnt == 4'd8);
-    wire ack      = odd || !berr_n || !dtack_n || sync_end;
+    wire bad      = !berr_n && !odd;
+    wire ack      = odd || !dtack_n || sync_end || berr || rerun;
 
     assign step_begin = en_n && (phase == 3'd0) && go && !cpu_rst;
+    assign step_smp   = en_p && (phase == 3'd1) && !cpu_rst;
     assign step_end   = en_p && last && !rerun;
     assign fault_addr = s_bus && odd;
     assign fault_bus  = s_bus && berr;
@@ -97,11 +114,13 @@ module m68000_bus (
             odd      <= 1'b0;
             berr     <= 1'b0;
             rerun    <= 1'b0;
+            berr_hold <= 1'b0;
             vpa      <= 1'b0;
             fc       <= 3'b110;
         end else begin
             if (phase == 3'd0 && s_bus && go) fc <= s_fc;
             if (en_n) begin
+                if (berr_n) berr_hold <= 1'b0;
                 case (phase)
                 3'd0: if (go) begin                         // S0 -> S1
                     phase <= 3'd1;
@@ -123,12 +142,12 @@ module m68000_bus (
                 3'd4: begin                                 // S4 -> S5, or wait
                     if (!vpa_n && !odd) vpa <= 1'b1;
                     if (vpa && e_cnt == 4'd3) vma_n <= 1'b0;
-                    if (ack) begin
-                        phase <= 3'd5;
-                        if (!berr_n && !odd) begin
-                            berr  <= halt_n;
-                            rerun <= !halt_n;
-                        end
+                    if (ack) phase <= 3'd5;
+                    if (bad && !berr && !rerun) begin
+                        // TAS is never repeated
+                        berr  <= halt_n || s_lock || locked;
+                        rerun <= !halt_n && !s_lock && !locked;
+                        berr_hold <= 1'b1;
                     end
                 end
                 3'd6: begin                                 // S6 -> S7
@@ -136,7 +155,7 @@ module m68000_bus (
                     rdata <= data_in;
                     uds_n <= 1'b1;
                     lds_n <= 1'b1;
-                    if (!s_lock || berr || rerun) begin
+                    if (!s_lock || berr) begin
                         as_n   <= 1'b1;
                         locked <= 1'b0;
                     end else
@@ -171,49 +190,38 @@ module m68000_bus (
                     rw      <= 1'b1;
                     data_oe <= 1'b0;
                     vma_n   <= 1'b1;
+                    rerun   <= 1'b0;    // same step again once HALT is gone
                 end
                 default: ;
                 endcase
             end
-            // a rerun starts once BERR and HALT are both gone
-            if (rerun && phase == 3'd0 && berr_n && halt_n) rerun <= 1'b0;
         end
     end
 
     // ---------------------------------------------------------- arbitration
-    // BR and BGACK are sampled at the falling edge and act at the next rising
-    // edge. Once granted, the CPU finishes the cycle in progress and stays off.
-    typedef enum logic [1:0] { ARB_CPU, ARB_GRANT, ARB_TAKEN, ARB_REGRANT } arb_t;
+    // The state changes with the rising edge, but not at the end of S1: if a
+    // cycle has just started BG waits for AS. Once granted, the CPU finishes
+    // the cycle in progress and stays off the bus.
+    typedef enum logic [2:0] { ARB_CPU, ARB_GRANT, ARB_TAKE, ARB_TAKEN, ARB_REGRANT } arb_t;
     arb_t arb;
-    logic br_s, bgack_s;
-    // BG waits for AS if a cycle has just started
-    wire  starting = s_bus && !locked && (phase == 3'd1);
-
     always_ff @(posedge clk) begin
-        if (rst) begin
-            br_s    <= 1'b0;
-            bgack_s <= 1'b0;
-            halt_s  <= 1'b0;
-            arb     <= ARB_CPU;
-        end else begin
-            if (en_n) begin
-                br_s    <= !br_n;
-                bgack_s <= !bgack_n;
-                halt_s  <= !halt_n;
-            end
-            if (en_p) case (arb)
+        if (rst) arb <= ARB_CPU;
+        else if (en_p && !(s_bus && phase == 3'd1)) begin
+            case (arb)
             ARB_CPU:
-                if (bgack_s)                arb <= ARB_TAKEN;
-                else if (br_s && !starting) arb <= ARB_GRANT;
+                if (bgack_s)       arb <= ARB_TAKEN;
+                else if (br_s)     arb <= ARB_GRANT;
             ARB_GRANT:
-                if (bgack_s)                arb <= ARB_TAKEN;
-                else if (!br_s)             arb <= ARB_CPU;
+                if (bgack_s)       arb <= ARB_TAKE;
+                else if (!br_s)    arb <= ARB_CPU;
+            // the new master may hold BR for another 1.5 clocks
+            ARB_TAKE:              arb <= ARB_TAKEN;
             ARB_TAKEN:
-                if (!bgack_s)               arb <= br_s ? ARB_GRANT : ARB_CPU;
-                else if (br_s)              arb <= ARB_REGRANT;
-            ARB_REGRANT:
-                if (!bgack_s)               arb <= br_s ? ARB_GRANT : ARB_CPU;
-                else if (!br_s)             arb <= ARB_TAKEN;
+                if (!bgack_s)      arb <= br_s ? ARB_GRANT : ARB_CPU;
+                else if (br_s)     arb <= ARB_REGRANT;
+            default:                                        // ARB_REGRANT
+                if (!bgack_s)      arb <= br_s ? ARB_GRANT : ARB_CPU;
+                else if (!br_s)    arb <= ARB_TAKEN;
             endcase
         end
     end
@@ -222,5 +230,5 @@ module m68000_bus (
     assign owner = (arb == ARB_CPU);
 
     wire in_cycle = (s_bus && phase != 3'd0) || locked;
-    assign bus_oe = !cpu_rst && (in_cycle || (owner && !halt_s));
+    assign bus_oe = !cpu_rst && (in_cycle || owner);
 endmodule

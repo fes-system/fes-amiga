@@ -157,6 +157,8 @@ module m68000_decode
             d.op      = A_MOVE;
             ok = (ea_data | (ea_an && !(ir[13:12] == 2'b01)));
             rd = 1'b1;
+            d.early = dmode == 3'd3 ||
+                      (d.size == SZ_L && !srcm && (dmode == 3'd2 || dmode == 3'd5 || dmode == 3'd6));
             case (dmode)
             3'd0: d.dst = D_RX;
             3'd1: begin                                             // MOVEA
@@ -257,7 +259,7 @@ module m68000_decode
             3'd6: begin                                             // MOVEM from memory
                 ok = ss[1] && (ea_ctrl | ea_pi);
                 d.size = ir[6] ? SZ_L : SZ_W;
-                d.as = AS_MOVEM;
+                d.as = AS_MOVEM; d.early = ea_pi;
                 d.entry = U_MM; d.eastep = eaa;
                 d.exstep = ir[6] ? U_MMRL : U_MMRW;
             end
