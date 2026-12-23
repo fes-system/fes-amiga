@@ -56,6 +56,8 @@ public:
     std::vector<u16> mem;
     std::vector<Pins> wave;                     // one entry per half clock
     std::vector<Cycle> log;
+    bool record = true;                         // false: keep neither, for long runs
+    std::function<void(const Cycle&)> finished; // called at the end of a bus cycle
     std::function<Reply(const Cycle&)> reply;   // default: DTACK, no waits
     std::function<void()> tick;                 // called after every half clock, may change inputs
     u16 iack_vector = 0;                        // data for an acknowledge cycle ended by DTACK
@@ -104,6 +106,7 @@ public:
         }
         t++; total++;
         clk(!(t & 1), t & 1);
+        if (!record && wave.size() > 1) wave.erase(wave.begin());
         wave.push_back(pins());
         monitor();
         if (tick) tick();
@@ -143,6 +146,8 @@ public:
         reply = nullptr; tick = nullptr; errors.clear();
     }
     static u32 handler(u32 v) { return 0x2000 + 16 * v; }
+
+    bool retrying() const { return halt_end || (active && how.ack == RETRY); }
 
     // ------------------------------------------------------ what happened
     // vectors fetched, in order
@@ -218,7 +223,8 @@ private:
                     x = (x & ~m) | (cur.data & m);
                 }
             }
-            log.push_back(cur);
+            if (record) log.push_back(cur);
+            if (finished) finished(cur);
             active = false;
             p->dtack_n = 1; p->berr_n = 1; p->vpa_n = 1;
             if (how.ack == RETRY) halt_end = t + 4;

@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Simulations of the FES 68000. Run from anywhere: make -C <this directory> TARGET
+#   lint       Verilator lint
 #   sst        SingleStepTests vectors (SST=<directory with *.json.bin>)
 #   pins       bus protocol, interrupts, exceptions and the opcode map
+#   prog       a compiled program under random waits, interrupts and DMA
+#   prog-hex   builds prog/torture.hex again, needs an m68k gcc (CROSS=prefix)
 VERILATOR ?= verilator
 RTL := ../../rtl/cpu68000
 BUILD ?= build
@@ -10,8 +13,9 @@ SRCS := $(addprefix $(RTL)/, m68000_pkg.sv m68000_ucode.sv m68000_decode.sv m680
 VFLAGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM --top-module m68000
 SST ?= vendor/singlesteptests
 JOBS ?= $(shell nproc)
+CROSS ?= m68k-linux-gnu-
 
-.PHONY: lint sst pins clean
+.PHONY: lint sst pins prog prog-hex clean
 lint:
 	$(VERILATOR) --lint-only $(VFLAGS) $(SRCS)
 
@@ -27,14 +31,33 @@ sst: $(BUILD)/sst/Vm68000
 	@ls $(SST)/*.json.bin | xargs -P $(JOBS) -n 4 $< -v 0 | grep -v '^total' | sort > $(BUILD)/sst.txt; \
 	awk '{p+=$$2; n+=$$4; if ($$2!=$$4) {bad++; print}} END {printf "%d of %d vectors pass, %d groups with failures\n", p, n, bad; exit bad!=0 || n==0}' $(BUILD)/sst.txt
 
-# Registers without a reset start with random values here.
+# Registers without a reset start with random values in the next two.
+PINFLAGS := -O3 --x-assign unique --x-initial unique $(VFLAGS) -CFLAGS "-O2 -std=c++17 -I$(CURDIR)"
+
 $(BUILD)/pins/Vm68000: $(SRCS) pins_main.cpp rig.h opcodes.h
 	@mkdir -p $(BUILD)
-	$(VERILATOR) --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique $(VFLAGS) \
-		-CFLAGS "-O2 -std=c++17" --Mdir $(BUILD)/pins $(SRCS) $(abspath pins_main.cpp) > $(BUILD)/pins.log || { tail -40 $(BUILD)/pins.log; exit 1; }
+	$(VERILATOR) --cc --exe --build -j $(JOBS) $(PINFLAGS) --Mdir $(BUILD)/pins $(SRCS) $(abspath pins_main.cpp) \
+		> $(BUILD)/pins.log || { tail -40 $(BUILD)/pins.log; exit 1; }
 
 pins: $(BUILD)/pins/Vm68000
 	@printf '%s\n' '-g 0' '-g 1' '-g -5' '-o 0/3' '-o 1/3' '-o 2/3' | xargs -P $(JOBS) -L 1 $<
+
+$(BUILD)/prog/Vm68000: $(SRCS) prog_main.cpp rig.h prog/torture.c
+	@mkdir -p $(BUILD)
+	$(VERILATOR) --cc --exe --build -j $(JOBS) $(PINFLAGS) --Mdir $(BUILD)/prog $(SRCS) $(abspath prog_main.cpp) \
+		> $(BUILD)/prog.log || { tail -40 $(BUILD)/prog.log; exit 1; }
+
+# see prog_main.cpp for the letters
+prog: $(BUILD)/prog/Vm68000
+	@printf '%s\n' - w wvi1 di wd5 hr wvidrh4 | xargs -P $(JOBS) -I '{}' $< prog/torture.hex '{}'
+
+prog-hex:
+	@mkdir -p $(BUILD)
+	$(CROSS)gcc -m68000 -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-pic -no-pie -nostdlib -Wall \
+		-Wl,-T,prog/link.ld -Wl,--build-id=none -Wl,--no-warn-rwx-segments -Wl,-z,noexecstack \
+		-o $(BUILD)/torture.elf prog/start.S prog/torture.c
+	$(CROSS)objcopy -O binary $(BUILD)/torture.elf $(BUILD)/torture.bin
+	sh prog/tohex.sh $(BUILD)/torture.bin "start.S and torture.c, built by make prog-hex with gcc $(shell $(CROSS)gcc -dumpfullversion)" > prog/torture.hex
 
 clean:
 	rm -rf $(BUILD)
