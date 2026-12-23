@@ -90,14 +90,14 @@ module denise
         for (int i = 0; i < 6; i++) bp[i] = second ? sh[i][14] && halves : sh[i][15];
 
     // Display window. The border also covers a line until its first BPL1DAT.
-    logic win, line_live;
+    // The comparison is made after the counter and the registers have moved.
+    logic win, line_live, moved;
     always_ff @(posedge clk)
-        if (rst) begin win <= 1'b0; line_live <= 1'b0; end
+        if (rst) begin win <= 1'b0; line_live <= 1'b0; moved <= 1'b0; end
         else begin
-            if (ce7) begin
-                if (hnext == {1'b0, diw_h0}) win <= 1'b1;
-                if (hnext == {1'b1, diw_h1}) win <= 1'b0;
-            end
+            moved <= ce7;
+            if (moved && hcnt == {1'b0, diw_h0}) win <= 1'b1;
+            if (moved && hcnt == {1'b1, diw_h1}) win <= 1'b0;
             if (strobe) line_live <= 1'b0;
             else if (bpl1_write) line_live <= 1'b1;
         end

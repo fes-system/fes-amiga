@@ -134,7 +134,7 @@ module agnus
     logic [2:0] ddf_cnt;
     wire hires = bplcon0[15];
     wire [2:0] bpu = bplcon0[14:12];
-    wire bpl_dma = bplen_d[BPLEN_DELAY-1] && vdiw && !vblank;
+    wire bpl_dma = bplen_d[BPLEN_DELAY-1] && vdiw;
     // Both take a new value four slots after the write. In the slot where
     // DDFSTRT changes neither the old nor the new value matches.
     wire ddfstrt_wr = wr_en[4] && wr_rga[4] == R_DDFSTRT;
