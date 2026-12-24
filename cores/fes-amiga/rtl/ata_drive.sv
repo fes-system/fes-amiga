@@ -74,24 +74,25 @@ module ata_drive (
     assign led = present && (busy || drq);
 
     // Buffer: 16 sectors of 256 words. --------------------------------------------
+    // One port writes and one reads, which block RAM can do everywhere. The program and
+    // the disk take turns: the disk's side works in MOVE and IDENTIFY, with BSY set.
     logic [15:0] store [4096];
     logic [11:0] pointer;                 // the program's word in the block
     logic [3:0]  slot;                    // the sector the disk works on
-    logic [15:0] data_q, wdata_q;
+    logic [15:0] store_q, wdata_q;
     logic [7:0]  ident;
     logic        data_wr;                 // the program's word goes in
     logic [15:0] ident_word;
-    logic        ident_we;
+    logic        ident_we, moving;
+    wire         store_we   = data_wr || ident_we || (buf_we && disk_req && !disk_we);
+    wire [11:0]  store_to   = data_wr ? pointer : {slot, ident_we ? ident : buf_addr};
+    wire [15:0]  store_d    = data_wr ? wdata_q : ident_we ? {ident_word[7:0], ident_word[15:8]} : buf_wdata;
+    wire [11:0]  store_from = moving ? {slot, buf_addr} : pointer;
     always_ff @(posedge clk) begin
-        if (data_wr) store[pointer] <= wdata_q;
-        data_q <= store[pointer];
+        if (store_we) store[store_to] <= store_d;
+        store_q <= store[store_from];
     end
-    wire [11:0] far_addr = {slot, ident_we ? ident : buf_addr};
-    always_ff @(posedge clk) begin
-        if (ident_we || (buf_we && disk_req && !disk_we))
-            store[far_addr] <= ident_we ? {ident_word[7:0], ident_word[15:8]} : buf_wdata;
-        buf_rdata <= store[far_addr];
-    end
+    assign buf_rdata = store_q;
 
     // Port. -------------------------------------------------------------------------
     logic rd_q, wr_q;
@@ -121,7 +122,7 @@ module ata_drive (
             default: register = status;
         endcase
         if (!present)                              ide_rdata = 16'h7FFF;
-        else if (data_port)                        ide_rdata = data_q;
+        else if (data_port)                        ide_rdata = store_q;
         else if (command_block)                    ide_rdata = {register, 8'hFF};
         else if (control_block && ide_addr == 3'd6) ide_rdata = {status, 8'hFF};
         else                                       ide_rdata = 16'h7FFF;
@@ -146,10 +147,11 @@ module ata_drive (
     wire [4:0]  length = left < {4'd0, most} ? left[4:0] : most;
     wire        last_word = pointer[7:0] == 8'hFF && {1'b0, pointer[11:8]} == block - 5'd1;
 
+    logic started;                        // a request that is out finishes, frozen or not
+    assign moving   = state == MOVE;
     assign disk_req = state == MOVE && !(writing && frozen && !started);
     assign disk_we  = writing;
     assign disk_lba = lba;
-    logic started;                        // a request that is out finishes, frozen or not
     logic reset_due;                      // SRST came, and waits for that request
     assign fenced = frozen && !(state == MOVE && writing && started);
 
