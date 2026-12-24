@@ -24,6 +24,8 @@ module m68020_bus
     output logic [31:0] rdata,          // right aligned
     output logic        autovec,        // AVEC ended the last cycle
     output logic        writing,        // a write is still on its way
+    output logic [31:0] now_addr,       // the cycle that ends with done: its address and the bytes that were left
+    output logic [2:0]  now_left,
     output logic        wr_fault,
     input  logic        wr_fault_clear,
     output logic [31:0] f_addr, f_data,
@@ -89,6 +91,8 @@ module m68020_bus
     assign if_avail = open && !req && !hold_lock;
     assign done     = finish && !is_if && !is_we;
     assign err      = fault;
+    assign now_addr = a;
+    assign now_left = left;
     assign if_done  = finish && is_if;
     assign if_err   = fault;
     assign rdata    = merged;

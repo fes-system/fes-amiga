@@ -333,6 +333,23 @@ r59: framed 0xB008, t59
     want    l, BAD+0x30, frame+16
     want    l, work+8, %a0
     want    l, BAD+0x34, %a1
+    test    60                      | on the second cycle of a read: its own address, two bytes left
+    move.l  #r60,resume
+t60: move.l BAD-2,%d0
+r60: framed 0xB008, t60
+    want    l, BAD, frame+16
+    want    w, 0x0165, frame+10
+    test    61                      | in a MOVEM that has loaded its own address and index
+    move.l  #r61,resume
+    lea     BAD-8,%a0
+    moveq   #0,%d3
+    move.l  #0x11111111,BAD-8
+    move.l  #0x22222222,BAD-4
+t61: movem.l (0,%a0,%d3.l),%d3/%a0-%a1
+r61: framed 0xB008, t61
+    want    l, BAD, frame+16
+    want    l, BAD-8, %a0
+    want    l, 0, %d3
     test    32                      | on a fetch
     move.l  #r32,resume
     jmp     BAD+0x20

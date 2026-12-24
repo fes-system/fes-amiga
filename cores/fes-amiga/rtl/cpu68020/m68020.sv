@@ -77,6 +77,7 @@ module m68020
         logic [9:0]  cnt;
         logic        mmv;               // m holds a word for register mmr
         logic [3:0]  mmr;
+        logic [3:0]  index;             // MOVEM's index register
         logic [31:0] bfo;               // bit field offset
         logic [5:0]  bfw;
         logic [39:0] bf;
@@ -140,11 +141,11 @@ module m68020
         .err(if_err), .data(rdata));
 
     logic        breq, bwe, block, biack, avail, bdone, berr, bextra, writing, autovec, wr_fault, wr_clear;
-    logic [31:0] baddr, bdata, f_addr, f_data;
-    logic [2:0]  bn, bfc, f_fc, f_left;
+    logic [31:0] baddr, bdata, now_addr, f_addr, f_data;
+    logic [2:0]  bn, bfc, now_left, f_fc, f_left;
     m68020_bus bus (.clk, .rst(cpu_rst), .clk_en_p, .clk_en_n, .req(breq), .we(bwe), .lock(block), .iack(biack),
         .addr(baddr), .nbytes(bn), .wdata(bdata), .fc(bfc), .avail, .done(bdone), .err(berr), .extra(bextra),
-        .rdata, .autovec, .writing, .wr_fault, .wr_fault_clear(wr_clear), .f_addr, .f_data, .f_fc, .f_left,
+        .rdata, .autovec, .writing, .now_addr, .now_left, .wr_fault, .wr_fault_clear(wr_clear), .f_addr, .f_data, .f_fc, .f_left,
         .if_req, .if_addr, .if_fc, .if_avail, .if_done, .if_err,
         .a(addr), .pin_fc(fc), .siz, .as_n, .ds_n, .rw, .rmc_n, .d_out(data_out), .d_oe(data_oe), .bus_oe,
         .d_in(data_in), .dsack_n, .berr_n, .halt_n(halt_in_n), .br_n, .avec_n, .bg_n);
@@ -216,7 +217,7 @@ module m68020
                 px = phys(first || r.st == S_C2D ? r.ext[31:28] : r.ext[15:12]);
                 pa = r.st == S_C2D ? {2'b00, r.ext[24:22]} : {2'b00, r.ext[8:6]};
             end
-            C_MOVEM: pb = phys(mm_reg);
+            C_MOVEM: begin pb = phys(mm_reg); if (r.st == S_MML) pa = phys(r.mmr); end
             C_BF: begin
                 pb = r.st == S_BF4 ? {2'b00, r.ext[14:12]} : {2'b00, r.ext[8:6]};
                 if (r.st == S_BF0) px = {2'b00, r.ext[2:0]};
@@ -357,14 +358,17 @@ module m68020
     logic [31:0] bd, t;
     logic [15:0] srv;
 
-    // Register write; w_an also remembers the old value of an address register.
+    // Register write; save remembers an old value in case of a bus error, and w_an does both.
     function automatic void w_reg(input logic [3:0] g, input logic [31:0] v);
         rfwe = 1'b1; rfwa = phys(g); rfwd = v;
     endfunction
+    function automatic void save(input logic [3:0] g, input logic [31:0] old);
+        if (r.je[0]) begin n.je[1] = 1'b1; n.jr1 = g; n.jd1 = old; end
+        else begin n.je[0] = 1'b1; n.jr0 = g; n.jd0 = old; end
+    endfunction
     function automatic void w_an(input logic [2:0] g, input logic [31:0] v, input logic [31:0] old);
         w_reg({1'b1, g}, v);
-        if (r.je[0]) begin n.je[1] = 1'b1; n.jr1 = {1'b1, g}; n.jd1 = old; end
-        else begin n.je[0] = 1'b1; n.jr0 = {1'b1, g}; n.jd0 = old; end
+        save({1'b1, g}, old);
     endfunction
     function automatic void rd(input logic [31:0] a, input logic [2:0] cnt, input logic [2:0] f, input state_t ret);
         breq = 1'b1; bwe = 1'b0; baddr = a; bn = cnt; bfc = f;
@@ -465,7 +469,7 @@ module m68020
             end else starved = 1'b1;
         S_EAX:                                                    // extension word with an index
             if (qn != 0) begin
-                tk = 2'd1;
+                tk = 2'd1; n.index = q0[15:12];
                 bd = r.eapc ? pcq : da;
                 if (!q0[8]) begin
                     if (r.e2) n.budget = n.budget + 9'sd2; else cost(9'd7, 9'd4, 9'd6);
@@ -515,7 +519,7 @@ module m68020
                 if (berr) begin
                     if (d.cls == C_BKPT && r.ret == S_BKPT) exc(8'd4, 4'd0, r.ipc);
                     else if (r.ret == S_INT) begin n.vec = 8'd24; n.st = S_X0; end          // spurious
-                    else fault(8'd2, {8'h01, r.lock, 1'b1, r.rqn[1:0], 1'b0, r.rqfc}, r.rqa, r.ipc);
+                    else fault(8'd2, {8'h01, r.lock, 1'b1, now_left[1:0], 1'b0, r.rqfc}, now_addr, r.ipc);
                 end else if (r.ret == S_TM1 && d.op == A_CMP) begin
                     // CMPM reads its second operand without a pause.
                     n.m2 = rdata; w_an(rx, db + step(d.size, rx), db); rd(db, nb(d.size), fc_data, S_TM2);
@@ -574,7 +578,11 @@ module m68020
 
         S_MML: begin                                              // MOVEM to registers
             stall = 1'b1;
-            if (r.mmv) w_reg(r.mmr, d.size == SZ_W ? sx16(r.m[15:0]) : r.m);
+            // A bus error starts the instruction again, so the old address and index are kept.
+            if (r.mmv) begin
+                w_reg(r.mmr, d.size == SZ_W ? sx16(r.m[15:0]) : r.m);
+                if (r.mmr == {1'b1, ry} || (r.ir[5:3] == 3'd6 || r.ir[5:0] == 6'h3B) && r.mmr == r.index) save(r.mmr, da);
+            end
             n.mmv = 1'b0;
             if (r.mask == 0) n.st = S_MME;
             else begin
@@ -730,7 +738,7 @@ module m68020
         S_RTB3: rd(db + 32'd2, 3'd4, fc_data, S_RTE3);
 
         // Exceptions. ---------------------------------------------------------------------------
-        S_J1: begin                                               // undo changed address registers
+        S_J1: begin                                               // undo changed registers
             if (r.je[1]) w_reg(r.jr1, r.jd1);
             n.je[1] = 1'b0; n.st = S_J0;
         end
@@ -960,7 +968,7 @@ module m68020
             r.st <= S_RES0; r.ret <= S_FIN; r.d <= IDLE; r.s <= 1'b1; r.im <= 3'd7; r.g0 <= 1'b1;
             r.ir <= '0; r.ipc <= '0; r.ea <= '0; r.m <= '0; r.m2 <= '0; r.ext <= '0; r.fx <= '0; r.xi <= '0;
             r.budget <= '0; r.rqa <= '0; r.rqd <= '0; r.ccr <= '0; r.vbr <= '0; r.caar <= '0; r.cacr <= '0;
-            r.sfc <= '0; r.dfc <= '0; r.mask <= '0; r.cnt <= '0; r.mmr <= '0; r.bfo <= '0; r.bfw <= '0; r.bf <= '0;
+            r.sfc <= '0; r.dfc <= '0; r.mask <= '0; r.cnt <= '0; r.mmr <= '0; r.index <= '0; r.bfo <= '0; r.bfw <= '0; r.bf <= '0;
             r.pwr <= '0; r.pwd <= '0; r.vec <= '0; r.fmt <= '0; r.xpc <= '0; r.srs <= '0; r.ssw <= '0; r.fa <= '0;
             r.fd <= '0; r.lvl <= '0; r.jr0 <= '0; r.jr1 <= '0; r.jd0 <= '0; r.jd1 <= '0; r.eapc <= '0; r.e2 <= '0;
             r.e2_done <= '0; r.lock <= '0; r.t1 <= '0; r.t0 <= '0; r.ms <= '0; r.mmv <= '0; r.pw <= '0;

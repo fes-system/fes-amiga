@@ -89,7 +89,7 @@ minute. It needs Verilator, a C++ compiler and Python.
 | --- | --- |
 | `lint` | Verilator with all warnings |
 | `random` | 3,000 random instructions with random operands and addressing modes, run four times: plain; with waits, interrupts and another bus master; with random port sizes; and with all of it. All registers, flags and memory have to match the model |
-| `program` | 58 directed tests: exception frames, the three stacks, traces, privilege, bus and address errors, the cache, `CAS2`, `MOVES`, extreme divisions |
+| `program` | 60 directed tests: exception frames, the three stacks, traces, privilege, bus and address errors, the cache, `CAS2`, `MOVES`, extreme divisions |
 | `timing` | 183 instructions and addressing modes against the manual's clock counts |
 
 The bench also checks the bus protocol in every run. `make fresh SEED=7 COUNT=9000`
