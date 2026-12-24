@@ -292,6 +292,8 @@ class Package(unittest.TestCase):
                              {'pal': 28375000, 'ntsc': 28636364}[model.split('-')[1]])
             manifest = tomllib.loads(producer.manifest(record, self.payload, root=self.root).decode())
             self.assertEqual(manifest['core']['id'], core_id)
+            # One producer makes every model, so the name is the family's.
+            self.assertEqual(manifest['core']['name'], 'Amiga')
             self.assertEqual(manifest['abi'], {'id': 'fes.computer', 'major': 1, 'minor': 1})
             self.assertEqual({item['id'] for item in manifest['interfaces']}, self.INTERFACES)
             self.assertEqual(manifest['source']['license'], 'GPL-3.0-or-later')
