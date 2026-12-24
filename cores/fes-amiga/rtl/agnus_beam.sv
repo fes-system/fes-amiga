@@ -24,16 +24,15 @@ module agnus_beam
     output logic [7:0]  hpos, last_slot,
     output logic [8:0]  vpos,
     output logic        lof, lol,
-    output logic        line_end, frame_end,
+    output logic        line_end, last_line,
     output logic [15:0] vposr, vhposr,
     output logic        vblank,       // no display DMA on these lines
     output logic        vblank_last,  // sprite control words load on this line
     output logic        vsync_n, hsync_n, csync_n, hblank
 );
     assign last_slot = (ntsc && lol) ? 8'd227 : 8'd226;
-    wire [8:0] last_line = ntsc ? (lof ? 9'd262 : 9'd261) : (lof ? 9'd312 : 9'd311);
+    assign last_line = vpos == (ntsc ? (lof ? 9'd262 : 9'd261) : (lof ? 9'd312 : 9'd311));
     assign line_end  = hpos == last_slot;
-    assign frame_end = line_end && vpos == last_line;
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -42,8 +41,8 @@ module agnus_beam
             hpos <= line_end ? 8'd0 : hpos + 8'(!(ersy && vhposr[7:0] == 8'd0));
             if (line_end) begin
                 lol  <= ntsc & ~lol;
-                vpos <= (vpos == last_line) ? 9'd0 : vpos + 9'd1;
-                if (vpos == last_line && lace) lof <= ~lof;
+                vpos <= last_line ? 9'd0 : vpos + 9'd1;
+                if (last_line && lace) lof <= ~lof;
             end
             if (reg_we && rga == R_VPOSW) begin
                 lof <= cdb[15];
@@ -63,7 +62,7 @@ module agnus_beam
         v_ahead = vpos;
         if (h_ahead > {1'b0, last_slot}) begin
             h_ahead = h_ahead - {1'b0, last_slot} - 9'd1;
-            if (h_ahead >= 9'd2) v_ahead = (vpos == last_line) ? 9'd0 : vpos + 9'd1;
+            if (h_ahead >= 9'd2) v_ahead = last_line ? 9'd0 : vpos + 9'd1;
         end
     end
     // Agnus ID: 00 for the PAL 8371, 10 for the NTSC 8370.

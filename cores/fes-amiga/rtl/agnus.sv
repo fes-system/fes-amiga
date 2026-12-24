@@ -72,11 +72,11 @@ module agnus
     assign dmacon_low     = dmacon[4:0];
     wire lace = bplcon0[2], ersy = bplcon0[1];
 
-    logic line_end, frame_end, vblank_last, lol, blit_busy, blit_zero;
+    logic line_end, last_line, vblank_last, lol, blit_busy, blit_zero;
     logic [7:0]  last_slot;
     logic [15:0] vposr, vhposr;
     agnus_beam beam (.clk, .rst, .cck_end, .ntsc, .rga, .reg_we(reg_commit), .cdb, .lace, .ersy,
-        .hpos, .last_slot, .vpos, .lof, .lol, .line_end, .frame_end, .vposr, .vhposr,
+        .hpos, .last_slot, .vpos, .lof, .lol, .line_end, .last_line, .vposr, .vhposr,
         .vblank, .vblank_last, .vsync_n, .hsync_n, .csync_n, .hblank);
 
     assign line_start  = phase0 && hpos == 0;
@@ -177,9 +177,10 @@ module agnus
         if (rst) begin
             {ddf_run, ddf_stop_seen, ddf_last, ddf_open, vdiw} <= '0; ddf_cnt <= '0;
         end else begin
-            // The vertical window compares all the time, not once per line.
+            // The vertical window compares all the time, not once per line. A
+            // window that is still open closes with the last line of the frame.
             if (phase0) begin
-                if (frame_start) vdiw <= 1'b0;
+                if (last_line) vdiw <= 1'b0;
                 if (vpos == {1'b0, diw_v0}) vdiw <= 1'b1;
                 if (vpos == {~diw_v1[7], diw_v1}) vdiw <= 1'b0;
             end
@@ -235,7 +236,7 @@ module agnus
     wire cop_turn = lol ? !hpos[0] : hpos[7:5] == 3'd7 ? hpos == 8'hE1 : !hpos[0];
 
     agnus_copper copper (.clk, .rst, .cck_end, .enable(&cop_en), .hpos, .last_slot, .vpos(vpos[7:0]),
-        .restart(frame_end), .turn(cop_turn), .blit_busy(cop_busy), .rga, .reg_we(reg_commit), .cdb,
+        .restart(line_end && last_line), .turn(cop_turn), .blit_busy(cop_busy), .rga, .reg_we(reg_commit), .cdb,
         .active(cop_active), .fetch(cop_fetch),  .no_wait(cop_no_wait), .step(cop_step_q), .dest(cop_dest), .pc(cop_pc));
 
     agnus_blitter blitter (.clk, .rst, .phase0, .cck_end, .enable(dmaen && dmacon[6]),
