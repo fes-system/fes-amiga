@@ -260,8 +260,9 @@ module agnus
     wire       spr_late = wr_en[3] && wr_rga[3] == {R_SPR0POS[8:6], spr_n, 2'd1};
     wire       spr_ctl  = vblank_last || (spr_stop && !spr_late);
     // Bitplane DMA locks the sprites out as soon as its first unit is one slot
-    // away, also from the slots that it leaves idle (photos: vAmigaTS blocked4).
-    wire       spr_turn = spr_slot && !ddf_run_next && (!vblank || vblank_last) &&
+    // away, also from the slots that it leaves idle. With ECS the sprite still gets
+    // that last slot (photos of both: vAmigaTS blocked4).
+    wire       spr_turn = spr_slot && !(ecs ? ddf_run : ddf_run_next) && (!vblank || vblank_last) &&
                           (vblank_last || spr_stop || spr_on_now[spr_n]);
     wire       spr      = spr_turn && (&spr_en[2:1]);
     // Three slots after sprite DMA was switched off a sprite still keeps its

@@ -54,7 +54,7 @@ The manual does not say these things, or the emulator does them differently.
 | Copper DMA switched in mid-list | The restart, and the steps after a strobe, go by while the DMA is off. A fetch that is under way when it goes off still takes place, but its word is lost | `vblank1`, `lc2`, `dmatoggle1` |
 | Bitplane DMA switched in mid-line | A fetch sequence can go on or start again in the same line | `bpoffbug1`, `reenable2`, `reenable3` |
 | Sprite DMA switched off | The sprite whose turn it is three slots later still keeps its slot, without fetching | `sprdiscop1`, `sprdiscop2`, `sprdiscpu2` |
-| Sprites next to bitplanes | Bitplane DMA locks sprites out from one slot before its first unit, also from the slots that it leaves idle | `blocked4` |
+| Sprites next to bitplanes | Bitplane DMA locks sprites out from one slot before its first unit, also from the slots that it leaves idle. With an ECS Agnus the sprite still gets that one slot | `blocked4` |
 | Fewer bitplanes in mid-line | BPLCON0 decides which serialisers load; what is in them runs out | `hilo`, `overscan5` |
 | High resolution in mid-line | It goes off at once. When it comes on, the serialisers move by a single bit once more, and two pixels have an empty second half | `hilo`, `resmod1`, `resmod3` |
 | Dual playfield in mid-line | For one low-resolution pixel the colour index and the choice of playfield disagree | `sprites1`, `sprites5`, `sprcoll8d` |
