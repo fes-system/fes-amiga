@@ -57,6 +57,7 @@ The manual does not say these things, or the emulator does them differently.
 | Sprites next to bitplanes | Bitplane DMA locks sprites out from one slot before its first unit, also from the slots that it leaves idle. With an ECS Agnus the sprite still gets that one slot | `blocked4` |
 | Fewer bitplanes in mid-line | BPLCON0 decides which serialisers load; what is in them runs out | `hilo`, `overscan5` |
 | High resolution in mid-line | It goes off at once. When it comes on, the serialisers move by a single bit once more, and two pixels have an empty second half | `hilo`, `resmod1`, `resmod3` |
+| Six planes in high resolution | None of them is fetched, but what a program writes to plane 6 halves the colour, as in low resolution | `copbpl1h`, `copbpl2h` |
 | Dual playfield in mid-line | For one low-resolution pixel the colour index and the choice of playfield disagree | `sprites1`, `sprites5`, `sprcoll8d` |
 | Collisions | Bit 15 of CLXDAT reads 1. The detector sees the display window one pixel late. With a single playfield, playfield 1 only matches where playfield 2 does | `sprcoll2` to `sprcoll8d` |
 | Audio | The interrupt comes one slot after the state change. Switching DMA on costs one word from the old address. An interrupt that is still due when the DMA goes off comes when it is switched on again | `dmatim1` to `dmatim6`, `audtim3`, `audtim4` |

@@ -1,0 +1,111 @@
+# The same as vats.txt for an A500 with an ECS Agnus: `vats.py --chips ecs`, for vAmigaTS commit 119af0ad.
+#
+# photo      a photograph of a real machine shows the difference and agrees with the core
+# rule       no photograph, but the same rule as in a test that has one
+# font       the test prints with Kickstart's font, which is not there
+# kickstart  the test needs Kickstart to load it, so it does not run
+# palette    the test shows colours that it never sets
+# undriven   it reads a register that no chip drives
+# line262    the emulator shows one more line at the end of an NTSC frame
+# aga        the test is for an A1200's chips
+# phase      the serial port's phase against the picture. A photograph agrees with neither
+Agnus/Copper/CopDma/dmatoggle1 1976 photo
+Agnus/Copper/Wait/waitblt3 60 photo
+Agnus/DDF/DDF/ddf10 9 rule
+Agnus/DDF/DDF/ddf2 9 rule
+Agnus/DDF/DDF/ddf3 9 rule
+Agnus/DDF/DDF/ddf6 9 rule
+Agnus/DDF/DDF/ddf7 9 rule
+Agnus/DDF/DDF/farright1 9 rule
+Agnus/DDF/DDF/hwstop1 9 rule
+Agnus/DDF/DDF/hwstop2 9 rule
+Agnus/DDF/DDF/hwstop3 9 rule
+Agnus/DDF/DDF/hwstop4 9 rule
+Agnus/DDF/DDF/hwstop5 9 rule
+Agnus/DDF/DDF/hwstop6 9 rule
+Agnus/DDF/DDF/hwstop7 9 rule
+Agnus/DDF/DDF/hwstop8 9 rule
+Agnus/DDF/DDF/lupo1 2 rule
+Agnus/DDF/DDF/single5 9 rule
+Agnus/DIW/DIWV/diwv12 25920 photo
+Agnus/DIW/DIWV/diwv13 25920 photo
+Agnus/DIW/DIWV/diwv14 25920 photo
+Agnus/DIW/DIWV/diwv15 13120 photo
+Agnus/DIW/DIWV/diwv9 19488 photo
+Agnus/DIW/DIWV/diwvmras unknown_boot_block kickstart
+Agnus/DIW/DIWV/onoff1 380 photo
+Agnus/DIW/OLDDIW/diwvert1 132 rule
+Agnus/Misc/NTSC/ntsc0 708 line262
+Agnus/Misc/NTSC/ntsc1 708 line262
+Agnus/Misc/NTSC/ntsc2 708 line262
+Agnus/Misc/NTSC/ntsc4 708 line262
+Agnus/Misc/NTSC/ntsc5 708 line262
+Agnus/Registers/DMACON/resmod1 23 photo
+Agnus/Registers/DMACON/resmod4 23 photo
+Agnus/Registers/DMACON/sprdiscpu1 690 photo
+Agnus/Registers/DMACON/sprdiscpu2 468 photo
+Agnus/Registers/DMACON/sprdiscpu3 56 photo
+Agnus/Registers/VPOS/ersy1 5486 font
+Agnus/Registers/VPOS/ersy2 6534 font
+Agnus/Registers/VPOS/probe1 5846 font
+Agnus/Registers/VPOS/probe10 5984 font
+Agnus/Registers/VPOS/probe11 5894 font
+Agnus/Registers/VPOS/probe12 5898 font
+Agnus/Registers/VPOS/probe13 5894 font
+Agnus/Registers/VPOS/probe2 5846 font
+Agnus/Registers/VPOS/probe3 5890 font
+Agnus/Registers/VPOS/probe4 5858 font
+Agnus/Registers/VPOS/probe5 5998 font
+Agnus/Registers/VPOS/probe6 5992 font
+Agnus/Registers/VPOS/probe7 5980 font
+Agnus/Registers/VPOS/probe8 5938 font
+Agnus/Registers/VPOS/probe9 5946 font
+Agnus/Registers/VPOS/vprobe1 6096 font
+Agnus/Registers/VPOS/vprobe2 6100 font
+Agnus/Registers/VPOS/vprobe3 6070 font
+Agnus/Registers/VPOS/vprobe4 6088 font
+Denise/Misc/Id/deniseid 34916 undriven
+Denise/Misc/ThirdParty/losso unknown_boot_block kickstart
+Denise/Modes/ham/ham8_a 24 aga
+Denise/Modes/shres/shres00 6028 photo
+Denise/Modes/shres/shres01 6028 photo
+Denise/Modes/shres/shres10 6028 photo
+Denise/Modes/shres/shres11 6028 photo
+Denise/Modes/superhires/ddf1sh 28800 rule
+Denise/Modes/superhires/ddf2sh 43584 rule
+Denise/Registers/COLOR/colorlag 10080 photo
+Denise/Sprites/clip/sprgate 60 photo
+Denise/Sprites/collision/sprcoll2 4988 photo
+Denise/Sprites/collision/sprcoll2d 4988 photo
+Denise/Sprites/collision/sprcoll3 4988 photo
+Denise/Sprites/collision/sprcoll3d 4988 photo
+Denise/Sprites/collision/sprcoll4 4988 photo
+Denise/Sprites/collision/sprcoll4d 4988 photo
+Denise/Sprites/collision/sprcoll5 4988 photo
+Denise/Sprites/collision/sprcoll5d 4988 photo
+Denise/Sprites/collision/sprcoll7 4988 photo
+Denise/Sprites/collision/sprcoll7d 4988 photo
+Denise/Sprites/collision/sprcoll8 4988 photo
+Denise/Sprites/collision/sprcoll8d 14968 photo
+Denise/Sprites/collision/sprcollbrd2 4988 rule
+Denise/Sprites/general/reenable1 42 photo
+Denise/Sprites/general/sprbpu1 3 photo
+Denise/Sprites/general/sprbpu2 39 photo
+Denise/Sprites/general/sprites1 42 photo
+Denise/Sprites/general/sprites2 40 photo
+Denise/Sprites/general/sprites3 42 photo
+Denise/Sprites/general/sprites4 40 photo
+Denise/Sprites/general/sprites5 28 photo
+Denise/Sprites/general/sprites6 28 photo
+Denise/Sprites/general/sprites7 28 photo
+Denise/Sprites/manual/manual6 160 palette
+Denise/Sprites/spritedma/sprdma1 42 photo
+Denise/Sprites/spritedma/sprdma2 42 photo
+Denise/Sprites/spritedma/sprdma3 42 photo
+Denise/Sprites/timing/sprxpos unknown_boot_block kickstart
+Mainboard/UART/txirq/txirq0 944 phase
+Mainboard/UART/txirq/txirq1 1740 phase
+Mainboard/UART/txirq/txirq2 2280 phase
+Mainboard/UART/txirq/txirq3 1992 phase
+Mainboard/UART/txirq/txirq4 2140 phase
+Mainboard/UART/txirq/txirq5 1644 phase
