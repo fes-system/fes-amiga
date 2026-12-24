@@ -122,43 +122,49 @@ module paula
         end
     end
 
-    // Pots: discharge for eight lines, then count lines until each input
-    // reaches its threshold.
+    // Pot inputs. Each pin has a capacitor that Paula can discharge (START), drive
+    // to a level, or leave to charge through whatever is plugged in. A counter
+    // first counts the eight lines of the discharge, then starts again and counts
+    // until its pin has gone high.
+    //   pot_pos   lines that the charge takes, 0 to 254. 255 stands for a port
+    //             without a paddle, where the pin never charges by itself.
+    //   pot_btn_n a pressed button shorts the pin to ground
     logic [15:0] potgo;
-    logic [3:0]  pot_dis;
+    logic        pot_dis;                   // discharging
     logic [7:0]  pot [4];
-    logic [3:0]  pot_run;
+    logic [3:0]  pot_high;                  // charge on each pin
     always_ff @(posedge clk)
         if (rst) begin
-            potgo <= '0; pot_dis <= '0; pot_run <= '0;
+            potgo <= '0; pot_dis <= 1'b0; pot_high <= '0;
             for (int i = 0; i < 4; i++) pot[i] <= '0;
         end else begin
+            for (int i = 0; i < 4; i++)
+                if (!pot_btn_n[i])         pot_high[i] <= 1'b0;
+                else if (potgo[9+2*i])     pot_high[i] <= potgo[8+2*i];
+                else if (pot_dis)          pot_high[i] <= 1'b0;
+                else if (pot_pos[i] == 0 || (pot_pos[i] != 8'hFF && pot[i] >= pot_pos[i])) pot_high[i] <= 1'b1;
             if (line_start) begin
-                if (pot_dis != 0) begin
-                    pot_dis <= pot_dis - 4'd1;
-                    if (pot_dis == 4'd1) pot_run <= 4'hF;
-                end
                 for (int i = 0; i < 4; i++)
-                    if (pot_run[i]) begin
-                        if (pot[i] == pot_pos[i]) pot_run[i] <= 1'b0; else pot[i] <= pot[i] + 8'd1;
-                    end
+                    if (pot_dis)           pot[i] <= pot[i] == 8'd7 ? 8'd0 : pot[i] + 8'd1;
+                    else if (!pot_high[i]) pot[i] <= pot[i] + 8'd1;
+                if (pot[0] == 8'd7) pot_dis <= 1'b0;
             end
             if (rga_we && rga == R_POTGO) begin
                 potgo <= cdb;
                 if (cdb[0]) begin
-                    pot_dis <= 4'd8; pot_run <= '0;
+                    pot_dis <= 1'b1;
                     for (int i = 0; i < 4; i++) pot[i] <= '0;
                 end
             end
         end
-    logic [15:0] potinp;
-    always_comb begin
-        potinp = '0;
-        for (int i = 0; i < 4; i++) potinp[8+2*i] = pot_btn_n[i] && (!potgo[9+2*i] || potgo[8+2*i]);
-    end
+    wire [15:0] potinp = {1'b0, pot_high[3], 1'b0, pot_high[2], 1'b0, pot_high[1], 1'b0, pot_high[0], 8'd0};
 
-    // Interrupts. -------------------------------------------------------------
-    assign int_set = {!int6_n, int_syn, int_rbf, aud_int, int_blit, int_vertb, 1'b0, !int2_n, 1'b0, int_blk, int_tbe};
+    // Interrupts. The two pins are sampled once per colour clock. ---------------
+    logic int2, int6;
+    always_ff @(posedge clk)
+        if (rst) {int6, int2} <= '0;
+        else if (cck_end) {int6, int2} <= ~{int6_n, int2_n};
+    assign int_set = {int6, int_syn, int_rbf, aud_int, int_blit, int_vertb, 1'b0, int2, 1'b0, int_blk, int_tbe};
     always_ff @(posedge clk)
         if (rst) begin intena <= '0; intreq <= '0; adkcon <= '0; end
         else begin

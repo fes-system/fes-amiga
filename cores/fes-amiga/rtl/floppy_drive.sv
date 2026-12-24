@@ -31,24 +31,31 @@ module floppy_drive #(
 );
     localparam logic [12:0] TRACK_WORDS = 13'd6334, SECTOR_WORDS = 13'd544;
     localparam logic [20:0] SPIN_UP = 21'd1773447;     // 500 ms in colour clocks
+    // Step pulses that follow each other faster than this (40 us) don't move the
+    // head. An assumption: drives differ, and none is specified below 3 ms.
+    localparam logic [7:0]  STEP_GAP = 8'd138;
 
     // Mechanics. ---------------------------------------------------------------
     logic        sel_q, step_q, motor, changed;
     logic [6:0]  cyl;
     logic [20:0] spin;
+    logic [7:0]  step_gap;
     wire         ready = motor && spin == SPIN_UP;
     wire         sel   = !sel_n;
     wire         side  = !side_n;
     always_ff @(posedge clk)
         if (rst) begin
             sel_q <= 1'b1; step_q <= 1'b1; motor <= 1'b0; changed <= 1'b1; cyl <= '0; spin <= '0;
+            step_gap <= '0;
         end else begin
             sel_q <= sel_n; step_q <= step_n;
             // The motor line is latched when the drive is selected.
             if (sel_q && !sel_n) motor <= !mtr_n;
             if (!motor) spin <= '0;
             else if (cck_end && spin != SPIN_UP) spin <= spin + 21'd1;
-            if (sel && !step_q && step_n) begin
+            if (cck_end && step_gap != 0) step_gap <= step_gap - 8'd1;
+            if (sel && !step_q && step_n && step_gap == 0) begin
+                step_gap <= STEP_GAP;
                 if (!dir) begin if (cyl != 7'd82) cyl <= cyl + 7'd1; end
                 else if (cyl != 0) cyl <= cyl - 7'd1;
                 changed <= 1'b0;

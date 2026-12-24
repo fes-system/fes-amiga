@@ -124,8 +124,9 @@ module paula_disk
                         dsklen <= cdb; armed <= cdb[15];
                         if (!cdb[15]) active <= 1'b0;
                         else if (armed && dsklen[15]) begin
-                            active <= 1'b1; left <= cdb[13:0]; count <= '0; synced <= 1'b0;
-                            bits <= '0;
+                            // A transfer of no words is over at once.
+                            active <= cdb[13:0] != 0; int_blk <= cdb[13:0] == 0;
+                            left <= cdb[13:0]; count <= '0; synced <= 1'b0; bits <= '0;
                         end
                     end
                     default: ;
