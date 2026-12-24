@@ -37,6 +37,7 @@ module agnus_copper
     output logic        fetch,         // and it occupies the bus
     output logic        no_wait,       // and it goes by even if it cannot have the slot
     input  logic        step,          // takes it in this slot (held to cck_end)
+    input  logic        lost,          // but without the bus: the word is lost
     output rga_t        dest,          // register the fetched word goes to
     output logic [18:1] pc
 );
@@ -48,6 +49,7 @@ module agnus_copper
     logic [15:0] ir1, ir2;
     logic [18:1] pc_q;
     logic        danger, skip, skip_cmp, target, load;
+    wire  [15:0] word = lost ? 16'hFFFE : cdb;      // an instruction without effect
 
     wire   jump    = state == S_JUMP1 || state == S_JUMP2 || state == S_QUIET1 || state == S_QUIET2;
     assign fetch   = enable && (state == S_FETCH1 || state == S_FETCH2 || state == S_JUMP1 || state == S_JUMP2);
@@ -85,7 +87,7 @@ module agnus_copper
                     S_QUIET1: state <= S_QUIET2;
                     S_JUMP2, S_QUIET2: begin load <= 1'b1; state <= S_FETCH1; end
                     S_FETCH1: begin
-                        ir1 <= cdb; pc_q <= pc + 18'd1; load <= 1'b0; state <= S_FETCH2;
+                        ir1 <= word; pc_q <= pc + 18'd1; load <= 1'b0; state <= S_FETCH2;
                         if (skip_cmp) skip <= cond;
                         skip_cmp <= 1'b0;
                     end
@@ -96,7 +98,7 @@ module agnus_copper
                             state <= legal ? S_FETCH1 : S_HALT;
                             skip  <= 1'b0;
                         end else begin
-                            ir2   <= cdb;
+                            ir2   <= word;
                             state <= S_DECODE;
                         end
                     end

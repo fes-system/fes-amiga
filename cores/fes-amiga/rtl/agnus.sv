@@ -103,14 +103,17 @@ module agnus
             for (int i = 1; i <= 4; i++) begin wr_rga[i] <= wr_rga[i-1]; wr_data[i] <= wr_data[i-1]; end
         end
     logic [4:1] bplen_q;
+    wire cop_e0 = !lol && hpos == 8'hE0;
     // Copper DMA switched off in slot t still has slot t + 1, sprite DMA t + 2
     // as well. Switched on, the first slot is t + 4 at the earliest for both.
-    logic [2:0] cop_en, spr_en;
+    // For the Copper, slots E0 and E1 of a 227-slot line are one (see below).
+    logic [3:0] cop_en;
+    logic [2:0] spr_en;
     always_ff @(posedge clk)
         if (rst) begin bplen_q <= '0; cop_en <= '0; spr_en <= '0; end
         else if (cck_end) begin
             bplen_q <= {bplen_q[3:1], dmaen && dmacon[8]};
-            cop_en  <= {cop_en[1:0], dmaen && dmacon[7]};
+            if (!cop_e0) cop_en <= {cop_en[2:0], dmaen && dmacon[7]};
             spr_en  <= {spr_en[1:0], dmaen && dmacon[5]};
         end
     wire [4:0] bplen_d = {bplen_q, dmaen && dmacon[8]};
@@ -155,21 +158,23 @@ module agnus
                      (hpos_next == 8'h18 || (ddf_open && !ddf_ends));
     // Losing its DMA enable ends the fetch for this line.
     wire ddf_run_next = bpl_dma && ((ddf_run && !ddf_ends) || ddf_start);
-    logic [2:0] bpl_plane;      // 1..6, 0 for none
-    always_comb begin
-        bpl_plane = 3'd0;
-        if (hires)
-            case (ddf_cnt[1:0]) 2'd0: bpl_plane = 3'd4; 2'd1: bpl_plane = 3'd2; 2'd2: bpl_plane = 3'd3; default: bpl_plane = 3'd1; endcase
+    // The bitplane that a slot of a unit belongs to: 1..6, 0 for none. Seven planes
+    // in low resolution fetch four, five and more in high resolution fetch none.
+    function automatic logic [2:0] plane_of(input logic [2:0] cnt, input logic hi, input logic [2:0] n);
+        logic [2:0] p;
+        if (hi)
+            case (cnt[1:0]) 2'd0: p = 3'd4; 2'd1: p = 3'd2; 2'd2: p = 3'd3; default: p = 3'd1; endcase
         else
-            case (ddf_cnt)
-                3'd1: bpl_plane = 3'd4; 3'd2: bpl_plane = 3'd6; 3'd3: bpl_plane = 3'd2;
-                3'd5: bpl_plane = 3'd3; 3'd6: bpl_plane = 3'd5; 3'd7: bpl_plane = 3'd1;
-                default: bpl_plane = 3'd0;
+            case (cnt)
+                3'd1: p = 3'd4; 3'd2: p = 3'd6; 3'd3: p = 3'd2;
+                3'd5: p = 3'd3; 3'd6: p = 3'd5; 3'd7: p = 3'd1;
+                default: p = 3'd0;
             endcase
-        // Seven planes in low resolution fetch four, five and more in high
-        // resolution fetch none.
-        if (bpl_plane > (hires ? (bpu > 3'd4 ? 3'd0 : bpu) : (bpu == 3'd7 ? 3'd4 : bpu))) bpl_plane = 3'd0;
-    end
+        return p > (hi ? (n > 3'd4 ? 3'd0 : n) : (n == 3'd7 ? 3'd4 : n)) ? 3'd0 : p;
+    endfunction
+    wire [2:0] ddf_cnt_next = ddf_run && !ddf_ends ? ddf_cnt + 3'd1 : 3'd0;
+    wire [2:0] bpl_plane    = plane_of(ddf_cnt, hires, bpu);
+    wire       bpl_next     = ddf_run_next && plane_of(ddf_cnt_next, hires, bpu) != 0;
     wire bpl = ddf_run && bpl_plane != 0;
     wire bpl_mod_now = unit_last && (!hires || ddf_cnt[2]);
 
@@ -186,7 +191,7 @@ module agnus
             end
             if (cck_end) begin                  // the end of the line stops nothing
                 ddf_run  <= ddf_run_next;
-                ddf_cnt  <= ddf_run && !ddf_ends ? ddf_cnt + 3'd1 : 3'd0;
+                ddf_cnt  <= ddf_cnt_next;
                 ddf_last <= unit_last;
                 // A stop in the slot that starts the fetch is not seen. One that
                 // was seen stays on record until a fetch runs to its end.
@@ -226,18 +231,24 @@ module agnus
     rga_t cop_dest, blt_dest;
     logic [18:1] cop_pc, blt_addr;
     owner_t owner, owner_q;
-    logic   cop_step, cop_step_q, blt_step, blt_step_q, blt_mem_q;
+    logic   cop_step, cop_step_q, cop_lost_q, blt_step, blt_step_q, blt_mem_q;
 
     // The Copper's slots are the even ones. A line of 227 slots would put two
     // of them side by side at its end, so there the pattern slips by one: E0
     // is refused, and E1 and then slot 0 follow. A refused fetch still keeps
     // everybody else out of E0.
-    wire cop_e0   = !lol && hpos == 8'hE0;
     wire cop_turn = lol ? !hpos[0] : hpos[7:5] == 3'd7 ? hpos == 8'hE1 : !hpos[0];
 
-    agnus_copper copper (.clk, .rst, .cck_end, .enable(&cop_en), .hpos, .last_slot, .vpos(vpos[7:0]),
+    // The Copper settles its steps three slots ahead. One that is still under way
+    // when the DMA goes off is taken without the bus, if nobody else has the
+    // slot, and the word is lost. Around either change a step does not happen if
+    // a bitplane slot follows it (photo: vAmigaTS dmatoggle1).
+    wire cop_on   = &cop_en[2:0] && (cop_en[3] || !bpl_next);
+    wire cop_lost = cop_en[2] && !cop_en[0] && cop_turn && !bpl_next && owner == O_FREE;
+
+    agnus_copper copper (.clk, .rst, .cck_end, .enable(cop_on), .hpos, .last_slot, .vpos(vpos[7:0]),
         .restart(line_end && last_line), .turn(cop_turn), .blit_busy(cop_busy), .rga, .reg_we(reg_commit), .cdb,
-        .active(cop_active), .fetch(cop_fetch),  .no_wait(cop_no_wait), .step(cop_step_q), .dest(cop_dest), .pc(cop_pc));
+        .active(cop_active), .fetch(cop_fetch),  .no_wait(cop_no_wait), .step(cop_step_q), .lost(cop_lost_q), .dest(cop_dest), .pc(cop_pc));
 
     agnus_blitter blitter (.clk, .rst, .phase0, .cck_end, .enable(dmaen && dmacon[6]),
         .rga, .reg_we(reg_commit), .cdb, .run(blt_run), .need_slot(blt_need_slot), .need_bus(blt_need_bus), .step(blt_step_q),
@@ -326,7 +337,7 @@ module agnus
         mem_req <= 1'b0;
         if (rst) begin
             owner_q <= O_FREE; rga <= R_NONE; rga_we_raw <= 1'b0; rga_dma <= 1'b0;
-            {mem_cyc, mem_we, cop_step_q, blt_step_q, blt_mem_q} <= '0; mem_be <= '0; mem_addr <= '0;
+            {mem_cyc, mem_we, cop_step_q, cop_lost_q, blt_step_q, blt_mem_q} <= '0; mem_be <= '0; mem_addr <= '0;
             cpu_denied <= '0;
         end else if (phase0) begin
             owner_q  <= owner;
@@ -335,7 +346,8 @@ module agnus
             mem_req  <= next_mem; mem_cyc <= next_mem; mem_we <= next_memw;
             mem_be   <= owner == O_CPU ? cpu_be : 2'b11;
             mem_addr <= next_addr;
-            cop_step_q <= cop_step;
+            cop_step_q <= cop_step || cop_lost;
+            cop_lost_q <= cop_lost;
             blt_step_q <= blt_step;
             blt_mem_q  <= owner == O_BLT && blt_mem_we;
             if (!cpu_req || owner == O_CPU || dmacon[10]) cpu_denied <= '0;
