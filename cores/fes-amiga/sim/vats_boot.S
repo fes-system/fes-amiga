@@ -35,7 +35,7 @@ start:  lea     0x00bfe001,%a0
         clr.w   0x108(%a5)
         clr.w   0x10a(%a5)
         move.w  #0x2c81,0x8e(%a5)       | the system's default display window
-        move.w  #0x2cc1,0x90(%a5)
+        move.w  #0xf4c1,0x90(%a5)
         move.w  #0x0038,0x92(%a5)
         move.w  #0x00d0,0x94(%a5)
         move.w  #0x0fff,0x180(%a5)

@@ -70,35 +70,40 @@ module paula
         .wr_data(dsk_wd), .wr_gate(dsk_wg));
 
     // Serial port. The bit time is SERPER + 1 colour clocks. ------------------
-    logic [15:0] serper, tx_sh;
-    logic [9:0]  tx_buf, rx_sh, rx_buf;
-    logic        tx_full, overrun, rx_busy;
+    // A word goes out as a start bit and then everything up to its highest set
+    // bit; what software calls the stop bit is just the last one. The next word
+    // moves up when the shift register has been seen empty for a slot, and the
+    // interrupt follows a slot later.
+    logic [15:0] serper, tx_buf;
+    logic [16:0] tx_sh;                 // bit 0 is on the line
+    logic [9:0]  rx_sh, rx_buf;
+    logic        tx_full, tx_busy, tx_moved, overrun, rx_busy;
     logic [14:0] tx_cnt, rx_cnt;
     logic [3:0]  rx_bits;
     logic [1:0]  rxd_s;
-    wire         tx_idle = tx_sh == 0;
     logic        int_tbe, int_rbf;
     wire         serdat_we = rga_we && rga == R_SERDAT;
+    assign       txd = !(tx_busy && !tx_sh[0]) && !adkcon[11];      // UARTBRK
     always_ff @(posedge clk) begin
         int_tbe <= 1'b0; int_rbf <= 1'b0;
         if (rst) begin
             {serper, tx_sh, tx_buf, rx_sh, rx_buf, tx_cnt, rx_cnt, rx_bits} <= '0;
-            {tx_full, overrun, rx_busy} <= '0; rxd_s <= '1; txd <= 1'b1;
+            {tx_full, tx_busy, tx_moved, overrun, rx_busy} <= '0; rxd_s <= '1;
         end else begin
             rxd_s <= {rxd_s[0], rxd};
             if (rga_we && rga == R_SERPER) serper <= cdb;
             if (rga_we && rga == R_INTREQ && !cdb[15] && cdb[11]) overrun <= 1'b0;
-            if (serdat_we) begin tx_buf <= cdb[9:0]; tx_full <= 1'b1; end
+            if (serdat_we) begin tx_buf <= cdb; tx_full <= 1'b1; end
             if (cck_end) begin
-                // Transmit: a start bit, then the word until only zeros remain.
+                tx_moved <= 1'b0; int_tbe <= tx_moved;
                 if (tx_cnt != 0) tx_cnt <= tx_cnt - 15'd1;
-                else if (!tx_idle) begin
-                    txd <= tx_sh[0]; tx_sh <= tx_sh >> 1; tx_cnt <= serper[14:0];
-                    if (tx_sh == 16'd1) tx_sh <= '0;
-                end else if (tx_full && !serdat_we) begin
-                    tx_sh <= {6'd0, tx_buf}; tx_full <= 1'b0; int_tbe <= 1'b1;
-                    txd <= tx_buf == 0; tx_cnt <= tx_buf == 0 ? 15'd0 : serper[14:0];
-                end else txd <= 1'b1;
+                else if (tx_sh[16:1] != 0) begin
+                    tx_sh <= tx_sh >> 1; tx_cnt <= serper[14:0];
+                end else if (tx_busy) tx_busy <= 1'b0;
+                else if (tx_full || serdat_we) begin
+                    tx_sh <= {serdat_we ? cdb : tx_buf, 1'b0}; tx_cnt <= serper[14:0];
+                    tx_busy <= 1'b1; tx_full <= 1'b0; tx_moved <= 1'b1;
+                end
                 // Receive: sample in the middle of each bit.
                 if (!rx_busy) begin
                     if (!rxd_s[1]) begin rx_busy <= 1'b1; rx_cnt <= serper[14:0] >> 1; rx_bits <= '0; end
@@ -113,7 +118,6 @@ module paula
                         rx_buf <= serper[15] ? {rxd_s[1], rx_sh[9:1]} : {rxd_s[1], rxd_s[1], rx_sh[9:2]};
                     end
                 end
-                if (adkcon[11]) txd <= 1'b0;
             end
         end
     end
@@ -184,7 +188,7 @@ module paula
             R_POT0DAT: reg_dout = {pot[1], pot[0]};
             R_POT1DAT: reg_dout = {pot[3], pot[2]};
             R_POTINP:  reg_dout = potinp;
-            R_SERDATR: reg_dout = {overrun, intreq[11], !tx_full, tx_idle, rxd_s[1], 1'b0, rx_buf};
+            R_SERDATR: reg_dout = {overrun, intreq[11], !tx_full, !tx_busy, rxd_s[1], 1'b0, rx_buf};
             R_DSKBYTR: reg_dout = dskbytr;
             R_INTENAR: reg_dout = {1'b0, intena};
             R_INTREQR: reg_dout = {2'b00, intreq};
