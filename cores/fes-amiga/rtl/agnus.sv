@@ -224,6 +224,7 @@ module agnus
     wire [4:0] ddf_cnt_next = ddf_run && !unit_ends && !ddf_ends ? ddf_cnt + 5'd1 : 5'd0;
     wire [3:0] bpl_plane    = plane_of(ddf_cnt, fetch_log, bpu, aga);
     wire       bpl_next     = ddf_run_next && (!ecs || ddf_dma[0]) && plane_of(ddf_cnt_next, fetch_log, bpu, aga) != 0;
+    wire [2:0] bpl_i        = 3'(bpl_plane - 4'd1);
     wire bpl = ddf_run && (!ecs || ddf_dma[1]) && bpl_plane != 0;
     wire bpl_mod_now = unit_last && (fetch_log == 3'd1 ? ddf_cnt[2:1] == 2'd3 : fetch_log != 3'd2 || ddf_cnt[2]);
     // BSCAN2 gives every second line the other modulo, instead of every second plane.
@@ -353,7 +354,6 @@ module agnus
     logic        next_mem, next_memw, next_regw;
     logic [21:1] next_addr;
     logic [1:0]  next_words;
-    wire [2:0]   bpl_i = 3'(bpl_plane - 4'd1);
     always_comb begin
         next_rga = R_NONE; next_mem = 1'b0; next_memw = 1'b0; next_regw = 1'b0; next_words = 2'd0;
         next_addr = {1'b0, cop_pc};
