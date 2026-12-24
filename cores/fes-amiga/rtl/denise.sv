@@ -60,7 +60,8 @@ module denise
     // In high resolution a serialiser moves two bits per low-resolution pixel,
     // and the second bit fills the second half. After BPLCON0 switches high
     // resolution on, the serialiser moves by one bit for one pixel more, and
-    // the second half stays empty for two. Switched off, both stop at once.
+    // the second half stays empty for two. Switched off, both stop at once
+    // (photos: vAmigaTS hilo, resmod1).
     logic [15:0] dat [6], hold [6], sh [6];
     logic [1:0]  pending;
     logic        hires_q, hires_qq;
@@ -263,15 +264,16 @@ module denise
     end
     // In low resolution the first half of a pixel stays for the second. This
     // stage sees BPLCON0 four pixels before what the serialisers make of it
-    // gets here. High resolution goes off at once and takes two pixels to come
-    // on, as in the serialisers.
+    // gets here. High resolution goes off at once. It takes three pixels to come
+    // on, so that the last pixel of low resolution stays whole (photos: vAmigaTS
+    // resmod3).
     logic       out_hires;
-    logic [1:0] out_hires_q;
+    logic [2:0] out_hires_q;
     always_ff @(posedge clk)
         if (rst) begin out_hires <= 1'b0; out_hires_q <= '0; end
         else begin
             if (rga_we && rga == R_BPLCON0) out_hires <= cdb[15];
-            if (ce7) out_hires_q <= {out_hires_q[0], out_hires};
+            if (ce7) out_hires_q <= {out_hires_q[1:0], out_hires};
         end
     wire hold_half = second && !(out_hires && &out_hires_q);
     always_ff @(posedge clk)

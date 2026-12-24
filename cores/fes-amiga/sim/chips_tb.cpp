@@ -3,10 +3,12 @@
 //
 //   chips_tb [--ntsc] [--count N] [--seed N] [--dump DIR] test...
 //
-// Every expected result comes from a model written from the Hardware Reference
-// Manual, not from the RTL: a software blitter, a software display, an MFM
-// coder and so on. --count sets the number of random blits, lines and scenes.
-// --dump saves the pictures of failing display scenes, mine beside the model's.
+// No expected result comes from the RTL. Most come from models written from the
+// Hardware Reference Manual: a software blitter, a software display, an MFM
+// coder and so on. Where the manual is silent, photographs of real A500s decide
+// (../docs/accuracy.md). --count sets the number of random blits, lines and
+// scenes. --dump saves the pictures of failing display scenes, mine beside the
+// model's.
 #include "bus.h"
 #include "models.h"
 #include <cstring>
@@ -226,6 +228,34 @@ static void display() {
               a.last_frame[fy * Amiga::WIDTH + fx], want[fy * Amiga::WIDTH + fx]);
         if (bad && !dump.empty()) save_ppm(dump + "/scene" + std::to_string(n) + ".ppm", a.last_frame, want);
     }
+}
+
+// BPLCON0 written in the middle of a line, as photographs show it (vAmigaTS hilo, resmod3 and overscan5). The
+// strings are 14 MHz pixels; the first two are the last ones of the old mode.
+static void modes() {
+    Amiga a(ntsc);
+    a.wb(A8520 + DDRA, 3); a.wb(A8520 + PRA, 2);
+    auto expect = [&](const char *what, uint16_t data, uint16_t before, uint16_t after, const std::string &want) {
+        const int line = 0x60, slot = 0x92;
+        const uint16_t list[] = {
+            DDFSTRT, 0x38, DDFSTOP, 0xd0, DIWSTRT, 0x2c81, DIWSTOP, 0x2cc1, BPL1PT, 0, BPL1PT + 2, 0x8000, COLOR + 2, 0xfff,
+            line << 8 | 1, 0xfffe, BPLCON0, before, line << 8 | (slot - 2) | 1, 0xfffe, BPLCON0, after,
+            (line + 1) << 8 | 1, 0xfffe, BPLCON0, 0x0200, 0xffff, 0xfffe};
+        for (size_t i = 0; i < sizeof list / 2; i++) a.ram()[0x1000 + i] = list[i];
+        for (int i = 0; i < 0x40; i++) a.ram()[0x4000 + i] = data;
+        a.reg(BPLCON0, 0x0200); a.ptr(COP1LC, 0x2000); a.reg(DMACON, 0x8380);
+        a.next_frame(); a.next_frame(); a.next_frame();
+        std::string got;
+        for (size_t i = 0; i < want.size(); i++) got += a.last_frame[line * Amiga::WIDTH + 4 * slot + 4 + i] ? '#' : '.';
+        CHECK(got == want, "%s: %s, not %s", what, got.c_str(), want.c_str());
+    };
+    // Low resolution shows 1010... as pairs, high resolution as single pixels.
+    expect("high resolution on, 1010", 0xaaaa, 0x1200, 0x9200, "..#...#.#.#.#.#.......");
+    expect("high resolution on, 0101", 0x5555, 0x1200, 0x9200, "##..#....#.#.#.#......");
+    expect("high resolution off", 0xaaaa, 0x9200, 0x1200, "######..##..##........");
+    // The words are 32 pixels long and start with the display window, at pixel 262. What the serialiser has at the
+    // switch, in pixel 590, lasts until 614.
+    expect("bitplanes off", 0xffff, 0x1200, 0x0200, "##########################......");
 }
 
 // Copper: WAIT, SKIP, jumps, the danger bit, and where on the line a MOVE lands. ------------------
@@ -646,7 +676,8 @@ static void contention() {
 int main(int argc, char **argv) {
     static const std::map<std::string, void (*)()> tests = {
         {"audio", audio}, {"beam", beam}, {"blitter", blitter}, {"cia", cia}, {"contention", contention}, {"copper", copper},
-        {"disk", disk}, {"display", display}, {"inputs", inputs}, {"keyboard", keyboard}, {"memory", memory}, {"serial", serial}};
+        {"disk", disk}, {"display", display}, {"inputs", inputs}, {"keyboard", keyboard}, {"memory", memory}, {"modes", modes},
+        {"serial", serial}};
     std::vector<std::string> names;
     for (int i = 1; i < argc; i++) {
         const std::string s = argv[i];
