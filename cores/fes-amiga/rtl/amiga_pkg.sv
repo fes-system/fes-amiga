@@ -40,12 +40,12 @@ package amiga_pkg;
         R_DDFSTOP = 8'h4A, R_DMACON  = 8'h4B, R_CLXCON  = 8'h4C,
         R_INTENA  = 8'h4D, R_INTREQ  = 8'h4E, R_ADKCON  = 8'h4F,
         R_AUD0    = 8'h50, R_BPL1PTH = 8'h70, R_BPLCON0 = 8'h80,
-        R_BPLCON1 = 8'h81, R_BPLCON2 = 8'h82, R_BPLCON3 = 8'h83, R_BPL1MOD = 8'h84,
+        R_BPLCON1 = 8'h81, R_BPLCON2 = 8'h82, R_BPLCON3 = 8'h83, R_BPLCON4 = 8'h86, R_CLXCON2 = 8'h87, R_BPL1MOD = 8'h84,
         R_BPL2MOD = 8'h85, R_BPL1DAT = 8'h88, R_SPR0PTH = 8'h90,
         R_SPR0POS = 8'hA0, R_COLOR00 = 8'hC0,
         R_HTOTAL  = 8'hE0, R_HSSTOP  = 8'hE1, R_HBSTRT  = 8'hE2,
         R_HBSTOP  = 8'hE3, R_VTOTAL  = 8'hE4, R_VSSTOP  = 8'hE5,
         R_VBSTRT  = 8'hE6, R_VBSTOP  = 8'hE7, R_BEAMCON0 = 8'hEE,
         R_HSSTRT  = 8'hEF, R_VSSTRT  = 8'hF0, R_HCENTER = 8'hF1,
-        R_DIWHIGH = 8'hF2, R_NONE    = 8'hFF;
+        R_DIWHIGH = 8'hF2, R_FMODE   = 8'hFE, R_NONE    = 8'hFF;
 endpackage

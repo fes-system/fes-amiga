@@ -15,11 +15,20 @@
 // (fes_de25_atari_st_standard.v) most of all. amiga-clocks.sdc names the
 // registers that cross between the clocks, so they keep the names they have
 // there.
+//
+// A model is one define: the television standard, and an A500, an A500+, an A600 or an A1200.
+`ifdef FES_AMIGA_1200_NTSC
+  `define FES_AMIGA_1200
+  `define FES_AMIGA_NTSC
+`endif
 module fes_de25_amiga_standard #(
     parameter [127:0] BUILD_ID = 128'd0,
     parameter bit     FLOPPY = 1'b0           // see fes_amiga_core
 ) (
     input  logic         clk_sys, machine_clk, pixel_clk,
+`ifdef FES_AMIGA_1200
+    input  logic         sdram_mem_clk,       // three times machine_clk, for the SDRAM
+`endif
     input  logic         reset_n, scanout_reset_n, pixel_reset_n, machine_reset_n,
     input  logic         video_ready, stream_ready, clock_fault,
     // The host's mailbox.
@@ -81,7 +90,13 @@ module fes_de25_amiga_standard #(
     output logic         dram_dq_oe,
     output logic         ui_active, display_faulted, display_quiesced
 );
-    // A model is one define: the television standard, and an A500, an A500+ or an A600.
+`ifdef FES_AMIGA_1200
+    localparam bit AGA = 1'b1;
+    wire mem_clk = sdram_mem_clk;
+`else
+    localparam bit AGA = 1'b0;
+    wire mem_clk = 1'b0;
+`endif
 `ifdef FES_AMIGA_600_NTSC
   `define FES_AMIGA_600
   `define FES_AMIGA_500PLUS_NTSC
@@ -96,7 +111,12 @@ module fes_de25_amiga_standard #(
   `define FES_AMIGA_500PLUS
   `define FES_AMIGA_NTSC
 `endif
-`ifdef FES_AMIGA_500PLUS
+`ifdef FES_AMIGA_1200
+    // Kickstart 3.0 or 3.1. The core knows the rest.
+    localparam bit ECS = 1'b1, SLOW_RAM = 1'b0;
+    localparam logic [1:0] CHIP_MASK = 2'b11;
+    localparam int FIRMWARE_BYTES = 524288;
+`elsif FES_AMIGA_500PLUS
     // Two ECS chips, 1 MiB of chip RAM and Kickstart 2.04.
     localparam bit ECS = 1'b1, SLOW_RAM = 1'b0;
     localparam logic [1:0] CHIP_MASK = 2'b01;
@@ -110,11 +130,19 @@ module fes_de25_amiga_standard #(
     // The two standards are two bitstreams, each with a PLL of its own. The sound
     // goes to the host at 48 kHz: machine clock * INC / MOD.
 `ifdef FES_AMIGA_NTSC
-    localparam bit NTSC = 1'b1;                                       // 28.636364 MHz
-    localparam logic [15:0] SAMPLE_INC = 16'd22, SAMPLE_MOD = 16'd13125;
+    localparam bit NTSC = 1'b1;
+  `ifdef FES_AMIGA_1200
+    localparam logic [15:0] SAMPLE_INC = 16'd85, SAMPLE_MOD = 16'd50727;    // 28.645833 MHz
+  `else
+    localparam logic [15:0] SAMPLE_INC = 16'd22, SAMPLE_MOD = 16'd13125;   // 28.636364 MHz
+  `endif
 `else
-    localparam bit NTSC = 1'b0;                                       // 28.375 MHz
-    localparam logic [15:0] SAMPLE_INC = 16'd48, SAMPLE_MOD = 16'd28375;
+    localparam bit NTSC = 1'b0;
+  `ifdef FES_AMIGA_1200
+    localparam logic [15:0] SAMPLE_INC = 16'd67, SAMPLE_MOD = 16'd39604;    // 28.373016 MHz
+  `else
+    localparam logic [15:0] SAMPLE_INC = 16'd48, SAMPLE_MOD = 16'd28375;   // 28.375 MHz
+  `endif
 `endif
 
     // The host's side. ---------------------------------------------------------------
@@ -243,9 +271,9 @@ module fes_de25_amiga_standard #(
     logic [27:4]  disk_addr;
     logic [15:0]  disk_be;
     logic [127:0] disk_wdata, disk_rdata;
-    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .ECS(ECS), .GAYLE(GAYLE),
+    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .ECS(ECS), .GAYLE(GAYLE),
         .CHIP_MASK(CHIP_MASK), .SLOW_RAM(SLOW_RAM), .FIRMWARE_BYTES(FIRMWARE_BYTES), .FLOPPY(FLOPPY)) core (
-        .clk(machine_clk), .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
+        .clk(machine_clk), .mem_clk, .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
         .gpo(machine_gpo), .gpi(machine_gpi), .exec_reset(mailbox_exec_reset), .machine_held(exec_reset),
         .cap_line_we(line_we), .cap_line_y(line_y), .cap_line_beat(line_beat), .cap_line_data(line_data),
         .cap_frame_done(frame_done), .cap_frame_width(frame_width), .cap_frame_height(frame_height),

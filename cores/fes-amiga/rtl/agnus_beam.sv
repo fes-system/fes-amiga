@@ -117,7 +117,7 @@ module agnus_beam
     end
     // Agnus ID: 00 for the PAL 8371, 10 for the NTSC 8370; 20 and 30 for ECS. It
     // follows the pin, not BEAMCON0.
-    assign vposr  = {lof, 1'b0, ecs, ntsc, 4'b0000, (ecs || ntsc) && lol, 4'd0, v_ahead[10:8]};
+    assign vposr  = {lof, 1'b0, ecs, ntsc, {2'b00, {2{chipset >= AGA}}}, (ecs || ntsc) && lol, 4'd0, v_ahead[10:8]};
     assign vhposr = {v_ahead[7:0], h_ahead[7:0]};
 
     // Blanking. The programmable one starts with line VBSTRT and ends before VBSTOP.
