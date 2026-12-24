@@ -8,6 +8,9 @@
 //
 // PAL: every line has 227 slots, 312 or 313 lines.
 // NTSC: lines alternate between 227 and 228 slots, 262 or 263 lines.
+//
+// ERSY hands the sync over to an external source, which this machine does not
+// have: the beam stops when the counter reads 0 and goes on once ERSY is off.
 module agnus_beam
     import amiga_pkg::*;
 (
@@ -17,7 +20,7 @@ module agnus_beam
     input  rga_t        rga,          // register committed at cck_end
     input  logic        reg_we,
     input  logic [15:0] cdb,
-    input  logic        lace,
+    input  logic        lace, ersy,
     output logic [7:0]  hpos, last_slot,
     output logic [8:0]  vpos,
     output logic        lof, lol,
@@ -36,7 +39,7 @@ module agnus_beam
         if (rst) begin
             hpos <= '0; vpos <= '0; lof <= 1'b1; lol <= 1'b0;
         end else if (cck_end) begin
-            hpos <= line_end ? 8'd0 : hpos + 8'd1;
+            hpos <= line_end ? 8'd0 : hpos + 8'(!(ersy && vhposr[7:0] == 8'd0));
             if (line_end) begin
                 lol  <= ntsc & ~lol;
                 vpos <= (vpos == last_line) ? 9'd0 : vpos + 9'd1;

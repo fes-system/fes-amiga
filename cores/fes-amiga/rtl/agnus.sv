@@ -70,12 +70,12 @@ module agnus
     wire dmaen = dmacon[9];
     assign dma_aud_dsk_en = dmaen;
     assign dmacon_low     = dmacon[4:0];
-    wire lace = bplcon0[2];
+    wire lace = bplcon0[2], ersy = bplcon0[1];
 
     logic line_end, frame_end, vblank_last, lol, blit_busy, blit_zero;
     logic [7:0]  last_slot;
     logic [15:0] vposr, vhposr;
-    agnus_beam beam (.clk, .rst, .cck_end, .ntsc, .rga, .reg_we(reg_commit), .cdb, .lace,
+    agnus_beam beam (.clk, .rst, .cck_end, .ntsc, .rga, .reg_we(reg_commit), .cdb, .lace, .ersy,
         .hpos, .last_slot, .vpos, .lof, .lol, .line_end, .frame_end, .vposr, .vhposr,
         .vblank, .vblank_last, .vsync_n, .hsync_n, .csync_n, .hblank);
 
@@ -421,5 +421,5 @@ module agnus
             default: ;
         endcase
     end
-    wire unused = &{1'b0, bplcon0[11:3], bplcon0[1:0]};
+    wire unused = &{1'b0, bplcon0[11:3], bplcon0[0]};
 endmodule
