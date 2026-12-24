@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Self-checking tests of the A500's chips, without a processor or any ROM.
 //
-//   chips_tb [--ntsc] [--count N] [--seed N] [--dump DIR] test...
+//   chips_tb [--ntsc] [--ecs] [--count N] [--seed N] [--dump DIR] test...
 //
 // No expected result comes from the RTL. Most come from models written from the
 // Hardware Reference Manual: a software blitter, a software display, an MFM
 // coder and so on. Where the manual is silent, photographs of real A500s decide
 // (../docs/accuracy.md). --count sets the number of random blits, lines and
 // scenes. --dump saves the pictures of failing display scenes, mine beside the
-// model's.
+// model's. --ecs makes the machine an A500+ with 2 MiB of chip RAM, for all tests.
 #include "bus.h"
 #include "models.h"
 #include <cstring>
@@ -16,7 +16,7 @@
 
 static int checks, failures, count = 0;
 static uint32_t seed = 1;
-static bool ntsc = false;
+static bool ntsc = false, ecs = false;
 static std::string dump;
 
 #define CHECK(ok, ...)                                                        \
@@ -57,7 +57,7 @@ static void beam() {
     };
     auto vs = [&] { return bool(a.t->vsync_n); };
     auto hs = [&] { return bool(a.t->hsync_n); };
-    CHECK((a.reg(VPOSR) >> 8 & 0x7f) == (ntsc ? 0x10 : 0x00), "Agnus says %04x", a.reg(VPOSR));
+    CHECK((a.reg(VPOSR) >> 8 & 0x7f) == ((ntsc ? 0x10 : 0x00) | (ecs ? 0x20 : 0x00)), "Agnus says %04x", a.reg(VPOSR));
 
     // Without interlace every frame is a long one. An NTSC line has 227.5
     // colour clocks on average, so lines of 227 and 228 alternate.
@@ -112,7 +112,9 @@ static void memory() {
     CHECK(a.rd(0x001234) == 0xaa22, "upper byte write");
     a.wb(0x001235, 0xbb);
     CHECK(a.rd(0x001234) == 0xaabb && a.rb(0x001234) == 0xaa && a.rb(0x001235) == 0xbb, "lower byte write");
-    CHECK(a.rd(0x081234) == 0xaabb, "512 KiB of chip RAM repeat");
+    a.wr(0x081234, 0x6677);
+    CHECK(a.rd(0x001234) == (ecs ? 0xaabb : 0x6677), "512 KiB of chip RAM repeat, 2 MiB do not");
+    a.wr(0x001234, 0xaabb);
     a.wr(0xc01234, 0x5555);
     CHECK(a.rd(0xc01234) == 0x5555 && a.rd(0x001234) == 0xaabb, "slow RAM is its own");
     a.reg(INTENA, 0x7fff); a.wr(0xc80000 + INTENA, 0x8004);
@@ -782,15 +784,220 @@ static void contention() {
     CHECK(landed > 1000 && lost > 100, "TAS: %d writes landed, %d were lost", landed, lost);
 }
 
+// What ECS chips add. Runs with --ecs only. ---------------------------------------------------------------------------------
+enum { BLTCON0L = 0x05a, BLTSIZV = 0x05c, BLTSIZH = 0x05e, DENISEID = 0x07c, BPLCON3 = 0x106, HTOTAL = 0x1c0, HSSTOP = 0x1c2,
+       HBSTRT = 0x1c4, HBSTOP = 0x1c6, VTOTAL = 0x1c8, VSSTOP = 0x1ca, VBSTRT = 0x1cc, VBSTOP = 0x1ce, BEAMCON0 = 0x1dc,
+       HSSTRT = 0x1de, VSSTRT = 0x1e0, DIWHIGH = 0x1e4 };
+static void ecs_chips() {
+    Amiga::agnus = Amiga::denise = 1; Amiga::chip_mask = 3;
+    Amiga a(ntsc);
+    Random r(seed);
+    a.wb(A8520 + DDRA, 3); a.wb(A8520 + PRA, 2);
+    CHECK((a.reg(DENISEID) & 0xff) == 0xfc, "Denise says %04x", a.reg(DENISEID));
+
+    // 2 MiB of chip RAM, for the processor and for the blitter.
+    for (uint32_t at = 0x1234; at < 0x200000; at += 0x80000) a.wr(at, at >> 8);
+    for (uint32_t at = 0x1234; at < 0x200000; at += 0x80000) CHECK(a.rd(at) == uint16_t(at >> 8), "chip RAM at %06x", at);
+    std::vector<uint16_t> m(1 << 20);
+    for (size_t i = 0; i < m.size(); i++) a.ram()[i] = m[i] = r.next();
+    a.reg(DMACON, 0x8640);
+    auto same = [&](const char *what) {
+        size_t i = 0;
+        while (i < m.size() && a.ram()[i] == m[i]) i++;
+        CHECK(i == m.size(), "%s: %06zx is %04x, not %04x", what, 2 * i, a.ram()[i], m[i]);
+    };
+    // Blits larger than BLTSIZE can say, across the 1 MiB line, and BLTCON0L.
+    static const int sizes[][2] = {{100, 40}, {3, 1200}, {2047, 2}, {64, 1}, {1, 1024}};
+    for (auto &size : sizes) {
+        Blit b;
+        b.con0 = 0x0f00 | (r.next() & 0xf000); b.con1 = r.next() & 0xf000; b.w = size[0]; b.h = size[1];
+        b.pt[0] = 0x0fe000; b.pt[1] = 0x1e0000; b.pt[2] = 0x020000; b.pt[3] = 0x0ff000;
+        a.reg(BLTCON0, b.con0); a.reg(BLTCON1, b.con1); a.reg(BLTAFWM, 0xffff); a.reg(BLTALWM, 0xffff);
+        const int pt[4] = {BLTAPT, BLTBPT, BLTCPT, BLTDPT}, mod[4] = {BLTAMOD, BLTBMOD, BLTCMOD, BLTDMOD};
+        for (int ch = 0; ch < 4; ch++) { a.ptr(pt[ch], b.pt[ch]); a.reg(mod[ch], b.mod[ch]); }
+        const uint8_t minterm = r.next();
+        a.wb(Amiga::CUSTOM + BLTCON0L + 1, minterm); b.con0 |= minterm;
+        a.reg(BLTSIZV, b.h); a.reg(BLTSIZH, b.w);
+        CHECK(blit_done(a), "blit of %d by %d never ends", b.w, b.h);
+        b.run(m);
+        same("large blit");
+    }
+    a.reg(DMACON, 0x0400);
+
+    // BEAMCON0: between PAL and NTSC, and a line and frame of one's own.
+    auto period = [&](auto pin, uint64_t limit) {
+        auto fall = [&] { bool was = pin(); return a.until([&] { const bool now = pin(), f = was && !now; was = now; return f; }, limit); };
+        if (!fall()) return -1;
+        const uint64_t from = a.cck();
+        return fall() ? int(a.cck() - from) : -1;
+    };
+    auto vs = [&] { return bool(a.t->vsync_n); };
+    auto hs = [&] { return bool(a.t->hsync_n); };
+    a.reg(BEAMCON0, 0x0020); a.next_frame(); a.next_frame();
+    int got = period(vs, 200000);
+    CHECK(got == 313 * 227, "a PAL frame takes %d", got);
+    a.reg(BEAMCON0, 0x0000); a.next_frame(); a.next_frame();
+    got = period(vs, 200000);
+    CHECK(got == 263 * 455 / 2 || got == 263 * 455 / 2 + 1, "an NTSC frame takes %d", got);
+    a.reg(BEAMCON0, 0x0800); a.next_frame(); a.next_frame();        // LOLDIS
+    got = period(vs, 200000);
+    CHECK(got == 263 * 227, "an NTSC frame of short lines takes %d", got);
+    a.reg(HTOTAL, 113); a.reg(HSSTRT, 8); a.reg(HSSTOP, 16); a.reg(HBSTRT, 4); a.reg(HBSTOP, 24);
+    a.reg(VTOTAL, 524); a.reg(VSSTRT, 5); a.reg(VSSTOP, 8); a.reg(VBSTRT, 0); a.reg(VBSTOP, 29);
+    a.reg(BEAMCON0, 0x1b80);                                        // VARVBEN, LOLDIS, VARVSYEN, VARHSYEN, VARBEAMEN
+    a.next_frame(); a.next_frame();
+    got = period(hs, 2000);
+    CHECK(got == 114, "a line of 114 takes %d", got);
+    got = period(vs, 200000);
+    CHECK(got == 525 * 114, "a frame of 525 such lines takes %d", got);
+    a.until([&] { return a.t->video_y == 100; }, 100000);
+    a.until([&] { return !a.t->hsync_n; }, 1000);
+    const uint64_t from = a.cck();
+    a.until([&] { return a.t->hsync_n; }, 1000);
+    CHECK(a.cck() - from == 8, "hsync lasts %d", int(a.cck() - from));
+    a.until([&] { return a.t->video_y == 520; }, 100000);
+    const uint16_t high = a.reg(VPOSR);
+    CHECK((high & 7) == 2, "line 520 has V10-V8 %d", high & 7);
+    a.reg(BEAMCON0, ntsc ? 0x0000 : 0x0020);
+
+    // One bitplane of ones in a window whose lines need DIWHIGH, with a black border.
+    const int top = ntsc ? 0x40 : 0x108;
+    std::fill(a.ram(), a.ram() + 0x20000, 0xffff);
+    const uint16_t window[] = {
+        BPL1PT, 0, BPL1PT + 2, 0x8000, BPL1MOD, 0xffd8, BPLCON0, 0x1201, BPLCON1, 0, BPLCON2, 0, BPLCON3, 0x0020,
+        COLOR, 0x0f0, COLOR + 2, 0xf00, DDFSTRT, 0x38, DDFSTOP, 0xd0, DIWSTRT, uint16_t((top & 255) << 8 | 0x91),
+        DIWSTOP, uint16_t((top + 8 & 255) << 8 | 0x31), DIWHIGH, uint16_t(0x2000 | (top + 8 >> 8) << 8 | top >> 8), 0xffff, 0xfffe};
+    auto copper_list = [&](const uint16_t *list, size_t words) {
+        for (size_t i = 0; i < words; i++) a.ram()[0x1000 + i] = list[i];
+        a.reg(DMACON, 0x7fff); a.ptr(COP1LC, 0x2000); a.reg(COPJMP1, 0); a.reg(DMACON, 0x8380);
+        a.next_frame(); a.next_frame(); a.next_frame();
+    };
+    copper_list(window, sizeof window / 2);
+    int lines = 0, first = -1, green = 0, left = -1, wide = 0;
+    for (int y = 0x20; y < Amiga::HEIGHT - 8; y++) {
+        const uint16_t *line = &a.last_frame[y * Amiga::WIDTH];
+        if (line[500] == 0xf00) { if (first < 0) first = y; lines++; }
+        for (int x = 200; x < 900; x++) green += line[x] == 0x0f0;
+        if (y == top) for (int x = 200; x < 900; x++) if (line[x] == 0xf00) { if (left < 0) left = x; wide++; }
+    }
+    // DIWSTOP's own H8 is 1, DIWHIGH says so too here. Position X is pixel 2X + 4.
+    CHECK(first == top && lines == 8, "DIWHIGH opens %d lines from %03x", lines, first);
+    CHECK(left == 2 * 0x91 + 4 && wide == 2 * (0x131 - 0x91), "the window is %d wide from %d", wide, left);
+    CHECK(green == 0, "BRDRBLNK leaves %d pixels", green);
+
+    // KILLEHB: six planes of ones are colour 31, and not at half its brightness.
+    uint16_t bright[] = {BPL1PT, 0, BPL1PT + 2, 0x8000, BPL1PT + 4, 0, BPL1PT + 6, 0x8000, BPL1PT + 8, 0, BPL1PT + 10, 0x8000,
+        BPL1PT + 12, 0, BPL1PT + 14, 0x8000, BPL1PT + 16, 0, BPL1PT + 18, 0x8000, BPL1PT + 20, 0, BPL1PT + 22, 0x8000,
+        BPL1MOD, 0xffd8, BPL2MOD, 0xffd8, BPLCON0, 0x6200, BPLCON2, 0x0200, BPLCON3, 0, COLOR + 62, 0x0ece, DIWSTRT, 0x2c81,
+        DIWSTOP, 0xf4c1, 0x8001, 0xfffe, BPLCON2, 0, 0xffff, 0xfffe};
+    copper_list(bright, sizeof bright / 2);
+    CHECK(a.last_frame[0x70 * Amiga::WIDTH + 500] == 0xece, "KILLEHB gives %03x", a.last_frame[0x70 * Amiga::WIDTH + 500]);
+    CHECK(a.last_frame[0x90 * Amiga::WIDTH + 500] == 0x767, "half brite gives %03x", a.last_frame[0x90 * Amiga::WIDTH + 500]);
+
+    // Super high resolution: 35 ns pixels of four colours, with the colour table that graphics.library makes of them:
+    // the register's number holds two pixels, and its bits the colours of both. So a pen P shows its upper two bits.
+    // Sprites 0 to 3 get theirs in the same way.
+    static const uint16_t pen[4] = {0xc48, 0x0c4, 0x84c, 0xc0c}, spr[4] = {0, 0xcc0, 0x088, 0x8c4};
+    std::vector<uint16_t> list;
+    for (int i = 0; i < 16; i++) {
+        list.insert(list.end(), {uint16_t(COLOR + 2 * i), uint16_t(pen[i & 3] | pen[i >> 2] >> 2)});
+        list.insert(list.end(), {uint16_t(COLOR + 32 + 2 * i), uint16_t(spr[i & 3] | spr[i >> 2] >> 2)});
+    }
+    const int row = 0x60, at = 0x90;                                // lores position of the sprite
+    for (uint16_t w : std::initializer_list<uint16_t>{BPL1PT, 0, BPL1PT + 2, 0x8000, BPL1PT + 4, 0, BPL1PT + 6, 0x8100, BPL1MOD, 0xff60,
+             BPL2MOD, 0xff60, BPLCON0, 0x2241, BPLCON1, 0, BPLCON2, 0x24, BPLCON3, 0, DDFSTRT, 0x38, DDFSTOP, 0xd0, DIWSTRT, 0x2c81, DIWSTOP,
+             0xf4c1, row << 8 | 1, 0xfffe, SPR0PT + 0x20, at >> 1, SPR0PT + 0x22, 0x10, SPR0PT + 0x26, 0x3335, SPR0PT + 0x24, 0x5553,
+             (row + 1) << 8 | 1, 0xfffe, SPR0PT + 0x22, 0, 0xffff, 0xfffe}) list.push_back(w);
+    for (int i = 0; i < 0x80; i++) a.ram()[0x4000 + i] = r.next();
+    for (int i = 0; i < 0x80; i++) a.ram()[0x4080 + i] = r.next();
+    copper_list(list.data(), list.size());
+    // The bench's picture has every second pixel only, the one of the odd phases, so watch one line clock by clock.
+    std::vector<uint16_t> shown(2 * Amiga::WIDTH + 1);
+    a.on_clock = [&] { if (a.t->video_y == row) shown.at(2 * a.t->video_x + (a.t->phase & 1)) = a.t->rgb; };
+    a.next_frame();
+    a.on_clock = nullptr;
+    auto wanted = [&](int x) {                                      // 35 ns pixel, counted from lores position 0
+        const int n = x - 4 * (2 * 0x38 + 5);         // four pixels of low resolution before high resolution's
+        auto bits = [&](int plane) { return a.ram()[0x4000 + 0x80 * plane + n / 16] >> (15 - n % 16) & 1; };
+        // The sprite starts one pixel after its position, and SHSH1 moves it by 70 ns.
+        const int s = (x - 4 * (at + 1) - 2) >> 1;
+        const int v = s >= 0 && s < 16 ? (0x5553 >> (15 - s) & 1) | (0x3335 >> (15 - s) & 1) << 1 : 0;
+        const uint16_t c = v ? spr[v] : pen[bits(0) | bits(1) << 1];
+        return uint16_t((c & 0xccc) | (c & 0xccc) >> 2);
+    };
+    int wrong = 0, where = 0;
+    for (int x = 4 * 0x82; x < 4 * 0x1a0; x++) if (shown[x + 9] != wanted(x) && !wrong++) where = x;
+    CHECK(!wrong, "super high resolution: %d pixels differ, first %d is %03x, not %03x", wrong, where, shown[where + 9], wanted(where));
+}
+
+// The A600's address decoding, Gayle's registers and the IDE port. ---------------------------------------------------------
+static void gayle() {
+    enum { STATUS = 0xda8000, CHANGE = 0xda9000, ENABLE = 0xdaa000, CARD = 0xdab000, ID = 0xde1000 };
+    Amiga::agnus = Amiga::denise = 1; Amiga::chip_mask = 1; Amiga::gayle = true;
+    Amiga a(ntsc);
+    a.wb(A8520 + DDRA, 3); a.wb(A8520 + PRA, 2);
+
+    // As Kickstart 2.05 looks for Gayle: the custom registers must not show through
+    // at DE1000, and the ID starts with 1101.
+    a.reg(INTENA, 0x7fff);
+    a.wr(ID + INTENA, 0xbfff);
+    CHECK(a.reg(INTENAR) == 0, "a custom register answers at DE109A");
+    a.wr(0xc00000 + INTENA, 0xbfff);
+    CHECK(a.reg(INTENAR) == 0, "a custom register answers at C0009A");
+    for (int round = 0; round < 2; round++) {
+        a.wb(ID, 0);
+        int id = 0;
+        for (int i = 0; i < 8; i++) id = id << 1 | a.rb(ID) >> 7;
+        CHECK(id == 0xd0, "the ID is %02x", id);
+        a.rb(ID);
+    }
+    // The CIAs are at BFxxxx only, and there is no slow RAM.
+    a.wb(A8520 + DDRB, 0xff); a.wb(A8520 + PRB, 0x5a); a.wb(0xaf0000 | ((A8520 + PRB) & 0xffff), 0xa5);
+    CHECK(a.rb(A8520 + PRB) == 0x5a, "a CIA answers at AFxxxx");
+    a.wr(0xc01000, 0x1234); a.rd(0);
+    CHECK(a.ram()[(2 << 19) + 0x800] == 0 && a.ram()[0x800] == 0, "something is at C01000");
+
+    // The port: two blocks of eight registers, four bytes apart, sixteen bits wide.
+    CHECK(a.rd(0xda201c) == 0x7fff, "an empty port reads %04x", a.rd(0xda201c));
+    a.t->ide_drive = 1;
+    for (int i = 0; i < 16; i++) a.wr(0xda2000 + (i & 8) * 0x200 + (i & 7) * 4, 0x1357 * (i + 1));
+    for (int i = 0; i < 16; i++) {
+        const uint16_t want = 0x1357 * (i + 1), v = a.rd(0xda0000 + (i & 8) * 0x200 + (i & 7) * 4);
+        CHECK(v == want, "IDE register %d reads %04x, not %04x", i, v, want);
+        CHECK(a.rb(0xda2000 + (i & 8) * 0x200 + (i & 7) * 4) == want >> 8, "IDE register %d as a byte", i);
+    }
+
+    // The interrupt: Gayle remembers it, and it goes out on level 2 when enabled.
+    auto level2 = [&] { a.reg(INTREQ, 8); a.idle(20); return (a.reg(INTREQR) & 8) != 0; };
+    a.wb(CHANGE, 0); a.wb(ENABLE, 0);
+    a.t->ide_irq_i = 1; a.idle(4);
+    CHECK(a.rb(STATUS) == 0x80 && a.rb(CHANGE) == 0x80, "a request shows as %02x %02x", a.rb(STATUS), a.rb(CHANGE));
+    CHECK(!level2(), "an interrupt that is not enabled");
+    a.wb(ENABLE, 0x80);
+    CHECK(level2(), "no interrupt");
+    a.t->ide_irq_i = 0; a.idle(4);
+    CHECK(a.rb(STATUS) == 0 && a.rb(CHANGE) == 0x80 && level2(), "the interrupt goes with the request");
+    a.wb(CHANGE, 0xff);
+    CHECK(level2(), "writing a one clears it");
+    a.wb(CHANGE, 0x7f);
+    CHECK(a.rb(CHANGE) == 3 && !level2(), "writing a zero does not clear it");
+    // Without a card its bits stay low; what is written to the others reads back.
+    a.wb(STATUS, 0xff); a.wb(CARD, 0xa9);
+    CHECK(a.rb(STATUS) == 3 && a.rb(CARD) == 0xa9 && a.rb(ENABLE) == 0x80, "registers %02x %02x %02x", a.rb(STATUS), a.rb(CARD), a.rb(ENABLE));
+    a.reset();
+    CHECK(!a.rb(STATUS) && !a.rb(CHANGE) && !a.rb(ENABLE) && !a.rb(CARD), "a reset leaves something");
+}
+
 int main(int argc, char **argv) {
     static const std::map<std::string, void (*)()> tests = {
         {"audio", audio}, {"beam", beam}, {"blitter", blitter}, {"cia", cia}, {"contention", contention}, {"copper", copper},
-        {"disk", disk}, {"diskport", diskport}, {"display", display}, {"inputs", inputs}, {"keyboard", keyboard},
+        {"disk", disk}, {"diskport", diskport}, {"display", display}, {"ecs", ecs_chips}, {"gayle", gayle}, {"inputs", inputs}, {"keyboard", keyboard},
         {"memory", memory}, {"modes", modes}, {"serial", serial}};
     std::vector<std::string> names;
     for (int i = 1; i < argc; i++) {
         const std::string s = argv[i];
         if (s == "--ntsc") ntsc = true;
+        else if (s == "--ecs") ecs = true;
         else if (s == "--count" && i + 1 < argc) count = atoi(argv[++i]);
         else if (s == "--seed" && i + 1 < argc) seed = strtoul(argv[++i], nullptr, 0);
         else if (s == "--dump" && i + 1 < argc) dump = argv[++i];
@@ -801,8 +1008,9 @@ int main(int argc, char **argv) {
     int bad = 0;
     for (auto &n : names) {
         checks = failures = 0;
+        Amiga::agnus = Amiga::denise = ecs; Amiga::chip_mask = ecs ? 3 : 0; Amiga::gayle = false;
         tests.at(n)();
-        printf("%-10s %s: %d checks, %d failed\n", n.c_str(), ntsc ? "NTSC" : "PAL", checks, failures);
+        printf("%-10s %s %s: %d checks, %d failed\n", n.c_str(), ecs ? "ECS" : "OCS", ntsc ? "NTSC" : "PAL", checks, failures);
         fflush(stdout);
         bad += failures != 0;
     }

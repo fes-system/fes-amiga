@@ -9,7 +9,7 @@ module amiga_firmware
 (
     input  logic        clk, rst,
     // From the host. A pair is held until ready; enable[1] is its second byte.
-    input  logic [17:0] firmware_addr,
+    input  logic [18:0] firmware_addr,
     input  logic [15:0] firmware_data,
     input  logic [1:0]  firmware_enable,
     output logic        firmware_ready,
@@ -30,7 +30,7 @@ module amiga_firmware
             if (ack) begin req <= 1'b0; second <= split && !second; end
         end else if (firmware_enable[0]) begin
             req   <= 1'b1;
-            addr  <= ROM_BASE + 25'(firmware_addr[17:1]) + 25'(second);
+            addr  <= ROM_BASE + 25'(firmware_addr[18:1]) + 25'(second);
             be    <= !odd ? {1'b1, firmware_enable[1]} : second ? 2'b10 : 2'b01;
             wdata <= odd ? firmware_data : {firmware_data[7:0], firmware_data[15:8]};
         end

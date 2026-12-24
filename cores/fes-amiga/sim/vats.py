@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compare the core with the vAmigaTS test disks, https://github.com/dirkwhoffmann/vAmigaTS
 
-vats.txt lists the tests that are known to differ, by how many pixels and why. Any other result is
-printed, and then the exit status is 1. All tests take about half an hour on four processors.
+--chips says which machine to compare: an OCS A500 (ocs), one with the ECS Agnus (ecs) or an A500+ (plus).
+vats.txt, vats-ecs.txt and vats-plus.txt list the tests that are known to differ, by how many pixels and
+why. Any other result is printed, and then the exit status is 1. All tests of the OCS machine take about
+half an hour on four processors.
 
 The pictures were made by an emulator, not by an A500. Where vAmigaTS has photographs of real machines,
 they decide: see ../docs/accuracy.md.
@@ -16,7 +18,10 @@ import re
 import subprocess
 import sys
 
-KNOWN = Path(__file__).with_name('vats.txt')
+KNOWN = {chips: Path(__file__).with_name(name)
+         for chips, name in (('ocs', 'vats.txt'), ('ecs', 'vats-ecs.txt'), ('plus', 'vats-plus.txt'))}
+# The ends of the pictures' names. Those without one are an OCS A500's.
+SUFFIXES = {'ocs': ('_ocs', '', '_68000'), 'ecs': ('_ecs',), 'plus': ('_plus',)}
 # Frames until the picture stands still: most tests are ready after eight, but some build their display
 # with slow loops, wait for a drive or count frames.
 FRAMES = ((r'Keyboard/noack', 430), (r'Drive/', 45), (r'BPLPTR/drop', 30),
@@ -36,7 +41,7 @@ def command(args, name):
     if not disks[0].exists():
         disks = sorted(directory.glob('*.adf'))
     references = [directory / f'{stem}{suffix}.raw'
-                  for stem in (directory.name, disks[0].stem) for suffix in ('_ocs', '', '_68000')]
+                  for stem in (directory.name, disks[0].stem) for suffix in SUFFIXES[args.chips]]
     references = [file for file in references if file.exists()]
     if len(disks) != 1 or not references:
         return None
@@ -45,6 +50,8 @@ def command(args, name):
     if any(int(count) >= 20000 for count in re.findall(r'move\.[wl]\s+#(\d+),\s*d\d', text)):
         frames = max(frames, 14)        # it fills 50 KB with a loop first
     result = [args.sim, '--boot', args.boot, '--adf', disks[0], '--reference', references[0], '--frames', str(frames)]
+    if args.chips != 'ocs':
+        result.append(f'--{args.chips}')
     if 'NTSC' in name:
         result.append('--ntsc')
     if 'synccpu' in text:
@@ -65,6 +72,7 @@ def main():
     parser.add_argument('--tests', type=Path, required=True, help='a clone of vAmigaTS')
     parser.add_argument('--sim', type=Path, required=True, help='the bench, built from vats_tb.cpp')
     parser.add_argument('--boot', type=Path, required=True, help='vats_boot.S, assembled')
+    parser.add_argument('--chips', choices=KNOWN, default='ocs')
     parser.add_argument('--save', type=Path, help='directory for the pictures that differ')
     parser.add_argument('--jobs', type=int, default=os.cpu_count())
     parser.add_argument('--write', action='store_true', help='print a new vats.txt; reasons that are missing are ?')
@@ -74,7 +82,7 @@ def main():
         args.save.mkdir(parents=True, exist_ok=True)
 
     known = {}
-    for line in KNOWN.read_text().splitlines() if KNOWN.exists() else ():
+    for line in KNOWN[args.chips].read_text().splitlines() if KNOWN[args.chips].exists() else ():
         if line and not line.startswith('#'):
             name, pixels, reason = line.split()
             known[name] = pixels, reason

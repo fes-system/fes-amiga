@@ -21,7 +21,10 @@ from boards.de25nano.producers import build_machine_package as shared
 ROOT = Path(__file__).resolve().parents[1]
 FES = ROOT / 'boards/de25nano'
 AMIGA = FES / 'amiga'
-MODELS = {'a500-pal': 'fes.amiga', 'a500-ntsc': 'fes.amiga-ntsc'}
+MODELS = {'a500-pal': 'fes.amiga', 'a500-ntsc': 'fes.amiga-ntsc',
+          'a500plus-pal': 'fes.amiga-500plus', 'a500plus-ntsc': 'fes.amiga-500plus-ntsc',
+          'a600-pal': 'fes.amiga-600', 'a600-ntsc': 'fes.amiga-600-ntsc',
+          'a1200-pal': 'fes.amiga-1200', 'a1200-ntsc': 'fes.amiga-1200-ntsc'}
 
 
 def load(path):
@@ -50,7 +53,8 @@ class Component(unittest.TestCase):
         staged = {Path(name).name for name in self.files} - {
             'fes_de25_amiga_standard_hw.tcl', 'fes_de25_amiga_standard.sv'}
         self.assertEqual(sorted(self.listed), sorted(staged))
-        rtl = {path.name for folder in (AMIGA, ROOT / 'cores/fes-amiga/rtl', ROOT / 'cores/fes-amiga/rtl/cpu68000')
+        chips = ROOT / 'cores/fes-amiga/rtl'
+        rtl = {path.name for folder in (AMIGA, chips, chips / 'cpu68000', chips / 'cpu68020')
                for path in folder.glob('*.sv')}
         self.assertLessEqual(rtl, {Path(name).name for name in self.files})
 
@@ -62,6 +66,16 @@ class Component(unittest.TestCase):
                 used += 1
                 self.assertLess(order.index(package.decode() + '.sv'), order.index(name), name)
         self.assertGreater(used, 10)
+
+    def test_only_an_a1200_has_a_clock_for_its_memory(self):
+        files, _, _ = self.build.board.component_files(self.build, self.build.board.capture(self.build), model='a1200-pal')
+        port = 'sdram_mem_clk mem_clk Input 1'
+        self.assertEqual(files['fes_de25_amiga_standard_hw.tcl'].decode().count(port), 1)
+        self.assertNotIn(port, self.tcl)
+        self.assertRegex(self.wrapper, r'`ifdef FES_AMIGA_1200\n    input  logic +sdram_mem_clk,')
+        self.assertEqual({name for name in files if files[name] != self.files.get(name)}, {'fes_de25_amiga_standard_hw.tcl'})
+        with self.assertRaises(ValueError):
+            self.build.with_memory_clock(b'')
 
     def test_the_transport_is_the_shared_one_unchanged(self):
         source = (FES / 'zx81-hps/fes_de25_computer.v').read_bytes()
@@ -90,10 +104,15 @@ class Component(unittest.TestCase):
             self.assertTrue(re.search(r'\) %s \(\n|^    \w+ %s \(\n' % (name, name), self.wrapper, re.M), name)
 
 
+    def test_the_a1200s_capture_registers_are_the_ones_constrained(self):
+        name, register = re.search(r'\|core\|\*(\w+)\|(\w+)\\\[', (AMIGA / 'amiga-clocks.sdc').read_text()).groups()
+        self.assertRegex((AMIGA / 'fes_amiga_core.sv').read_text(), r'\ba1200_sdram %s \(' % name)
+        self.assertRegex((AMIGA / 'a1200_sdram.sv').read_text(), r'\blogic \[15:0\] %s;' % register)
+
+
 class Clocks(unittest.TestCase):
     # The colour carriers: 4.43361875 MHz * 32/5 and 315/88 MHz * 8.
-    AMIGA_HZ = {'a500-pal': Fraction(443361875, 100) * Fraction(32, 5), 'a500-ntsc': Fraction(315_000_000, 88) * 8}
-    PLL = {'a500-pal': 'machine_pll_pal.ip', 'a500-ntsc': 'machine_pll_ntsc.ip'}
+    AMIGA_HZ = {'pal': Fraction(443361875, 100) * Fraction(32, 5), 'ntsc': Fraction(315_000_000, 88) * 8}
 
     @classmethod
     def setUpClass(cls):
@@ -104,22 +123,34 @@ class Clocks(unittest.TestCase):
         self.assertEqual(set(self.clocks.MODEL_CLOCKS), set(self.build.MODELS))
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             vco = Fraction(self.clocks.REFERENCE_HZ * entry['m'], entry['n'])
-            self.assertLess(abs(vco / entry['c0'] / self.AMIGA_HZ[model] - 1), Fraction(10, 1_000_000), model)
-            self.assertLess(abs(vco / entry['c1'] / 12_288_000 - 1), Fraction(400, 1_000_000), model)
+            # The A1200's third clock, exactly three times the machine's, costs accuracy.
+            speed, audio = {'a1200-pal': (80, 230), 'a1200-ntsc': (340, 920)}.get(model, (10, 400))
+            self.assertLess(abs(vco / entry['c0'] / self.AMIGA_HZ[model.split('-')[1]] - 1), Fraction(speed, 1_000_000), model)
+            self.assertLess(abs(vco / entry['c1'] / 12_288_000 - 1), Fraction(audio, 1_000_000), model)
+            self.assertEqual(entry.get('c2'), entry['c0'] // 3 if model.startswith('a1200-') else None)
             # Between the VCOs that FES's reviewed DE25 PLLs have.
             self.assertTrue(2_400_000_000 <= vco <= 4_300_000_000, model)
 
     def test_each_pll_is_fes_machine_pll_at_other_frequencies(self):
         display = load(FES / 'display/build.py')
         shared_pll = (FES / 'machine/machine_pll.ip').read_text()
+        three_clocks = (FES / 'ramtest_managed/machine_pll_sdram100c3.ip').read_text()
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             path = AMIGA / entry['pll_ip']
-            self.assertEqual(path.name, self.PLL[model])
+            a1200 = model.startswith('a1200-')
+            self.assertEqual(path.name, 'machine_pll_%s.ip' % (model.replace('-', '_') if a1200 else model.split('-')[1]))
             self.assertEqual(sha256(path), entry['pll_ip_sha256'])
             clock = self.build.model_clock(model)
             parameters = self.build.board.machine_pll(self.build, display, path.read_bytes(), model)
             self.assertEqual(clock['pll_ip'], 'sources/misteross/boards/de25nano/amiga/' + path.name)
             machine, audio = (parameters['gui_output_clock_frequency%d' % n] for n in (0, 1))
+            if a1200:
+                self.assertEqual(clock['sdram_clocks'], (('mem_clk', 2),))
+                # Every line of FES's own PLL with three clocks, but for numbers.
+                numbers = re.compile(r'\d+(\.\d+)?')
+                self.assertEqual(numbers.sub('#', path.read_text()), numbers.sub('#', three_clocks))
+                continue
+            self.assertEqual(clock['sdram_clocks'], ())
             text = shared_pll
             for old, new in (('52.222222', machine), ('12.287582', audio), ('52222222', str(clock['hz'])),
                              ('12287582', str(round(Fraction(audio) * 1_000_000)))):
@@ -128,15 +159,16 @@ class Clocks(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.build.board.machine_pll(self.build, display, (FES / 'machine/machine_pll.ip').read_bytes(), 'a500-pal')
         with self.assertRaises(ValueError):
-            self.build.model_clock('a1200-pal')
+            self.build.model_clock('a4000-pal')
 
     def test_the_sound_leaves_at_48_khz(self):
         wrapper = (AMIGA / 'fes_de25_amiga_standard.sv').read_text()
         ratios = re.findall(r"SAMPLE_INC = 16'd(\d+), SAMPLE_MOD = 16'd(\d+);", wrapper)
-        for (inc, mod), model in zip(ratios, ('a500-ntsc', 'a500-pal'), strict=True):
+        for (inc, mod), model in zip(ratios, ('a1200-ntsc', 'a500-ntsc', 'a1200-pal', 'a500-pal'), strict=True):
             entry = self.clocks.MODEL_CLOCKS[model]
             hz = Fraction(self.clocks.REFERENCE_HZ * entry['m'], entry['n'] * entry['c0'])
-            self.assertEqual(hz * int(inc) / int(mod), 48_000, model)
+            # The A1200's ratios are rounded, by less than a sample in a minute.
+            self.assertLess(abs(hz * int(inc) / int(mod) - 48_000), Fraction(1, 60) if 'a1200' in model else Fraction(1, 10**9), model)
 
     def test_the_board_top_gets_the_models_pll_and_stereo_sound(self):
         for model in self.build.MODELS:
@@ -203,29 +235,32 @@ class Package(unittest.TestCase):
         return producer.create_build_record(self.root, self.REPOSITORY, self.revision, tools,
                                             {'toolchain': 'quartus', 'fixture': True}, self.captured[model], model=model)
 
-    def test_each_standard_is_a_package_of_its_own(self):
+    def test_each_model_is_a_package_of_its_own(self):
         identities = set()
         for model, core_id in MODELS.items():
             record = self.record(model)
             identities.add(build_identity(record))
             parameters = json.loads(record)['parameters']
             self.assertEqual((parameters['core_id'], parameters['model']), (core_id, model))
-            self.assertEqual(parameters['firmware_bytes'], 262144)
+            firmware = 262144 if model.startswith('a500-') else 524288
+            self.assertEqual(parameters['firmware_bytes'], firmware)
             self.assertEqual(parameters['firmware_delivery'], 'gp-firmware-upload-v1')
             self.assertEqual(parameters['guest_memory'], 'hps-window')
-            self.assertEqual(parameters['machine_clock_hz'], {'a500-pal': 28375000, 'a500-ntsc': 28636364}[model])
+            self.assertEqual(parameters['machine_clock_hz'],
+                             {'a1200-pal': 28373016, 'a1200-ntsc': 28645833}.get(model) or
+                             {'pal': 28375000, 'ntsc': 28636364}[model.split('-')[1]])
             manifest = tomllib.loads(producer.manifest(record, self.payload, root=self.root).decode())
             self.assertEqual(manifest['core']['id'], core_id)
             self.assertEqual(manifest['abi'], {'id': 'fes.computer', 'major': 1, 'minor': 1})
             self.assertEqual({item['id'] for item in manifest['interfaces']}, self.INTERFACES)
             self.assertEqual(manifest['source']['license'], 'GPL-3.0-or-later')
-            self.assertEqual(json.loads(producer.MACHINE.rom_map(record, self.payload))['source_size'], 262144)
-        self.assertEqual(len(identities), 2)
+            self.assertEqual(json.loads(producer.MACHINE.rom_map(record, self.payload))['source_size'], firmware)
+        self.assertEqual(len(identities), len(MODELS))
         verify_record_source_at_revision(self.root, record)
         with self.assertRaisesRegex(shared.BuildError, 'no model'):
             producer.create_build_record(self.root, self.REPOSITORY, self.revision,
                                          {name: 'made-up' for name in ('quartus', 'qsys', 'ipgenerate', 'pfg')},
-                                         {'toolchain': 'quartus'}, self.captured['a500-pal'], model='a1200-pal')
+                                         {'toolchain': 'quartus'}, self.captured['a500-pal'], model='a4000-pal')
 
     def test_the_family_file_builds_these_cores(self):
         family = tomllib.loads((ROOT / 'cores/fes-amiga/fes/core.toml').read_text())

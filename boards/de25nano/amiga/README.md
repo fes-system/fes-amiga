@@ -1,4 +1,4 @@
-# DE25-Nano standard Amiga 500
+# DE25-Nano standard Amiga 500, 500 Plus, 600 and 1200
 
 This directory puts the [FES Amiga 500](../../../cores/fes-amiga/README.md) on
 the DE25-Nano behind the same shell as FES's other computers there: the board
@@ -9,23 +9,30 @@ the board's SDRAM, and pictures and sound handed to the host's CPU.
 on the device, pin timing and the sign-off are all open. See
 [Open](#open).
 
-PAL and NTSC run on different clocks, so they are two cores with a bitstream
-each: `fes.amiga` (model `a500-pal`) and `fes.amiga-ntsc` (model `a500-ntsc`).
+PAL and NTSC run on different clocks, so each machine is two cores with a bitstream
+each:
+
+| Core | Model | Machine |
+| --- | --- | --- |
+| `fes.amiga`, `fes.amiga-ntsc` | `a500-pal`, `a500-ntsc` | A500: original chips, 512 KiB of chip RAM and 512 KiB of slow RAM, Kickstart 1.2 or 1.3 |
+| `fes.amiga-500plus`, `fes.amiga-500plus-ntsc` | `a500plus-pal`, `a500plus-ntsc` | A500+: ECS chips, 1 MiB of chip RAM, Kickstart 2.04 or 3.1 |
+| `fes.amiga-600`, `fes.amiga-600-ntsc` | `a600-pal`, `a600-ntsc` | A600: ECS chips, 1 MiB of chip RAM, Gayle, Kickstart 2.05 or 3.1 |
+| `fes.amiga-1200`, `fes.amiga-1200-ntsc` | `a1200-pal`, `a1200-ntsc` | [A1200](../../../cores/fes-amiga/docs/a1200.md): 68EC020, AGA chips, 2 MiB of chip RAM, Gayle, Kickstart 3.0 or 3.1 |
 
 ## What is here
 
 | File | Contents |
 | --- | --- |
 | `fes_de25_amiga_standard.sv` | The component for Platform Designer: clocks, host window, HDMI scanout. Follows the Atari ST's |
-| `fes_amiga_core.sv` | The machine, its 68000 and everything below, on the machine clock |
-| `amiga_sdram.sv` | The machine's memories in one SDRAM chip |
+| `fes_amiga_core.sv` | The machine, its processor and everything below, on the machine clock |
+| `amiga_sdram.sv`, `a1200_sdram.sv` | The machine's memories in one SDRAM chip; the A1200's at three times the clock |
 | `amiga_firmware.sv` | The Kickstart on its way into that chip |
 | `amiga_disks.sv` | The host's Disk operations: what is in each drive |
 | `amiga_disk_link.sv` | The disks' data between the machine and the host's memory |
 | `amiga_window.sv` | Picture, sound and disks on the one way into the host's memory |
 | `amiga_picture.sv` | The visible part of the picture, as RGB565 for FES's capture |
 | `amiga_input.sv` | Keyboard, mouse and two pads on the A500's connectors |
-| `model_clocks.py`, `machine_pll_*.ip` | The two clocks |
+| `model_clocks.py`, `machine_pll_*.ip` | The clocks of each model |
 | `build.py`, `signoff_bases.py`, `amiga-clocks.sdc` | The Quartus project on FES's shared builder |
 | [`../producers/build_amiga_package.py`](../producers/build_amiga_package.py) | The package producer that `fes/core.toml` names |
 
@@ -33,17 +40,27 @@ each: `fes.amiga` (model `a500-pal`) and `fes.amiga-ntsc` (model `a500-ntsc`).
 and exactly 28.636364 MHz for NTSC. The SDRAM uses it too. The host's side runs at
 100 MHz and HDMI at 74.25 MHz; everything that crosses is in FES's shared modules.
 
+An A1200's SDRAM needs a clock of exactly three times the machine's, from the same
+PLL, which leaves less choice: 28.373016 MHz (76 ppm slow) and 85.1 MHz for PAL,
+28.645833 MHz (331 ppm fast) and 85.9 MHz for NTSC. The audio master clock is 226 and
+913 ppm low, and HDMI allows 1,000. The machine's samples still reach the host at 48 kHz.
+
 **Memory.** Every chip-bus slot has an SDRAM access of its own at a fixed place, so
 nothing else can delay the machine. A second access per slot serves the ROM, fast
-RAM, refresh and the Kickstart's upload. Chip and slow RAM take the first MiB, the
-ROM the second, and fast RAM 8 MiB from the ninth on. Disk images stay in the
+RAM, refresh and the Kickstart's upload. There is room for 2 MiB of chip RAM and then
+slow RAM from 0, for the ROM at 3 MiB, and for 8 MiB of fast RAM at 8 MiB. Disk images stay in the
 host's memory.
 
-**Kickstart.** The host uploads 256 KiB, the size of 1.2 and 1.3, before it
-releases the machine. The package contains no ROM.
+An A1200 has the same two accesses per slot and the same map, but each is a burst of
+64 bits: Alice reads four words at once, and the 68EC020 gets its 32 bits.
+
+**Kickstart.** The host uploads 256 KiB, the size of 1.2 and 1.3, or for the other machines
+the 512 KiB of the later ones, before it releases the machine. The package contains no ROM.
 
 **Picture.** Each field goes to the host as one frame of 14 MHz pixels, 52 µs by
-286 lines for PAL and 52.5 µs by 240 lines for NTSC. The host scales it.
+286 lines for PAL and 52.5 µs by 240 lines for NTSC. The host scales it. Super high
+resolution has twice as many pixels, and each frame pixel is the mean of two. The
+frame is RGB565, so an A1200's 24-bit colours lose their low bits on the way.
 
 **Keys.** Insert is Help, Num Lock and Scroll Lock are the keypad's parentheses,
 and the Menu key doubles as the right Amiga key. Ctrl and both Amiga keys reset
@@ -51,7 +68,8 @@ the machine. The first pad is a joystick in port 2. The second takes port 1 from
 the mouse when it is pressed, and the next mouse movement gives it back.
 
 **Hard disk.** `fes.media.ata-disk`, served sector by sector through FES's paged
-window. With a disk the machine gets the [controller](../../../cores/fes-amiga/README.md#hard-disk)
+window. An A600 or A1200 has it on its IDE port, the A1200 with 8 MiB of fast RAM beside it.
+With a disk the others get the [controller](../../../cores/fes-amiga/README.md#hard-disk)
 and 8 MiB of fast RAM, for what starts from it. Without one it is a plain A500, as
 games on floppies expect. The disk goes in while the machine is held. It needs
 Kickstart 1.3 or later.
@@ -84,21 +102,25 @@ the whole component. That last bench plays the
 host: it uploads the open diagnostic ROM through the mailbox, releases the
 machine, and compares every picture and every sound sample that arrives in the
 host's memory with what the machine sent. It serves a hard disk, which the
-diagnostic reads and writes, and a floppy.
+diagnostic reads and writes, and a floppy. The A500+, the A600 and the A1200 run in PAL.
 
 ## Open
 
 - **Quartus.** No build exists. The Yosys synthesis for Cyclone V that stands in
   for one gives about 13,000 look-up tables and 6,200 registers for
-  `fes_amiga_core`, with no latches. It says nothing about timing.
+  `fes_amiga_core` as an A500, with no latches. It says nothing about timing. The
+  A1200 has not been measured; its processor and Lisa are much larger.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is empty until Quartus has
   generated the peripheral subsystem. In fes, `scanout/audio_reference.py` needs
-  a `PER_MODEL_PLLS` entry for each of the two core ids that points to
-  `model_clocks.py`, and both ids in `STEREO_AUDIO_CORES`. Without them the
+  a `PER_MODEL_PLLS` entry for each of the eight core ids that points to
+  `model_clocks.py`, and all eight in `STEREO_AUDIO_CORES`. Without them the
   package producer only passes with `--compile-only`.
 - **Sign-off.** `signoff_bases.py` holds the reviewed bases of the Atari ST, which
   has the same shared modules under the same constraints. The first fit of the
   Amiga has to be held against them.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,
-  17 ns, on either side of the read capture. That is unproven on the board.
-- **Catalogue.** The rows of the two ids belong in fes.
+  17 ns, on either side of the read capture. That is unproven on the board. The A1200's
+  has 5.9 ns from a command to the chip's clock edge, 2 of them for its setup time, and
+  samples 17.5 ns after a word leaves the chip, where FES's RAM tester found the data
+  valid. Whether a fit reaches that is open.
+- **Catalogue.** The rows of the eight ids belong in fes.

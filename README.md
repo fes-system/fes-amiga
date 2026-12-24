@@ -5,6 +5,7 @@ not a fork or a port of an existing core.
 
 It is a cycle-accurate [Amiga 500](cores/fes-amiga/README.md) with the original
 chip set, PAL and NTSC, and a new [68000](cores/fes-amiga/rtl/cpu68000/README.md).
+The A500+, the A600 and the [Amiga 1200](cores/fes-amiga/docs/a1200.md) are built from the same parts.
 [How accurate it is](cores/fes-amiga/docs/accuracy.md) has a page of its own. The
 [DE25-Nano layer](boards/de25nano/amiga/README.md) puts it on the first board.
 
@@ -12,7 +13,7 @@ All of it has only run in simulation. No bitstream has been built.
 
 | Directory | Contents |
 | --- | --- |
-| `cores/fes-amiga/rtl` | The machine; the 68000 is in `cpu68000/`, the 68EC020 for a later Amiga 1200 in `cpu68020/` |
+| `cores/fes-amiga/rtl` | The machine; the 68000 is in `cpu68000/`, the A1200's 68EC020 in `cpu68020/` |
 | `cores/fes-amiga/sim` | Its tests |
 | `cores/fes-amiga/diagnostic` | An open ROM that tests the machine from inside |
 | `boards/de25nano` | The DE25-Nano layer and its package producer |

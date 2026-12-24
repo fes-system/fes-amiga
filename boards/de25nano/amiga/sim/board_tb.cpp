@@ -2,13 +2,16 @@
 // The whole board as its host sees it: a mailbox to command it, and memory in
 // which its picture and sound arrive.
 //
-//   board_tb --rom FILE.hex --font FILE [--ntsc] [--seed N]
+//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200] [--seed N]
 //
 // The diagnostic ROM goes in through the mailbox and tests the machine from the
 // inside. The bench reads the results off the Amiga's screen, moves the
 // controls, and looks for them there too. All the while it compares every
 // picture and every block of sound in the host's memory with what the machine
 // sent. The hard disk is served from a sector page, as fes's runtime does it.
+// --plus is for an A500+.
+// An A600 has no slow RAM either, and its hard disk is behind Gayle. An A1200 is
+// like it, but with a 68EC020, and with a clock of its own for the SDRAM.
 #include "Vboard_top.h"
 #include "verilated.h"
 #include <array>
@@ -56,21 +59,21 @@ constexpr uint32_t PICTURES = 10 * MiB, SLOT = 2 * MiB, STRIDE = 1600, SOUND = 0
                    FLOPPY = 24 * MiB, PAGE = 128 * MiB, SECTOR = PAGE + 0x1000;
 
 // In the SDRAM, in bytes; amiga_board_pkg has the same in halfwords.
-constexpr uint32_t RAM = 0, ROM = 0x100000;
+constexpr uint32_t RAM = 0, ROM = 0x300000;
 
 class Board {
 public:
     Vboard_top t;
     std::mt19937 random;
-    const bool ntsc;
+    const bool ntsc, a1200;
     uint64_t clocks = 0;                      // of the machine
     int pictures = 0, sounds = 0, loud = 0;   // compared so far
     std::vector<uint8_t> hard_disk;           // the image behind the page
     int sectors_read = 0, sectors_written = 0;
     bool all_clocks = true;                   // or only the machine's, and the bus's while it is in use
 
-    Board(bool ntsc, int seed) : random(seed), ntsc(ntsc) {
-        t.clk_sys = t.machine_clk = t.pixel_clk = t.reset_n = 0;
+    Board(bool ntsc, bool a1200, int seed) : random(seed), ntsc(ntsc), a1200(a1200) {
+        t.clk_sys = t.machine_clk = t.mem_clk = t.pixel_clk = t.reset_n = 0;
         t.computer_read = t.computer_write = t.window_read = t.window_write = 0;
         t.computer_address = t.window_address = 0; t.computer_writedata = t.window_writedata = 0;
         t.win_waitrequest = t.win_readdatavalid = t.win_writeresponsevalid = 0; t.peek_address = 0;
@@ -142,6 +145,7 @@ private:
     static constexpr int WINDOW = 0x100;
     static constexpr size_t RING = 1 << 20;
     bool toggle_ = false;
+    int sixth_ = 5;
     uint64_t next_[3] = {0, 0, 0};            // the next edge of each clock, in ps
     uint8_t wait_[2] = {0, 0};
 
@@ -165,14 +169,17 @@ private:
         memcpy(&memory_[PAGE + 8], answer, 8);
     }
 
-    std::vector<uint16_t> sent_ = std::vector<uint16_t>(RING);      // the machine's pixels
+    std::vector<uint32_t> sent_ = std::vector<uint32_t>(2 * RING);  // the machine's pixels, two clocks each
     uint64_t pixels_ = 0, line_start_[512] = {};
     std::vector<uint32_t> heard_ = std::vector<uint32_t>(RING);     // and its sound, clock by clock
+    // The clocks in a sample, as a fraction (fes_de25_amiga_standard).
+    const uint64_t rate_[2] = {a1200 ? (ntsc ? 50727u : 39604u) : ntsc ? 13125u : 28375u, a1200 ? (ntsc ? 85u : 67u) : ntsc ? 22u : 48u};
     uint32_t last_picture_ = 0, last_sound_ = 0;
 
     // The next clock edge. Returns true if clk_sys has risen.
     bool step(bool bus, bool hdmi) {
-        const uint64_t half[3] = {ntsc ? 17460u : 17621u, 5000, 6734};
+        // An A1200's clocks come from one PLL: three of mem_clk in one of machine_clk.
+        const uint64_t half[3] = {a1200 ? (ntsc ? 5818u : 5874u) : ntsc ? 17460u : 17621u, 5000, 6734};
         if (!bus) next_[1] = next_[0];                                  // a clock that stands still
         if (!hdmi) next_[2] = next_[0];
         int c = 0;
@@ -180,7 +187,12 @@ private:
         if (hdmi && next_[2] < next_[c]) c = 2;
         next_[c] += half[c];
         if (c == 0) {
-            if (t.machine_clk) { t.machine_clk = 0; t.eval(); } else machine_clock();
+            if (a1200) {
+                sixth_ = (sixth_ + 1) % 6;
+                t.mem_clk = sixth_ % 2 == 0;
+                if (sixth_ == 3) t.machine_clk = 0;
+                if (sixth_ == 0) machine_clock(); else t.eval();
+            } else if (t.machine_clk) { t.machine_clk = 0; t.eval(); } else machine_clock();
             return false;
         }
         if (c == 2) { t.pixel_clk = !t.pixel_clk; t.eval(); return false; }
@@ -212,8 +224,9 @@ private:
     // the host's memory, which often keeps a write waiting.
     void machine_clock() {
         if (t.pixel) {
-            if (t.video_x == 0) line_start_[t.video_y] = pixels_;
-            sent_[pixels_++ % RING] = t.rgb;
+            if (t.video_x == 0 && !t.half) line_start_[t.video_y] = pixels_;
+            sent_[pixels_ % RING * 2 + t.half] = t.rgb;
+            pixels_ += t.half;
         }
         heard_[clocks % RING] = uint32_t(uint16_t(t.audio_right)) << 16 | uint16_t(t.audio_left);
         const bool taken = t.reset_n && t.win_write && !t.win_waitrequest;
@@ -262,8 +275,10 @@ private:
         require(word(end - 24) == number && word(end - 20) == 0x36355646, name + " has the wrong format");
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++) {
-                const uint16_t c = sent_[(line_start_[top + y] + left + x) % RING], r = c >> 8, g = c >> 4 & 15, b = c & 15;
-                const uint16_t want = r << 12 | r >> 3 << 11 | g << 7 | g >> 2 << 5 | b << 1 | b >> 3;
+                // The mean of the pixel's two clocks, in 5, 6 and 5 bits.
+                const uint32_t *c = &sent_[(line_start_[top + y] + left + x) % RING * 2];
+                auto mean = [&](int low, int bits) { const int m = (1 << bits) - 1; return ((c[0] >> low & m) + (c[1] >> low & m)) / 2; };
+                const uint16_t want = mean(19, 5) << 11 | mean(10, 6) << 5 | mean(3, 5);
                 const uint16_t got = half(slot + y * STRIDE + x * 2);
                 if (got != want) {
                     char at[80];
@@ -286,7 +301,7 @@ private:
         const uint64_t first = word(at + 8) | uint64_t(word(at + 12)) << 32;
         bool any = false;
         for (int i = 0; i < 128; i++) {
-            const uint64_t clock = first + (ntsc ? i * 13125ull / 22 : i * 28375ull / 48);
+            const uint64_t clock = first + (i * rate_[0] / rate_[1]);
             const uint32_t got = word(at + 64 + 4 * i);
             require(got == heard_[clock % RING] || got == heard_[(clock + 1) % RING], name + " differs at sample " + std::to_string(i));
             any |= got != 0;
@@ -371,11 +386,14 @@ private:
 
 int main(int argc, char **argv) {
     std::string rom_path, font;
-    bool ntsc = false;
+    bool ntsc = false, plus = false, a600 = false, a1200 = false;
     int seed = 1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--ntsc") ntsc = true;
+        else if (a == "--plus") plus = true;
+        else if (a == "--a600") plus = a600 = true;
+        else if (a == "--a1200") plus = a600 = a1200 = true;
         else if (a == "--rom" && i + 1 < argc) rom_path = argv[++i];
         else if (a == "--font" && i + 1 < argc) font = argv[++i];
         else if (a == "--seed" && i + 1 < argc) seed = atoi(argv[++i]);
@@ -384,7 +402,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     Verilated::randReset(2);
     Verilated::randSeed(seed);
-    Board b(ntsc, seed);
+    Board b(ntsc, a1200, seed);
     Screen screen(b, font);
     const int frame = ntsc ? 4 * 227.5 * 2 * 262.5 : 4 * 227 * 2 * 312.5;     // clocks
 
@@ -397,13 +415,14 @@ int main(int argc, char **argv) {
     printf("Capabilities %04x\n", capabilities);
     // Video, keyboard, pads and sound; mouse; memory window and session display. The hard disk is in the next word.
     require(capabilities == 0x310f && b.ask(IDENTITY, 16) == 0x41, "the capabilities are wrong");
-    require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == 4 && b.ask(ROM_INFO, 2) == 0, "it should want 256 KB of ROM");
+    require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == (plus ? 8 : 4) && b.ask(ROM_INFO, 2) == 0, "it should want another size of ROM");
     b.refuses(BAD_STATE, EXECUTION, 0, 1, "to start without a ROM");
     b.refuses(BAD_STATE, MENU_CONTROL, 1, 1, "the screen to the CPU while the display is quiet");
     b.refuses(BAD_ARGUMENT, MENU_CONTROL, 1, 9, "an unknown screen mode");
 
     // The ROM, in byte pairs with the first in the low half. The 68000 is big-endian.
-    const auto rom = load_hex(rom_path);
+    auto rom = load_hex(rom_path);
+    if (plus) rom.insert(rom.end(), rom.begin(), rom.begin() + 256 * 1024);     // twice in 512 KB
     auto header = [&](int opcode, uint32_t size, uint32_t crc) {
         b.ask(opcode, 0, size & 0xffff); b.ask(opcode, 1, size >> 16);
         b.ask(opcode, 2, crc & 0xffff); b.ask(opcode, 3, crc >> 16);
@@ -416,7 +435,7 @@ int main(int argc, char **argv) {
     require(b.ask(ROM_INFO, 2) == 2, "the ROM is not accepted");
     for (size_t i = 0; i < rom.size(); i += 2)
         require(b.peek(ROM + i) == (rom[i] << 8 | rom[i + 1]), "the ROM differs in SDRAM at " + std::to_string(i));
-    printf("ROM: 256 KB in %.0f ms\n", (b.clocks - from) * 35.2e-6);
+    printf("ROM: %zu KB in %.0f ms\n", rom.size() / 1024, (b.clocks - from) * 35.2e-6);
 
     // A hard disk of 4 MB and a floppy, with noise in their sectors.
     auto noise = [&](size_t n) { std::vector<uint8_t> v(n); for (auto &x : v) x = b.random(); return v; };
@@ -450,7 +469,8 @@ int main(int argc, char **argv) {
     require(report(4) == 18 && report(6) == 0, "tests failed");
     for (int i = 0; i < 18; i++) {
         const int result = b.peek(RAM + 0x408 + i) >> (i & 1 ? 0 : 8) & 0xff;
-        require(result == 1, "result of test " + std::to_string(i));
+        const bool absent = (i == 2 && plus) || (i == 16 && a600 && !a1200);  // slow RAM, fast RAM
+        require(result == (absent ? 2 : 1), "result of test " + std::to_string(i));
     }
 
     // The controls: Esc, the mouse with its left button, and both pads. The mouse

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boots a ROM on the whole A500 with the FES 68000.
 //   machine_tb --rom FILE [--ext FILE] [--adf FILE] [--ntsc] [--no-slow-ram] [--one-drive] [--seed N]
+//              [--ecs] [--gayle] [--chip-ram KB]
 //              [--hdf FILE [--hdf-out FILE]] [--fast 2|4|8]
 //              [--frames N] [--every N] [--picture FILE.ppm] [--expect CRC]
 // A ROM is a binary of 256 or 512 KB, or $readmemh text such as the diagnostic
-// ROM in ../diagnostic. --ext is a second ROM at E00000, as AROS needs. --hdf
-// fits the disk controller with a disk ("noise" is one of 4 MB), --fast megabytes
-// of fast RAM; the disk as it is at the end goes to --hdf-out.
+// ROM in ../diagnostic. --ext is a second ROM at E00000, as AROS needs. --ecs fits
+// the chips of an A500+, --gayle the rest of an A600; --chip-ram is 512, 1024 or 2048.
+// --hdf fits a disk ("noise" is one of 4 MB) on the A600's port or on the disk
+// controller, --fast megabytes of fast RAM; the disk as it is at the end goes to
+// --hdf-out.
 // Without --frames the bench expects the diagnostic: it waits for the report in
 // chip RAM, moves the controls, and fails if a test failed or if the CRC of the
 // last picture is not the expected one. --every saves a picture every N frames.
@@ -87,6 +90,9 @@ int main(int argc, char **argv) {
         else if (a == "--seed") Amiga::seed = atoi(next());
         else if (a == "--ntsc") ntsc = true;
         else if (a == "--no-slow-ram") slow = false;
+        else if (a == "--ecs") Amiga::agnus = Amiga::denise = 1;
+        else if (a == "--gayle") Amiga::gayle = true;
+        else if (a == "--chip-ram") Amiga::chip_mask = atoi(next()) / 512 - 1;
         else if (a == "--one-drive") second = false;
         else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
     }

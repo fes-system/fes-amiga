@@ -4,11 +4,13 @@
 #   test       everything; needs only Verilator, a C++ compiler and Python
 #   lint       Verilator lint of the whole component, with the files Quartus gets
 #   memory     the memory controller and image storage on FES's SDRAM chip model
+#   a1200-memory   the same for the A1200's memory controller
 #   disks      hard disk and floppies between the host's operations and its memory
 #   input      keyboard, mouse and pads
 #   pal, ntsc  the whole board: takes the diagnostic ROM from the host, boots it
 #              from SDRAM and compares every picture and sound sample that
-#              reaches the host's memory; ntsc also has a floppy (board_tb.cpp)
+#              reaches the host's memory (board_tb.cpp)
+#   plus, a600, a1200  the same for the A500+, the A600 and the A1200
 VERILATOR ?= verilator
 PYTHON ?= python3
 BUILD ?= build
@@ -20,7 +22,8 @@ MISTEROSS := $(abspath ../../../..)
 FES := $(MISTEROSS)/boards/de25nano
 CHIP := $(MISTEROSS)/cores/fes-common/sim/sdram/fes_sdram_chip.v
 AMIGA := $(MISTEROSS)/cores/fes-amiga
-RTL := $(wildcard ../*.sv) $(wildcard $(AMIGA)/rtl/*.sv) $(wildcard $(AMIGA)/rtl/cpu68000/*.sv)
+RTL := $(wildcard ../*.sv) $(wildcard $(AMIGA)/rtl/*.sv) $(wildcard $(AMIGA)/rtl/cpu68000/*.sv) \
+	$(wildcard $(AMIGA)/rtl/cpu68020/*.sv)
 STAGE := $(BUILD)/component
 DIAGNOSTIC := --rom $(AMIGA)/diagnostic/a500_diag.hex --font $(AMIGA)/diagnostic/font.txt
 
@@ -34,9 +37,15 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 ntsc_model := -DFES_AMIGA_NTSC
 ntsc_run := --ntsc
+plus_model := -DFES_AMIGA_500PLUS
+plus_run := --plus
+a600_model := -DFES_AMIGA_600
+a600_run := --a600
+a1200_model := -DFES_AMIGA_1200
+a1200_run := --a1200
 
-.PHONY: test lint lint-pal lint-ntsc memory disks input pal ntsc clean
-test: lint memory disks input pal ntsc
+.PHONY: test lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 memory a1200-memory disks input pal ntsc plus a600 a1200 clean
+test: lint memory a1200-memory disks input pal ntsc plus a600 a1200
 
 # The files are written again only where they differ, so their ages stay right.
 $(STAGE)/sources.f: stage.py ../build.py ../fes_de25_amiga_standard_hw.tcl $(RTL)
@@ -45,8 +54,8 @@ $(STAGE)/sources.f: stage.py ../build.py ../fes_de25_amiga_standard_hw.tcl $(RTL
 	@touch $@
 
 # FES's shared modules take some resets both on and off the clock.
-lint: lint-pal lint-ntsc
-lint-pal lint-ntsc: lint-%: $(STAGE)/sources.f
+lint: lint-pal lint-ntsc lint-plus lint-a600 lint-a1200
+lint-pal lint-ntsc lint-plus lint-a600 lint-a1200: lint-%: $(STAGE)/sources.f
 	$(VERILATOR) --lint-only $(WARNINGS) -Wno-SYNCASYNCNET $($*_model) -I$(STAGE) -I$(STAGE)/generated \
 		--top-module fes_de25_amiga_standard -f $<
 
@@ -56,6 +65,13 @@ $(BUILD)/memory/Vmemory_top: ../amiga_board_pkg.sv ../amiga_firmware.sv ../amiga
 	@mkdir -p $(BUILD)
 	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) -Wno-BLKSEQ --x-initial fast --top-module memory_top \
 		--Mdir $(@D) $(filter %.sv, $^) -v $(CHIP) $(HERE)/memory_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+a1200-memory: $(BUILD)/a1200_memory/Va1200_memory_top
+	$<
+$(BUILD)/a1200_memory/Va1200_memory_top: ../a1200_sdram.sv a1200_memory_top.sv a1200_memory_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) -Wno-BLKSEQ --x-initial fast --top-module a1200_memory_top \
+		--Mdir $(@D) $(filter %.sv, $^) -v $(CHIP) $(HERE)/a1200_memory_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 disks: $(BUILD)/disks/Vdisks_top
 	@for seed in 1 2 3 4; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
@@ -73,9 +89,9 @@ $(BUILD)/input/Vamiga_input: ../amiga_input.sv input_tb.cpp
 		> $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 # The simulation top leaves ports open; lint checks the component on its own.
-pal ntsc: %: $(BUILD)/%/Vboard_top
+pal ntsc plus a600 a1200: %: $(BUILD)/%/Vboard_top
 	$< $(DIAGNOSTIC) $($*_run)
-$(BUILD)/pal/Vboard_top $(BUILD)/ntsc/Vboard_top: $(BUILD)/%/Vboard_top: $(STAGE)/sources.f board_top.sv board_tb.cpp
+$(BUILD)/pal/Vboard_top $(BUILD)/ntsc/Vboard_top $(BUILD)/plus/Vboard_top $(BUILD)/a600/Vboard_top $(BUILD)/a1200/Vboard_top: $(BUILD)/%/Vboard_top: $(STAGE)/sources.f board_top.sv board_tb.cpp
 	$(VERILATOR) $(SIMFLAGS) $($*_model) --x-assign unique --x-initial unique --no-timing -Wno-fatal -Wno-lint \
 		-Wno-style -I$(STAGE) -I$(STAGE)/generated --top-module board_top --Mdir $(@D) -f $< board_top.sv \
 		$(CHIP) $(HERE)/board_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }

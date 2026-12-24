@@ -5,6 +5,7 @@
 // the host's with.
 module board_top (
     input  logic         clk_sys, machine_clk, pixel_clk, reset_n,
+    input  logic         mem_clk,                  // the A1200's: three times machine_clk
     // The two register blocks on the host's bus.
     input  logic [4:0]   computer_address,
     input  logic         computer_read, computer_write,
@@ -29,15 +30,19 @@ module board_top (
     output logic signed [15:0] audio_left, audio_right,
     output logic         exec_reset, video_vs,
 
-    output logic         pixel,                    // rgb belongs to (x, y) now
-    output logic [11:0]  rgb,
+    output logic         pixel, half,              // rgb belongs to (x, y) now; half: it is the pixel's second clock
+    output logic [23:0]  rgb,
     output logic [9:0]   video_x,
-    output logic [8:0]   video_y,
+    output logic [10:0]  video_y,
     input  logic [24:0]  peek_address,             // halfwords, as amiga_board_pkg counts them
     output logic [15:0]  peek_data,
     output logic [31:0]  violations
 );
-`ifdef FES_AMIGA_NTSC
+`ifdef FES_AMIGA_1200_NTSC
+    localparam int CLK_PS = 11636;
+`elsif FES_AMIGA_1200
+    localparam int CLK_PS = 11748;
+`elsif FES_AMIGA_NTSC
     localparam int CLK_PS = 34920;
 `else
     localparam int CLK_PS = 35242;
@@ -45,10 +50,14 @@ module board_top (
     logic         dram_clk, dram_cke, dram_ras_n, dram_cas_n, dram_we_n, dram_dq_oe;
     logic [12:0]  dram_addr;
     logic [1:0]   dram_ba, dram_cs_n, dram_dqm;
-    logic [15:0]  dram_dq_i, dram_dq_o;
+    logic [15:0]  dram_dq_i, dram_dq_o, chip_q;
     // The scanout's side of the host stays idle, and HDMI is ready.
     fes_de25_amiga_standard #(.BUILD_ID(128'h00112233_44556677_8899aabb_ccddeeff)) board (
-        .clk_sys, .machine_clk, .pixel_clk, .reset_n, .scanout_reset_n(reset_n), .pixel_reset_n(reset_n),
+        .clk_sys, .machine_clk, .pixel_clk,
+`ifdef FES_AMIGA_1200
+        .sdram_mem_clk(mem_clk),
+`endif
+        .reset_n, .scanout_reset_n(reset_n), .pixel_reset_n(reset_n),
         .machine_reset_n(reset_n), .video_ready(1'b1), .stream_ready(1'b1), .clock_fault(1'b0),
         .computer_address, .computer_read, .computer_write, .computer_byteenable(4'hF), .computer_writedata,
         .computer_readdata, .computer_readdatavalid, .computer_writeresponsevalid, .computer_waitrequest,
@@ -68,11 +77,18 @@ module board_top (
     fes_sdram_chip #(.CLK_PS(CLK_PS), .T_INIT_PS(100000000), .T_REFI_PS(7800000), .POSTPONE_MAX(1), .EXPECT_EMRS(1)) chip (
         .clk(dram_clk), .cke(dram_cke), .cs_n(dram_cs_n[0]), .ras_n(dram_ras_n), .cas_n(dram_cas_n), .we_n(dram_we_n),
         .ba(dram_ba), .a(dram_addr), .dqm(dram_dqm), .dq_in(dram_dq_o), .dq_in_oe(dram_dq_oe), .fault(4'd0),
-        .dq_out(dram_dq_i), .drive(), .violations, .refreshes(), .activates(), .columns());
+        .dq_out(chip_q), .drive(), .violations, .refreshes(), .activates(), .columns());
+`ifdef FES_AMIGA_1200
+    // The way to the chip and back, which is more than half of this clock.
+    always_ff @(posedge dram_clk) dram_dq_i <= chip_q;
+`else
+    assign dram_dq_i = chip_q;
+`endif
     // The controller's addresses are {row, bank, column}, the model's {bank, row, column}.
     assign peek_data = chip.mem[{peek_address[11:10], peek_address[24:12], peek_address[9:0]}];
 
-    assign pixel   = board.core.phase[0] && !board.core.machine_held;
+    assign pixel   = !board.core.machine_held;
+    assign half    = !board.core.phase[0];
     assign rgb     = board.core.rgb;
     assign video_x = board.core.video_x;
     assign video_y = board.core.video_y;

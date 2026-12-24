@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build the standard DE25 Amiga 500, PAL or NTSC; retain candidates and never program hardware.
+"""Build the standard DE25 Amiga 500, 500 Plus or 600, PAL or NTSC; retain candidates and never program hardware.
 
 The machine and its gates are in build_machine_package.py. The user's Kickstart is not part of the
 package: it is uploaded at launch.
@@ -21,21 +21,41 @@ RECIPE = 'boards/de25nano/producers/build_amiga_package.py'
 SOURCE_NOTICE = SourceNotice(
     license='GPL-3.0-or-later',
     summary=(
-        'FES Amiga RTL (GPL-3.0-or-later) from https://github.com/fes-system/fes-amiga: the 68000 and the '
-        'chip set are written for FES and contain no code from other cores.',
+        'FES Amiga RTL (GPL-3.0-or-later) from https://github.com/fes-system/fes-amiga: the processors and the '
+        'chip sets are written for FES and contain no code from other cores.',
         'The Kickstart is uploaded at launch and is not part of this package.',
     ))
 MACHINE = Machine(
     recipe=RECIPE, directory='amiga', core_id='fes.amiga', rom_id='amiga-kickstart',
-    model_core_ids={'a500-ntsc': 'fes.amiga-ntsc'},
+    model_core_ids={'a500-ntsc': 'fes.amiga-ntsc', 'a500plus-pal': 'fes.amiga-500plus',
+                    'a500plus-ntsc': 'fes.amiga-500plus-ntsc', 'a600-pal': 'fes.amiga-600',
+                    'a600-ntsc': 'fes.amiga-600-ntsc', 'a1200-pal': 'fes.amiga-1200',
+                    'a1200-ntsc': 'fes.amiga-1200-ntsc'},
     name='Amiga 500', version='0.1.0',
     descriptions={
-        'a500-pal': 'Standard DE25 Amiga 500, PAL, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and '
-                    '512 KiB of slow RAM in the board SDRAM, two floppy drives, a writable hard disk with 8 MiB of '
-                    'fast RAM beside it, and a relative mouse',
-        'a500-ntsc': 'Standard DE25 Amiga 500, NTSC, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and '
-                     '512 KiB of slow RAM in the board SDRAM, two floppy drives, a writable hard disk with 8 MiB of '
-                     'fast RAM beside it, and a relative mouse'},
+        'a500-pal': 'Standard DE25 Amiga 500, PAL, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and 512 '
+                    'KiB of slow RAM in the board SDRAM, two floppy drives, a writable hard disk with 8 MiB of fast '
+                    'RAM beside it, and a relative mouse',
+        'a500-ntsc': 'Standard DE25 Amiga 500, NTSC, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and 512 '
+                     'KiB of slow RAM in the board SDRAM, two floppy drives, a writable hard disk with 8 MiB of fast '
+                     'RAM beside it, and a relative mouse',
+        'a500plus-pal': 'Standard DE25 Amiga 500 Plus, PAL, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of '
+                        'chip RAM in the board SDRAM, two floppy drives, a writable hard disk with 8 MiB of fast RAM '
+                        'beside it, and a relative mouse',
+        'a500plus-ntsc': 'Standard DE25 Amiga 500 Plus, NTSC, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of '
+                         'chip RAM in the board SDRAM, two floppy drives, a writable hard disk with 8 MiB of fast RAM '
+                         'beside it, and a relative mouse',
+        'a600-pal': 'Standard DE25 Amiga 600, PAL, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of chip RAM '
+                    'in the board SDRAM, two floppy drives, a writable hard disk on its IDE port, and a relative mouse',
+        'a600-ntsc': 'Standard DE25 Amiga 600, NTSC, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of chip RAM '
+                     'in the board SDRAM, two floppy drives, a writable hard disk on its IDE port, and a relative '
+                     'mouse',
+        'a1200-pal': 'Standard DE25 Amiga 1200, PAL, with a 68EC020, AGA chips, an uploaded 512 KiB Kickstart, 2 MiB '
+                     'of chip RAM in the board SDRAM, two floppy drives, a writable hard disk on its IDE port with 8 '
+                     'MiB of fast RAM beside it, and a relative mouse',
+        'a1200-ntsc': 'Standard DE25 Amiga 1200, NTSC, with a 68EC020, AGA chips, an uploaded 512 KiB Kickstart, 2 '
+                      'MiB of chip RAM in the board SDRAM, two floppy drives, a writable hard disk on its IDE port '
+                      'with 8 MiB of fast RAM beside it, and a relative mouse'},
     interfaces=(('fes.mouse.relative', 1, 0), ('fes.memory.hps-ddr', 1, 0),
                 ('fes.media.ata-disk', 1, 0), ('fes.fabric.de25-ata-paged', 1, 0),
                 ('fes.media.pc-floppy', 1, 0), ('fes.media.pc-floppy-adf', 1, 0),

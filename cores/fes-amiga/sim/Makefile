@@ -5,15 +5,20 @@
 #   chips      each chip against software models, as a PAL and an NTSC machine (chips_tb.cpp)
 #   ata        the hard disk behind a driver's bus cycles (ata_tb.cpp)
 #   machine    the diagnostic ROM on the whole machine with the FES 68000, on the NTSC
-#              one with fast RAM and a hard disk (machine_tb.cpp)
-#   vats       the test disks of vAmigaTS against the vAmiga emulator's pictures (vats.py):
-#              make vats VATS=<a clone of vAmigaTS> [PATTERNS='Copper/ bltint']
-#              Takes half an hour, and also needs Python and a 68000 assembler
+#              one with fast RAM and a hard disk, and on an A600 with a hard disk (machine_tb.cpp)
+#   a1200      Lisa against a model (lisa_tb.cpp), and random AGA pictures on the whole
+#              A1200 with the FES 68EC020 (a1200_scenes.cpp)
+#   boot       a 512 KB Kickstart on the A1200: make boot ROM=<file> (a1200_tb.cpp)
+#   vats       the test disks of vAmigaTS against the vAmiga emulator's pictures (vats.py), on an
+#              A500, one with an ECS Agnus and an A500+:
+#              make vats VATS=<a clone of vAmigaTS> [PATTERNS='Copper/ bltint'] [VATS_CHIPS=ocs]
+#              Takes more than an hour, and also needs Python and a 68000 assembler
 VERILATOR ?= verilator
 CROSS ?= m68k-linux-gnu-
 PYTHON ?= python3
 BUILD ?= build
 JOBS ?= $(shell nproc)
+VATS_CHIPS ?= ocs ecs plus
 BLITS ?= 1500
 SCENES ?= 16
 
@@ -28,13 +33,16 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
-.PHONY: test lint chips ata machine vats clean
-test: lint chips ata machine
+.PHONY: test lint chips ata machine a1200 lisa scenes boot vats clean
+test: lint chips ata machine a1200
+a1200: lisa scenes
 
 lint:
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a500_machine $(CHIPS)
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module ata_drive $(RTL)/ata_drive.sv
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module zorro $(RTL)/zorro.sv $(RTL)/disk_rom.sv
+	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_machine $(CHIPS)
+	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_fast_ram $(RTL)/a1200_fast_ram.sv
 
 $(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bus.h models.h
 	@mkdir -p $(BUILD)
@@ -44,8 +52,11 @@ $(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bu
 # The runs are independent, so they share the processors.
 CHIP_RUNS := 'beam cia contention copper inputs memory modes' 'audio diskport serial' disk keyboard '--count $(BLITS) blitter' \
 	'--count $(SCENES) --seed 1 display' '--count $(SCENES) --seed 1001 display'
+# The same as an A500+, without what no chip type changes.
+ECS_RUNS := 'ecs gayle' 'beam contention copper memory' '--count $(BLITS) blitter' '--count $(SCENES) --seed 1 display'
 chips: $(BUILD)/chips/Va500_sim_top
-	@for tv in '' --ntsc; do for run in $(CHIP_RUNS); do echo "$$tv $$run"; done; done | xargs -P $(JOBS) -L 1 $<
+	@for tv in '' --ntsc; do for run in $(CHIP_RUNS); do echo "$$tv $$run"; done; \
+		for run in $(ECS_RUNS); do echo "$$tv --ecs $$run"; done; done | xargs -P $(JOBS) -L 1 $<
 
 $(BUILD)/ata/Vata_drive: $(RTL)/ata_drive.sv ata_tb.cpp
 	@mkdir -p $(BUILD)
@@ -64,8 +75,37 @@ $(BUILD)/machine/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv machine_tb.cpp b
 		$(abspath machine_tb.cpp) > $(BUILD)/machine.log || { tail -40 $(BUILD)/machine.log; exit 1; }
 
 machine: $(BUILD)/machine/Va500_sim_top
-	@for run in '--expect d2e4485f' '--ntsc --fast 8 --hdf noise --expect 809ad93d'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
+	@for run in '--expect 029b5686' '--ntsc --fast 8 --hdf noise --expect e3fcd7b1' \
+			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect bd27be04'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
 		| xargs -P $(JOBS) -L 1 $<
+
+# The A1200. Lisa alone against a model and beside Denise, then random scenes with
+# DMA and the 68EC020. boot runs a Kickstart, which is not in the repository.
+A1200_RTL := $(filter-out %/a500_machine.sv %/gary.sv %/denise.sv, $(CHIPS))
+CPU020 := $(addprefix $(RTL)/cpu68020/, m68020_pkg.sv m68020_decode.sv m68020_alu.sv m68020_muldiv.sv m68020_bus.sv \
+	m68020_fetch.sv m68020.sv)
+LISA_LINES ?= 2000
+A1200_SCENES ?= 20
+
+$(BUILD)/lisa/Vlisa_sim_top: $(CHIPS) lisa_sim_top.sv lisa_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(subst a500_sim_top,lisa_sim_top,$(SIMFLAGS)) --Mdir $(BUILD)/lisa $(RTL)/amiga_pkg.sv $(RTL)/lisa.sv \
+		$(RTL)/denise.sv lisa_sim_top.sv $(abspath lisa_tb.cpp) > $(BUILD)/lisa.log || { tail -40 $(BUILD)/lisa.log; exit 1; }
+
+lisa: $(BUILD)/lisa/Vlisa_sim_top
+	@for run in 'aga --seed 1' 'aga --seed 2' 'denise --seed 1' 'denise --seed 2'; do echo "$$run --lines $(LISA_LINES)"; done \
+		| xargs -P $(JOBS) -L 1 $<
+
+$(BUILD)/scenes/Va1200_sim_top $(BUILD)/boot/Va1200_sim_top: $(CHIPS) $(CPU020) a1200_sim_top.sv a1200_scenes.cpp a1200_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(subst a500_sim_top,a1200_sim_top,$(SIMFLAGS)) --Mdir $(@D) $(A1200_RTL) $(CPU020) a1200_sim_top.sv \
+		$(abspath $(if $(findstring boot,$@),a1200_tb.cpp,a1200_scenes.cpp)) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+scenes: $(BUILD)/scenes/Va1200_sim_top
+	@for seed in 1 2 3 4; do echo "--seed $$seed --count $(A1200_SCENES)"; done | xargs -P $(JOBS) -L 1 $<
+
+boot: $(BUILD)/boot/Va1200_sim_top
+	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot.ppm
 
 $(BUILD)/vats/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv vats_tb.cpp
 	@mkdir -p $(BUILD)
@@ -77,7 +117,9 @@ $(BUILD)/vats_boot.bin: vats_boot.S
 	$(CROSS)objcopy -O binary $(BUILD)/vats_boot.o $@
 vats: $(BUILD)/vats/Va500_sim_top $(BUILD)/vats_boot.bin
 	@test -n "$(VATS)" || { echo "VATS= must name a clone of https://github.com/dirkwhoffmann/vAmigaTS"; exit 2; }
-	$(PYTHON) vats.py --tests "$(VATS)" --sim $< --boot $(BUILD)/vats_boot.bin --jobs $(JOBS) $(PATTERNS)
+	@bad=0; for chips in $(VATS_CHIPS); do echo "$$chips:"; \
+		$(PYTHON) vats.py --chips $$chips --tests "$(VATS)" --sim $< --boot $(BUILD)/vats_boot.bin --jobs $(JOBS) \
+		$(PATTERNS) || bad=1; done; exit $$bad
 
 clean:
 	rm -rf $(BUILD)

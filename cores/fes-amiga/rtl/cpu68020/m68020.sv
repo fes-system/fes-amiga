@@ -418,7 +418,7 @@ module m68020
         block = r.lock; wr_clear = 1'b0; nmi_ack = 1'b0;
         tk = 2'd0; flush = 1'b0; flush_pc = r.ea; cclear = 1'b0; centry = 1'b0;
         md_start = 1'b0; ex = 1'b0; stall = 1'b0; starved = 1'b0; bd = '0; t = '0; srv = '0;
-        n.budget = r.budget - 9'sd1;
+        n.budget = r.budget == -9'sd256 ? r.budget : r.budget - 9'sd1;  // a long wait, as in STOP, must not wrap it
 
         case (r.st)
         S_START, S_EA0:

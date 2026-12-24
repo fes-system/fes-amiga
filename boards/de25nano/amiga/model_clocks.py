@@ -29,3 +29,21 @@ MODEL_CLOCKS = {
                   "pll_ip_sha256": "3c802461b6fe9d1dfc319b17692375470598f0a16bd5d64acaf1a664614c5d1c",
                   "parent_sha256": None},
 }
+# An A500+ and an A600 have the clocks of an A500, and the same PLL.
+MODEL_CLOCKS.update({"%s-%s" % (machine, tv): dict(MODEL_CLOCKS["a500-" + tv])
+                     for machine in ("a500plus", "a600") for tv in ("pal", "ntsc")})
+# An A1200 needs a third clock for its SDRAM, at exactly three times the machine clock
+# (a1200_sdram.sv), and one PLL cannot make that as close to an Amiga's as the two above.
+# c2 is its divider; the VCO is at 3,575 MHz for PAL and 2,750 MHz for NTSC. The IP is
+# ramtest_managed/machine_pll_sdram100c3.ip with other frequencies and no phase shift.
+MODEL_CLOCKS.update({
+    # 28.373016 MHz, 76 ppm slow, 85.119048 MHz, and 12.285223 MHz, 226 ppm below 256 * 48 kHz.
+    "a1200-pal": {"m": 143, "n": 2, "c0": 126, "c1": 291, "c2": 42, "pll_ip": "machine_pll_a1200_pal.ip",
+                  "pll_ip_sha256": "63c03b26115a9ad858769c503caad8e455b72b89e38ea44b7705740107153fdf",
+                  "pll_outputs": ".outclk_2(machine_sdram_mem_clk),", "parent_sha256": None},
+    # 28.645833 MHz, 331 ppm fast, 85.937500 MHz, and 12.276786 MHz, 913 ppm below. An exact machine
+    # clock would put the audio master 1,243 ppm off, and HDMI allows 1,000.
+    "a1200-ntsc": {"m": 55, "n": 1, "c0": 96, "c1": 224, "c2": 32, "pll_ip": "machine_pll_a1200_ntsc.ip",
+                   "pll_ip_sha256": "6ac18dd022f76c6995ca027335e4cd19f01b4958459794862b36b2b0e8bb4d8a",
+                   "pll_outputs": ".outclk_2(machine_sdram_mem_clk),", "parent_sha256": None},
+})
