@@ -12,7 +12,7 @@ All of it has only run in simulation. No bitstream has been built.
 
 | Directory | Contents |
 | --- | --- |
-| `cores/fes-amiga/rtl` | The machine; the 68000 is in `cpu68000/` |
+| `cores/fes-amiga/rtl` | The machine; the 68000 is in `cpu68000/`, the 68EC020 for a later Amiga 1200 in `cpu68020/` |
 | `cores/fes-amiga/sim` | Its tests |
 | `cores/fes-amiga/diagnostic` | An open ROM that tests the machine from inside |
 | `boards/de25nano` | The DE25-Nano layer and its package producer |
