@@ -42,6 +42,8 @@ start:  lea     0x00bfe001,%a0
         move.w  #0x4489,0x7e(%a5)
         move.w  #0x7f00,0x9e(%a5)
         move.w  #0x9500,0x9e(%a5)
+        move.w  #0xaaaa,0x72(%a5)       | the system's boot screen leaves this in
+        move.w  #0x5555,0x70(%a5)       | BLTBDAT and BLTCDAT
         move.w  #0x8210,0x96(%a5)       | DMAEN and disk
         move.w  #0xe02e,0x9a(%a5)       | the levels a booted system enables
         move.b  #0x7f,0x00bfd100

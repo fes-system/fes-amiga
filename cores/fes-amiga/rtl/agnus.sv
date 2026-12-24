@@ -221,7 +221,7 @@ module agnus
                (!vblank || vblank_last) && (vblank_last || spr_stop || spr_on_now[spr_n]);
 
     // Copper and blitter. -----------------------------------------------------
-    logic cop_active, cop_fetch, cop_no_wait, blt_run, blt_need, blt_mem_we;
+    logic cop_active, cop_fetch, cop_no_wait, cop_busy, blt_run, blt_need_slot, blt_need_bus, blt_mem_we;
     rga_t cop_dest, blt_dest;
     logic [18:1] cop_pc, blt_addr;
     owner_t owner, owner_q;
@@ -235,13 +235,13 @@ module agnus
     wire cop_turn = lol ? !hpos[0] : hpos[7:5] == 3'd7 ? hpos == 8'hE1 : !hpos[0];
 
     agnus_copper copper (.clk, .rst, .cck_end, .enable(&cop_en), .hpos, .last_slot, .vpos(vpos[7:0]),
-        .restart(frame_end), .turn(cop_turn), .blit_busy, .rga, .reg_we(reg_commit), .cdb,
+        .restart(frame_end), .turn(cop_turn), .blit_busy(cop_busy), .rga, .reg_we(reg_commit), .cdb,
         .active(cop_active), .fetch(cop_fetch),  .no_wait(cop_no_wait), .step(cop_step_q), .dest(cop_dest), .pc(cop_pc));
 
     agnus_blitter blitter (.clk, .rst, .phase0, .cck_end, .enable(dmaen && dmacon[6]),
-        .rga, .reg_we(reg_commit), .cdb, .run(blt_run), .need_bus(blt_need), .step(blt_step_q),
+        .rga, .reg_we(reg_commit), .cdb, .run(blt_run), .need_slot(blt_need_slot), .need_bus(blt_need_bus), .step(blt_step_q),
         .dest(blt_dest), .mem_we(blt_mem_we), .addr(blt_addr), .dout(blt_dout),
-        .busy(blit_busy), .zero(blit_zero), .done(int_blit));
+        .busy(blit_busy), .cop_busy, .zero(blit_zero), .done(int_blit));
 
     // Arbitration, in phase 0. ------------------------------------------------
     logic [1:0] cpu_denied;
@@ -249,7 +249,7 @@ module agnus
     assign cop_step = cop_active && (cop_no_wait ? cop_turn || cop_e0 : cop_turn && !fixed_dma);
     wire blt_yield = cpu_req && !dmacon[10] && cpu_denied == 2'd3;
     always_comb begin
-        blt_step = 1'b0;
+        blt_step = blt_run && !blt_need_slot;
         if      (refresh) owner = O_REFRESH;
         else if (disk)    owner = O_DISK;
         else if (audio)   owner = O_AUDIO;
@@ -257,10 +257,10 @@ module agnus
         else if (spr)     owner = O_SPR;
         else if (cop_step && cop_fetch) owner = O_COP;     // no fixed DMA here
         else if (cop_active && cop_fetch && cop_e0) owner = O_BLOCK;
-        else if (blt_run && blt_need && !blt_yield) begin owner = O_BLT; blt_step = 1'b1; end
+        else if (blt_run && blt_need_bus && !blt_yield) begin owner = O_BLT; blt_step = 1'b1; end
         else begin
             // An idle blitter step goes by while the CPU may use the slot.
-            blt_step = blt_run && !blt_need;
+            blt_step = blt_run && !blt_need_bus;
             owner = cpu_req ? O_CPU : O_FREE;
         end
     end
@@ -307,7 +307,11 @@ module agnus
             O_CPU: begin
                 next_mem = !cpu_is_reg; next_memw = cpu_we && !cpu_is_reg;
                 next_addr = cpu_addr;
-                if (cpu_is_reg) begin next_rga = cpu_addr[8:1]; next_regw = cpu_we; end
+                // The chips see no direction on the register bus: reading a
+                // write-only register writes whatever the data bus still holds.
+                if (cpu_is_reg) begin
+                    next_rga = cpu_addr[8:1]; next_regw = cpu_we || cpu_addr[8:1] >= R_DSKPTH;
+                end
             end
             default: ;
         endcase
