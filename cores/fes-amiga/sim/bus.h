@@ -46,7 +46,7 @@ public:
         t->gayle = gayle; t->ide_drive = t->ide_irq_i = 0; t->ntsc = ntsc; t->slow_ram = slow_ram; t->ext_rom = 0;
         t->b_as_n = t->b_uds_n = t->b_lds_n = t->b_rw = t->b_vma_n = 1;
         t->b_addr = 0; t->b_dout = 0; t->b_fc = 5; t->b_e = 0; t->b_reset_out = 0;
-        t->fd_disk_in = 0; t->fd_protect = 0; t->fd_ack = 0; t->fd_rdata = 0;
+        t->fd_disk_in = 0; t->fd_protect = 0; t->fd_second = 1; t->fd_ack = 0; t->fd_rdata = 0;
         t->key_valid = 0; t->key_up = 0; t->key_code = 0;
         t->joy0_n = t->joy1_n = 0xf; t->fire0_n = t->fire1_n = t->mid_n = 3;
         t->ser_rxd = 1; t->par_i = 0xff;

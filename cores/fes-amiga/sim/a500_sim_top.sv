@@ -26,8 +26,9 @@ module a500_sim_top
     output logic [15:0] o_din, o_dout,
     output logic [2:0]  o_fc, o_ipl_n,
     output logic        o_clk_en_p, o_clk_en_n,
-    // Floppy image of DF0: a bench memory. DF1 is there too, without a disk.
-    input  logic        fd_disk_in, fd_protect,
+    // Floppy image of DF0: a bench memory. DF1 has no disk, and is there
+    // with fd_second.
+    input  logic        fd_disk_in, fd_protect, fd_second,
     output logic        fd_req, fd_we,
     output logic [18:0] fd_addr,
     output logic [15:0] fd_wdata,
@@ -118,7 +119,7 @@ module a500_sim_top
     struct packed {
         logic [1:0] agnus_type, denise_type, chip_mask;
         logic gayle, ide_drive, ide_irq;
-        logic rst, ntsc, slow_ram, ext_rom, fd_disk_in, fd_protect, key_valid, key_up, ser_rxd;
+        logic rst, ntsc, slow_ram, ext_rom, fd_disk_in, fd_protect, fd_second, key_valid, key_up, ser_rxd;
         logic hd_present;
         logic [1:0] fast_ram;
         logic [7:0] par_i;
@@ -128,7 +129,7 @@ module a500_sim_top
     } q;
     always_ff @(posedge clk)
         q <= {agnus_type, denise_type, chip_mask, gayle, ide_drive, ide_irq_i, rst, ntsc, slow_ram, ext_rom,
-              fd_disk_in, fd_protect, key_valid, key_up, ser_rxd, hd_present, fast_ram, par_i, key_code,
+              fd_disk_in, fd_protect, fd_second, key_valid, key_up, ser_rxd, hd_present, fast_ram, par_i, key_code,
               joy0_n, joy1_n, fire0_n, fire1_n, mid_n};
 
     logic [18:0] fda [2];
@@ -172,7 +173,7 @@ module a500_sim_top
         .rom_req, .rom_addr, .rom_rdata, .exp_sel, .exp_ready, .exp_rdata,
         .exp_int2_n, .exp_int6_n(1'b1), .ide_cs_n(gayle_ide.cs_n), .ide_addr(gayle_ide.addr), .ide_rd(gayle_ide.rd),
         .ide_wr(gayle_ide.wr), .ide_wdata(gayle_ide.wdata), .ide_rdata, .ide_wait(1'b0), .ide_irq,
-        .fd_disk_in({1'b0, q.fd_disk_in}), .fd_protect({1'b0, q.fd_protect}),
+        .fd_connected({q.fd_second, 1'b1}), .fd_disk_in({1'b0, q.fd_disk_in}), .fd_protect({1'b0, q.fd_protect}),
         .fd_req(fdr), .fd_we(fdwe), .fd_addr(fda), .fd_wdata(fdw), .fd_ack({1'b0, fd_ack}), .fd_rdata,
         .fd_writing(), .fd_led(fdl), .rgb, .hsync_n, .vsync_n, .csync_n, .hblank, .vblank, .long_field,
         .video_x, .video_y, .audio_l, .audio_r, .power_led, .key_valid(q.key_valid), .key_code(q.key_code),

@@ -70,7 +70,7 @@ module a1200_machine
     input  logic        ide_wait, ide_irq,
 
     // Floppy images, word addressed within each ADF.
-    input  logic [DRIVES-1:0] fd_disk_in, fd_protect,
+    input  logic [DRIVES-1:0] fd_connected, fd_disk_in, fd_protect,
     output logic [DRIVES-1:0] fd_req, fd_we,
     output logic [18:0]       fd_addr  [DRIVES],
     output logic [15:0]       fd_wdata [DRIVES],
@@ -317,7 +317,8 @@ module a1200_machine
     wire [7:0] dsk_ctl = b_pb_o | ~b_pb_oe;       // undriven lines are pulled up
     logic [DRIVES-1:0] d_chng_n, d_wpro_n, d_tk0_n, d_rdy_n, d_index_n, d_rd_n;
     for (genvar i = 0; i < DRIVES; i++) begin : df
-        floppy_drive #(.EXTERNAL(i != 0)) drive (.clk, .rst, .cck_end, .sel_n(dsk_ctl[3+i]), .mtr_n(dsk_ctl[7]),
+        floppy_drive #(.EXTERNAL(i != 0)) drive (.clk, .rst, .cck_end, .connected(fd_connected[i]),
+            .sel_n(dsk_ctl[3+i]), .mtr_n(dsk_ctl[7]),
             .step_n(dsk_ctl[0]), .dir(dsk_ctl[1]), .side_n(dsk_ctl[2]), .chng_n(d_chng_n[i]),
             .wpro_n(d_wpro_n[i]), .tk0_n(d_tk0_n[i]), .rdy_n(d_rdy_n[i]), .index_n(d_index_n[i]),
             .rd_n(d_rd_n[i]), .wr_pulse(dsk_wd), .wr_gate(dsk_wg && !dsk_ctl[3+i]), .led(fd_led[i]),

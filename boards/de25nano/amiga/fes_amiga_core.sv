@@ -139,6 +139,11 @@ module fes_amiga_core
     logic [2:0]  ide_addr;
     logic [15:0] ide_wdata, ide_rdata;
     logic [2:0]  present, verify, verify_done, frozen;
+    // DF1 is connected only when it has a disk as the machine starts. Kickstart
+    // 1.3 polls an empty DF1 by stepping its head, without waiting for its turn at
+    // the drives. When that meets a read of DF0, AmigaDOS asks for DF0's disk back.
+    logic        second_drive;
+    always_ff @(posedge clk) if (machine_reset) second_drive <= drive_in[1];
     logic [23:0] rgb;
     logic [9:0]  video_x;
     logic [10:0] video_y;
@@ -195,7 +200,7 @@ module fes_amiga_core
             .rom_rdata(cpu_memory), .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n, .exp_int6_n(1'b1),
             .ide_cs_n(gayle_ide.cs_n), .ide_addr(gayle_ide.addr), .ide_rd(gayle_ide.rd), .ide_wr(gayle_ide.wr),
             .ide_wdata(gayle_ide.wdata), .ide_rdata, .ide_wait(1'b0), .ide_irq,
-            .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req), .fd_we(drive_we),
+            .fd_connected({second_drive, 1'b1}), .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req), .fd_we(drive_we),
             .fd_addr(drive_addr), .fd_wdata(drive_wdata), .fd_ack(drive_ack), .fd_rdata(drive_rdata),
             .fd_writing(drive_writing), .fd_led(),
             .rgb(rgb12), .hsync_n(), .vsync_n(), .csync_n(), .hblank(), .vblank(), .long_field(), .video_x, .video_y,
@@ -249,7 +254,7 @@ module fes_amiga_core
             .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr,
             .rom_valid(rom_wait && memory_ack), .rom_rdata(cpu_memory), .exp_sel, .exp_ready, .exp_rdata,
             .exp_int2_n(1'b1), .exp_int6_n(1'b1), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata,
-            .ide_wait(1'b0), .ide_irq, .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req),
+            .ide_wait(1'b0), .ide_irq, .fd_connected({second_drive, 1'b1}), .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req),
             .fd_we(drive_we), .fd_addr(drive_addr), .fd_wdata(drive_wdata), .fd_ack(drive_ack), .fd_rdata(drive_rdata),
             .fd_writing(drive_writing), .fd_led(),
             .rgb, .hsync_n(), .vsync_n(), .csync_n(), .hblank(), .vblank(), .long_field(), .video_x, .video_y,
