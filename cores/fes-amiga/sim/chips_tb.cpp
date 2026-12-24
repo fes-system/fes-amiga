@@ -352,8 +352,22 @@ static void audio() {
     int loud = 0, soft = 0;
     for (auto &s : steps) { loud += s.value == 32 * 64; soft += s.value == 32 * 16; }
     CHECK(loud >= 3 && soft >= 3, "volume modulation: %d loud, %d soft", loud, soft);
-    // The output stage: silence stays silent and full scale does not clip.
     a.reg(DMACON, 0x000f); a.reg(ADKCON, 0x00ff);
+    // The last word of a block earns an interrupt, which comes when the next word
+    // begins to play. If the DMA is off by then, it comes when the DMA starts again.
+    for (int words : {1, 1000}) {
+        a.ptr(AUD0, 0x8000); a.reg(AUD0 + 4, words); a.reg(AUD0 + 6, 200); a.reg(AUD0 + 8, 0);
+        a.reg(DMACON, 0x8201); a.idle(3000);
+        a.reg(DMACON, 0x0001); a.idle(1000);
+        a.reg(INTREQ, 0x0080);
+        a.until([&] { return a.t->dbg_hpos == 100; }, 300);       // the first word is half a line away
+        a.reg(DMACON, 0x8201); a.idle(8);
+        const bool at_once = a.reg(INTREQR) & 0x80;
+        CHECK(at_once == (words == 1), "blocks of %d words: %s interrupt as DMA starts", words, at_once ? "an" : "no");
+        a.reg(INTREQ, 0x0080); a.idle(227);
+        CHECK(a.reg(INTREQR) & 0x80, "blocks of %d words: no interrupt for the first word", words);
+        a.reg(DMACON, 0x0001); a.idle(1000);
+    }
 }
 
 // Disk: read a track through the drive, check it, write another and look at the image. ------------------
@@ -428,6 +442,89 @@ static void disk() {
     for (size_t i = 200; i < out.size(); i++) a.ram()[0x18000 + i] ^= 0x5555;
     transfer(a, 0x30000, 1500, true);
     CHECK(kept == a.disk, "a protected disk changed");
+}
+
+// Paula's side of the disk: its slots, how transfers end, and bytes read without DMA. -----------------------
+static void diskport() {
+    Amiga a(ntsc);
+    a.wb(A8520 + DDRA, 3); a.wb(A8520 + PRA, 2);
+    const auto &pin = a.t->rootp->a500_sim_top__DOT__machine__DOT__dsk_wd;
+    const auto &gate = a.t->rootp->a500_sim_top__DOT__machine__DOT__dsk_wg;
+    const auto &over = a.t->rootp->a500_sim_top__DOT__machine__DOT__paula_i__DOT__disk__DOT__int_blk;
+    std::map<int, int> lines[2];                                  // a line's disk slots, as bits: how often
+    int slots = 0, ones = 0, end_slot = 0;
+    bool write = false;
+    uint64_t end = 0;
+    a.on_clock = [&] {
+        const int h = a.t->dbg_hpos;
+        if (a.t->phase == 4) {
+            if (h == 0) { lines[write][slots]++; slots = 0; }
+            if (a.t->dbg_owner == 2) slots |= 1 << h;
+        }
+        ones += pin && gate;
+        if (over) { end_slot = h; end = a.cck(); }
+    };
+    static constexpr uint16_t NOTHING = 0xdead;                   // no word of a track looks like this
+    auto read = [&](int words) {                                  // how many words come in
+        for (int i = 0; i < words + 4; i++) a.ram()[0x10000 + i] = NOTHING;
+        CHECK(transfer(a, 0x20000, words, false), "a read of %d words never ends", words);
+        int n = 0;
+        while (a.ram()[0x10000 + n] != NOTHING) n++;
+        return n;
+    };
+    // Nothing arrives from a drive that is not selected: zeros, 112 slots for each word.
+    a.reg(ADKCON, 0x7fff); a.reg(ADKCON, 0x9100);
+    const uint64_t from = a.cck();
+    const int silent = read(40);
+    CHECK(silent >= 39 && silent <= 40, "%d of 40 words without a drive", silent);
+    for (int i = 0; i < silent; i++)
+        CHECK(a.ram()[0x10000 + i] == 0, "word %d without a drive is %04x", i, a.ram()[0x10000 + i]);
+    CHECK(end - from > 39 * 112 && end - from < 40 * 112 + 250, "40 words take %d slots", int(end - from));
+    // The gate closes on the last three bits of a write.
+    for (int i = 0; i < 5; i++) a.ram()[0x18000 + i] = 0xffff;
+    ones = 0; write = true;
+    CHECK(transfer(a, 0x30000, 5, true), "a write of 5 words never ends");
+    write = false;
+    CHECK(ones == 5 * 16 - 3, "%d of 80 bits reach the drive", ones);
+    // A read ends as its last word leaves for memory, in slot B. If no other word
+    // was waiting when that one was complete, it ends right there, without it.
+    Random r(seed);
+    a.disk.resize(901120);
+    for (auto &b : a.disk) b = r.next();
+    motor_on(a);
+    a.reg(ADKCON, 0x8400); a.reg(DSKSYNC, 0x4489);
+    int whole = 0, cut = 0;
+    for (int words = 2; words < 22; words++) {
+        const int n = read(words);
+        CHECK(n == words ? end_slot == 0x0b : n == words - 1, "read of %d words: %d come in, the end is in slot %02x",
+              words, n, end_slot);
+        (n == words ? whole : cut)++;
+    }
+    CHECK(whole && cut, "%d reads are complete, %d lack a word", whole, cut);
+    // Words that wait for memory take the last of the three slots.
+    read(600);
+    for (auto &l : lines[0]) CHECK(!l.first || l.first == 0x800 || l.first == 0xa00 || l.first == 0xa80,
+                                   "%d lines of a read have the slots %04x", l.second, l.first);
+    CHECK(lines[0][0x800] && lines[0][0xa00] && lines[0][0xa80], "lines with one, two, three words read: %d, %d, %d",
+          lines[0][0x800], lines[0][0xa00], lines[0][0xa80]);
+    // DSKBYTR gives the bytes to the processor. WORDSYNC lines them up without DMA too.
+    std::vector<uint8_t> bytes;
+    for (int i = 0; i < 100000 && bytes.size() < 3200; i++) {
+        const uint16_t v = a.reg(DSKBYTR);
+        if (v & 0x8000) bytes.push_back(v);
+    }
+    int good = 0;
+    for (int odd = 0; odd < 2; odd++) {
+        std::vector<uint16_t> words, got;
+        for (size_t i = odd; i + 1 < bytes.size(); i += 2) words.push_back(bytes[i] << 8 | bytes[i + 1]);
+        mfm::decode(words, 0, got);
+        for (int s = 0; s < 11; s++) {
+            bool same = true;
+            for (int i = s * 256; i < s * 256 + 256; i++) same &= got[i] == (a.disk[2 * i] << 8 | a.disk[2 * i + 1]);
+            good += same;
+        }
+    }
+    CHECK(good >= 1, "%zu bytes by hand, without a good sector", bytes.size());
 }
 
 // Keyboard: power-up codes, keys, and what it does without an answer. ---------------------------------------
@@ -676,8 +773,8 @@ static void contention() {
 int main(int argc, char **argv) {
     static const std::map<std::string, void (*)()> tests = {
         {"audio", audio}, {"beam", beam}, {"blitter", blitter}, {"cia", cia}, {"contention", contention}, {"copper", copper},
-        {"disk", disk}, {"display", display}, {"inputs", inputs}, {"keyboard", keyboard}, {"memory", memory}, {"modes", modes},
-        {"serial", serial}};
+        {"disk", disk}, {"diskport", diskport}, {"display", display}, {"inputs", inputs}, {"keyboard", keyboard},
+        {"memory", memory}, {"modes", modes}, {"serial", serial}};
     std::vector<std::string> names;
     for (int i = 1; i < argc; i++) {
         const std::string s = argv[i];

@@ -12,9 +12,9 @@ module paula
     output logic [15:0] reg_dout,
     // DMA.
     input  logic        dmaen, input logic [4:0] dmacon_low,
-    input  logic        dma_latch, dsk_pop,
-    output logic [2:0]  dsk_req, output logic dsk_write, output logic [15:0] dsk_word,
-    output logic [3:0]  aud_req, aud_rst,
+    output logic        dmal,
+    input  logic        dsk_take,          // Agnus stores the next word from the disk
+    output logic [15:0] dsk_word,
     // Interrupts.
     input  logic        int_vertb, int_blit, line_start,
     input  logic        int2_n, int6_n,
@@ -31,6 +31,28 @@ module paula
     logic [14:0] intena, adkcon;
     logic [13:0] intreq, int_set;
 
+    // DMAL. Paula asks Agnus for its memory slots over one wire, with two bits for
+    // each of them, in slots 2 to F of every line: three pairs for the disk, one for
+    // each audio channel. The first bit is the direction of the disk DMA, or tells
+    // that the channel starts its block again. The second is the request, and the
+    // memory slot comes four slots after it. Both are settled as the pair begins.
+    logic [4:0] dmal_slot;                  // stops at 16
+    logic [1:0] dmal_out;
+    logic [2:0] dsk_req;
+    logic       dsk_write;
+    logic [3:0] aud_req, aud_rst;
+    wire  [7:0] dmal_first  = {1'b0, aud_rst, {3{dsk_write}}};
+    wire  [7:0] dmal_second = {1'b0, aud_req & {4{dmaen}}, dsk_req};
+    always_ff @(posedge clk)
+        if (rst) begin dmal_slot <= 5'd16; dmal_out <= '0; end
+        else if (line_start) dmal_slot <= '0;
+        else if (cck_end) begin
+            if (!dmal_slot[4]) dmal_slot <= dmal_slot + 5'd1;
+            if (dmal_slot[0]) dmal_out <= {dmal_first[dmal_slot[3:1]], dmal_second[dmal_slot[3:1]]};
+            else dmal_out <= {dmal_out[0], 1'b0};
+        end
+    assign dmal = dmal_out[1];
+
     // Audio channels. -------------------------------------------------------
     logic [3:0] aud_int, vol_we, per_we;
     logic [15:0] mdata [4];
@@ -44,7 +66,7 @@ module paula
             // Channel 0 has no modulator; channel 3 modulates nothing.
             .mod_vol_we(i != 0 && vol_we[P]), .mod_per_we(i != 0 && per_we[P]), .mod_data(mdata[P]),
             .out_vol_we(vol_we[i]), .out_per_we(per_we[i]), .out_data(mdata[i]),
-            .dma_req(aud_req[i]), .dma_rst(aud_rst[i]), .dma_taken(dma_latch && dmaen),
+            .dma_req(aud_req[i]), .dma_rst(aud_rst[i]), .dma_taken(cck_end && dmaen && dmal_slot == 5'(7 + 2 * i)),
             .int_req(aud_int[i]), .sample(smp[i]), .volume(vol[i]));
     end
     function automatic logic signed [13:0] scale(input logic signed [7:0] s, input logic [6:0] v);
@@ -63,9 +85,9 @@ module paula
     // Disk. -----------------------------------------------------------------
     logic [15:0] dskbytr;
     logic int_blk, int_syn;
-    paula_disk disk (.clk, .rst, .cck_end, .rga, .rga_we, .rga_dma,
+    paula_disk disk (.clk, .rst, .ce7(phase[1:0] == 2'd3), .cck_end, .rga, .rga_we, .rga_dma,
         .byte_read(cpu_read && rga == R_DSKBYTR), .cdb, .dma_on(dmaen && dmacon_low[4]),
-        .adkcon({1'b0, adkcon}), .dma_latch, .dma_pop(dsk_pop), .dma_req(dsk_req), .dma_write(dsk_write),
+        .adkcon({1'b0, adkcon}), .dma_take(dsk_take), .dma_req(dsk_req), .dma_write(dsk_write),
         .dma_word(dsk_word), .dskbytr, .int_blk, .int_syn, .rd_pulse_n(dsk_rd_n),
         .wr_data(dsk_wd), .wr_gate(dsk_wg));
 

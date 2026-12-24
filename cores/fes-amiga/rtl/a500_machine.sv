@@ -117,22 +117,19 @@ module a500_machine
 
     // Agnus and the chip bus. --------------------------------------------------------
     rga_t        rga;
-    logic        rga_we, rga_dma, mem_req, mem_cyc, mem_we, blt_drive, dsk_drive;
+    logic        rga_we, rga_dma, mem_req, mem_cyc, mem_we, blt_drive, dsk_take, dsk_drive;
     logic [1:0]  mem_be;
     logic [19:1] mem_addr;
     logic [15:0] cdb, blt_dout, agnus_dout, denise_dout, paula_dout, dsk_word;
     logic [7:0]  hpos;
     logic [8:0]  vpos;
-    logic        int_vertb, int_blit, dmaen, line_start, frame_start, dma_latch, dsk_write;
+    logic        int_vertb, int_blit, dmaen, line_start, frame_start, dmal;
     logic [4:0]  dmacon_low;
-    logic [2:0]  dsk_req;
-    logic [3:0]  aud_req, aud_rst;
     logic        beam_hsync_n, beam_vsync_n, beam_csync_n, beam_hblank, beam_vblank;
     agnus agnus_i (.clk, .rst(chip_rst), .phase, .ntsc, .cpu_req(chip_req), .cpu_is_reg(chip_is_reg),
         .cpu_we(!cpu_rw), .cpu_be({!cpu_uds_n, !cpu_lds_n}), .cpu_addr(chip_addr), .cpu_grant(chip_grant),
-        .dsk_req, .dsk_write, .aud_req, .aud_rst, .dma_latch,
-        .rga, .rga_we, .rga_dma, .mem_req, .mem_cyc, .mem_we, .mem_be, .mem_addr, .blt_dout,
-        .blt_drive, .dsk_drive, .cdb, .reg_dout(agnus_dout), .hpos, .vpos, .int_vertb, .int_blit,
+        .dmal, .rga, .rga_we, .rga_dma, .mem_req, .mem_cyc, .mem_we, .mem_be, .mem_addr, .blt_dout,
+        .blt_drive, .dsk_take, .dsk_drive, .cdb, .reg_dout(agnus_dout), .hpos, .vpos, .int_vertb, .int_blit,
         .dma_aud_dsk_en(dmaen), .dmacon_low, .hsync_n(beam_hsync_n), .vsync_n(beam_vsync_n),
         .csync_n(beam_csync_n), .hblank(beam_hblank), .vblank(beam_vblank), .lof(long_field), .line_start,
         .frame_start, .slot_owner(dbg_owner));
@@ -173,8 +170,8 @@ module a500_machine
     logic dsk_rd_n, dsk_wd, dsk_wg, int2_n, int6_n;
     logic signed [14:0] pa_l, pa_r;
     paula paula_i (.clk, .rst(chip_rst), .phase, .rga, .rga_we, .rga_dma, .cpu_read(cpu_reg_read), .cdb,
-        .reg_dout(paula_dout), .dmaen, .dmacon_low, .dma_latch, .dsk_pop(dsk_drive), .dsk_req, .dsk_write,
-        .dsk_word, .aud_req, .aud_rst, .int_vertb, .int_blit, .line_start, .int2_n, .int6_n,
+        .reg_dout(paula_dout), .dmaen, .dmacon_low, .dmal, .dsk_take, .dsk_word, .int_vertb, .int_blit,
+        .line_start, .int2_n, .int6_n,
         .ipl_n(cpu_ipl_n), .dsk_rd_n, .dsk_wd, .dsk_wg, .rxd(ser_rxd), .txd(ser_txd),
         .pot_btn_n({fire1_n[1], mid_n[1], fire0_n[1], mid_n[0]}), .pot_pos, .audio_l(pa_l), .audio_r(pa_r));
     a500_audio audio_i (.clk, .rst, .cck_end, .led_filter(power_led), .in_l(pa_l), .in_r(pa_r),

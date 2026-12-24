@@ -25,12 +25,7 @@ module agnus
     input  logic [1:0]  cpu_be,
     input  logic [19:1] cpu_addr,     // bit 19 selects slow RAM
     output logic        cpu_grant,    // phase 1 to the next phase 0
-    // Paula's DMA requests, sampled at the start of each line.
-    input  logic [2:0]  dsk_req,
-    input  logic        dsk_write,    // disk DMA reads RAM (writing a track)
-    input  logic [3:0]  aud_req,
-    input  logic [3:0]  aud_rst,      // reload the channel pointer after the fetch
-    output logic        dma_latch,    // the requests above were just sampled
+    input  logic        dmal,         // Paula's requests, see paula.sv
     // Chip bus.
     output rga_t        rga,
     output logic        rga_we,       // the register on rga is written this slot
@@ -41,7 +36,8 @@ module agnus
     output logic [19:1] mem_addr,
     output logic [15:0] blt_dout,
     output logic        blt_drive,    // the slot's data comes from the blitter
-    output logic        dsk_drive,    // the slot's data comes from Paula
+    output logic        dsk_take,     // Paula puts out its next word (one clock, before the slot's data)
+    output logic        dsk_drive,    // that word is on the bus
     input  logic [15:0] cdb,
     output logic [15:0] reg_dout,
     // Status.
@@ -120,23 +116,22 @@ module agnus
     wire [4:0] bplen_d = {bplen_q, dmaen && dmacon[8]};
 
     // Slot charts. ------------------------------------------------------------
-    logic [2:0] dsk_q;
-    logic [3:0] aud_q, aud_rst_q;
-    logic       dskw_q;
-    assign dma_latch = cck_end && hpos == 8'd5;
+    // Paula asks for a slot four slots ahead, with two bits (see paula.sv).
+    logic       dmal_q, ask_first, ask_first_q;
+    logic [1:0] ask [2];
+    assign ask_first = ask[1][1];
     always_ff @(posedge clk)
-        if (rst) {dsk_q, aud_q, aud_rst_q, dskw_q} <= '0;
-        else if (dma_latch) begin
-            dsk_q <= (dmaen && dmacon[4]) ? dsk_req : 3'd0;
-            aud_q <= dmaen ? aud_req : 4'd0;           // Paula looks at AUDxEN
-            aud_rst_q <= aud_rst; dskw_q <= dsk_write;
+        if (rst) begin dmal_q <= 1'b0; ask_first_q <= 1'b0; ask[0] <= '0; ask[1] <= '0; end
+        else if (cck_end) begin
+            dmal_q <= dmal; ask_first_q <= ask_first;
+            if (hpos[0]) begin ask[0] <= {dmal_q, dmal}; ask[1] <= ask[0]; end
         end
 
     wire refresh = hpos == 8'd1 || hpos == 8'd3 || hpos == 8'd5 || line_end;
-    wire disk = (hpos == 8'h07 && dsk_q[0]) || (hpos == 8'h09 && dsk_q[1]) || (hpos == 8'h0B && dsk_q[2]);
+    wire disk  = hpos[0] && hpos >= 8'h07 && hpos <= 8'h0B && ask[1][0];
+    wire audio = hpos[0] && hpos >= 8'h0D && hpos <= 8'h13 && ask[1][0];
     wire [7:0] aud_off = hpos - 8'h0D;
     wire [1:0] aud_ch  = aud_off[2:1];
-    wire audio = aud_off < 8'd8 && !aud_off[0] && aud_q[aud_ch];
 
     // Bitplanes. Fetches run in units of eight slots. A unit that starts at or
     // after DDFSTOP is the last one, and adds the modulos. The sequencer is
@@ -304,8 +299,8 @@ module agnus
                 next_regw = 1'b1; next_rga = R_STRLONG;
             end
             O_DISK: begin
-                next_mem = 1'b1; next_memw = !dskw_q; next_addr = {1'b0, dskpt};
-                next_rga = dskw_q ? R_DSKDAT : R_DSKDATR; next_regw = dskw_q;
+                next_mem = 1'b1; next_memw = !ask_first; next_addr = {1'b0, dskpt};
+                next_rga = ask_first ? R_DSKDAT : R_DSKDATR; next_regw = ask_first;
             end
             O_AUDIO: begin
                 next_mem = 1'b1; next_addr = {1'b0, audpt[aud_ch]}; next_regw = 1'b1;
@@ -363,7 +358,8 @@ module agnus
     assign rga_we    = rga_we_raw & cck_end;
     assign cpu_grant = owner_q == O_CPU;
     assign blt_drive = blt_mem_q;
-    assign dsk_drive = owner_q == O_DISK && !dskw_q;
+    assign dsk_take  = phase0 && disk && !ask_first;
+    assign dsk_drive = owner_q == O_DISK && !ask_first_q;
     assign slot_owner = owner_q;
 
     // Pointer updates and register writes, at the end of the slot. ------------
@@ -396,7 +392,7 @@ module agnus
             end
             case (owner_q)
                 O_DISK:  dskpt <= dskpt + 18'd1;
-                O_AUDIO: audpt[aud_ch] <= aud_rst_q[aud_ch] ? audlc[aud_ch] : audpt[aud_ch] + 18'd1;
+                O_AUDIO: audpt[aud_ch] <= ask_first_q ? audlc[aud_ch] : audpt[aud_ch] + 18'd1;
                 O_BPL:   bplpt[bpl_i] <= bplpt[bpl_i] + 18'd1 +
                              (bpl_mod_now ? sext(bpl_i[0] ? bpl2mod : bpl1mod) : 18'd0);
                 O_SPR:   sprpt[spr_n] <= sprpt[spr_n] + 18'd1;

@@ -10,6 +10,8 @@
 // INTREQ gets the interrupt one slot after the state change that raises it.
 // Photos of a real A500 running vAmigaTS dmatim1-6 and audtim3-4 show this:
 // handlers that would have made it by a single slot come an instruction later.
+// The photo of dmatim2 also shows what happens to an interrupt that is still due
+// when the channel stops: it comes as the DMA is switched on again.
 module paula_audio
 (
     input  logic        clk, rst,
@@ -92,7 +94,7 @@ module paula_audio
                 case (state)
                     S_IDLE:
                         if (on) begin
-                            state <= S_001; len_cnt <= len; intreq2 <= 1'b0;
+                            state <= S_001; len_cnt <= len; int_wait <= intreq2; intreq2 <= 1'b0;
                         end else if (to_010) int_wait <= 1'b1;
                     S_001:
                         if (!on) state <= S_IDLE;
