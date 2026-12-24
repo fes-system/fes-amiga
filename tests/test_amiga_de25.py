@@ -189,6 +189,47 @@ class Signoff(unittest.TestCase):
             self.assertIn(line, sdc)
         self.assertIs(table.select_bases({}), table.BASES)
 
+    def test_the_core_advisories_admit_the_fitted_registers_and_no_others(self):
+        # The rows of the first fits: A500 and A1200, PAL, seed 1.
+        from boards.de25nano.scanout import machine_findings
+        table = load(AMIGA / 'signoff_bases.py')
+        core = 'soc_inst|subsys_periph|fes_scanout|fes_scanout|core|'
+
+        def report(rule, title, header, rows):
+            lines = [f'; {rule} - {title} ; Low ; {len(rows)} ; 0 ;', 'Status: FAIL', f'; {rule} - {title} ;', header]
+            return '\n'.join(lines + rows) + '\n'
+
+        def tension(*names):
+            return report('TMC-20602', 'Registers with High Timing Path Endpoint Tension',
+                          '; Register Name ; Register Location ; Number of Endpoints ; Endpoint Centroid ; '
+                          'Average Distance of Endpoints to Centroid ; '
+                          'Total Distance of Endpoints to Centroid (Tension) ; Waived ;',
+                          [f'; {name} ; (94, 30) ; 9688 ; (88, 24) ; 26 ; 260036 ;  ;' for name in names])
+
+        def both(name, asynchronous='--', number=0):
+            return report('LNT-30010', 'Nets Driving both Reset and Clock Enable Signals',
+                          '; Driver ; Asynchronous Reset Signal ; Synchronous Reset Signal ; Clock Enable Signal ; '
+                          'Number of Asynchronous Reset Signals ; Number of Synchronous Reset Signals ; '
+                          'Number of Clock Enable Signals ; Waived ;',
+                          [f'; {name} ; {asynchronous} ; {core}a|SCLR ; {core}b|ENA ; {number} ; 11 ; 27 ;  ;'])
+
+        def review(text, rule):
+            bases = [basis for basis in table.BASES if basis['rule'] == rule]
+            return machine_findings.review(text, '', bases)
+
+        machine = [f'{core}{model}.machine|phase_q[{bit}]' for model in ('a500', 'a1200') for bit in range(3)]
+        bus = [f'{core}a1200.cpu|bus|left[{bit}]' for bit in range(3)]
+        (entry,) = review(tension(*machine, *bus, machine[0] + '~DUPLICATE'), 'TMC-20602')
+        self.assertEqual((entry['violations'], entry['groups'][0]['rows']), (10, 10))
+        for name in (machine[3], core + 'a500.cpu|cpu_rst'):
+            self.assertEqual(review(both(name), 'LNT-30010')[0]['violations'], 1)
+        for text, rule in ((tension(core + 'a1200.cpu|bus|a[1]'), 'TMC-20602'),
+                           (tension(machine[0].replace('|core|', '|display|')), 'TMC-20602'),
+                           (both(core + 'a1200.machine|sys_rst'), 'LNT-30010'),
+                           (both(machine[3], core + 'c|CLRN', 1), 'LNT-30010')):
+            with self.assertRaises(machine_findings.BuildError):
+                review(text, rule)
+
 
 class Package(unittest.TestCase):
     REPOSITORY = 'https://github.com/fes-system/fes'
