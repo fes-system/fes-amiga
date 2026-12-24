@@ -266,7 +266,9 @@ module denise
                     2'b11: px_now.mode = C_GREEN;
                     default: ;
                 endcase
-            end else if (bp[5] && !dpf_mix && !hires && !(con2[9] && ecs)) px_now.mode = C_HALF;
+            // Half brightness works in high resolution too, for what little a program can put
+            // into plane 6 there (photos: vAmigaTS copbpl1h, copbpl2h).
+            end else if (bp[5] && !dpf_mix && !(con2[9] && ecs)) px_now.mode = C_HALF;
             // Super high resolution has no time for a look-up per pixel. The first and
             // the third pixel of four share one, and so do the second and the fourth.
             // Both have a hand in the number of the colour, and each gets half of its
