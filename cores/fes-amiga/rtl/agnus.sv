@@ -244,10 +244,14 @@ module agnus
         .busy(blit_busy), .cop_busy, .zero(blit_zero), .done(int_blit));
 
     // Arbitration, in phase 0. ------------------------------------------------
+    // With BLTPRI clear, a CPU that has gone without a slot three times holds
+    // the blitter up, idle steps included, until it gets one. It does not
+    // matter who took the three slots, but the count only runs while BLTPRI
+    // is clear.
     logic [1:0] cpu_denied;
     wire fixed_dma = refresh | disk | audio | bpl | spr;
     assign cop_step = cop_active && (cop_no_wait ? cop_turn || cop_e0 : cop_turn && !fixed_dma);
-    wire blt_yield = cpu_req && !dmacon[10] && cpu_denied == 2'd3;
+    wire blt_yield = cpu_req && cpu_denied == 2'd3;
     always_comb begin
         blt_step = blt_run && !blt_need_slot;
         if      (refresh) owner = O_REFRESH;
@@ -260,7 +264,7 @@ module agnus
         else if (blt_run && blt_need_bus && !blt_yield) begin owner = O_BLT; blt_step = 1'b1; end
         else begin
             // An idle blitter step goes by while the CPU may use the slot.
-            blt_step = blt_run && !blt_need_bus;
+            blt_step = blt_run && (!blt_need_slot || !blt_need_bus && !blt_yield);
             owner = cpu_req ? O_CPU : O_FREE;
         end
     end
@@ -333,7 +337,7 @@ module agnus
             cop_step_q <= cop_step;
             blt_step_q <= blt_step;
             blt_mem_q  <= owner == O_BLT && blt_mem_we;
-            if (!cpu_req || owner == O_CPU) cpu_denied <= '0;
+            if (!cpu_req || owner == O_CPU || dmacon[10]) cpu_denied <= '0;
             else if (cpu_denied != 2'd3) cpu_denied <= cpu_denied + 2'd1;
         end
     end
