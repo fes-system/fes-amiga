@@ -44,7 +44,7 @@ module paula
             // Channel 0 has no modulator; channel 3 modulates nothing.
             .mod_vol_we(i != 0 && vol_we[P]), .mod_per_we(i != 0 && per_we[P]), .mod_data(mdata[P]),
             .out_vol_we(vol_we[i]), .out_per_we(per_we[i]), .out_data(mdata[i]),
-            .dma_req(aud_req[i]), .dma_rst(aud_rst[i]), .dma_taken(dma_latch && dmaen && dmacon_low[i]),
+            .dma_req(aud_req[i]), .dma_rst(aud_rst[i]), .dma_taken(dma_latch && dmaen),
             .int_req(aud_int[i]), .sample(smp[i]), .volume(vol[i]));
     end
     function automatic logic signed [13:0] scale(input logic signed [7:0] s, input logic [6:0] v);

@@ -124,7 +124,7 @@ module agnus
         if (rst) {dsk_q, aud_q, aud_rst_q, dskw_q} <= '0;
         else if (dma_latch) begin
             dsk_q <= (dmaen && dmacon[4]) ? dsk_req : 3'd0;
-            aud_q <= dmaen ? (aud_req & dmacon[3:0]) : 4'd0;
+            aud_q <= dmaen ? aud_req : 4'd0;           // Paula looks at AUDxEN
             aud_rst_q <= aud_rst; dskw_q <= dsk_write;
         end
 
