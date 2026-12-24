@@ -168,8 +168,8 @@ class Package(unittest.TestCase):
     INTERFACES = {
         'fes.video.fixed-720p60', 'fes.keyboard.hid', 'fes.gamepad.ports', 'fes.audio.pcm-s16-stereo-48k',
         'fes.video.session-display', 'fes.fabric.video.display-plane', 'fes.mouse.relative', 'fes.memory.hps-ddr',
-        'fes.media.ata-disk', 'fes.fabric.de25-ata-paged', 'fes.capture.de25-native', 'fes.fabric.firmware-upload', 'fes.fabric.de25-hps-window',
-        'fes.fabric.de25-scanout'}
+        'fes.media.ata-disk', 'fes.fabric.de25-ata-paged', 'fes.capture.de25-native', 'fes.fabric.firmware-upload',
+        'fes.fabric.de25-hps-window', 'fes.fabric.de25-scanout'}
 
     @classmethod
     def setUpClass(cls):
