@@ -420,7 +420,8 @@ int main(int argc, char **argv) {
     require(report(4) == 16 && report(6) == 0, "tests failed");
     for (int i = 0; i < 16; i++) {
         const int result = b.peek(RAM + 0x408 + i) >> (i & 1 ? 0 : 8) & 0xff;
-        require(result == (i == 15 && !disk ? 2 : 1), "result of test " + std::to_string(i));
+        const bool absent = (i == 15 && !disk) || (i == 2 && plus);                 // no disk, no slow RAM
+        require(result == (absent ? 2 : 1), "result of test " + std::to_string(i));
     }
 
     // The controls: Esc, the mouse with its left button, and both pads. The mouse

@@ -925,16 +925,74 @@ static void ecs_chips() {
     CHECK(!wrong, "super high resolution: %d pixels differ, first %d is %03x, not %03x", wrong, where, shown[where + 9], wanted(where));
 }
 
+// The A600's address decoding, Gayle's registers and the IDE port. ---------------------------------------------------------
+static void gayle() {
+    enum { STATUS = 0xda8000, CHANGE = 0xda9000, ENABLE = 0xdaa000, CARD = 0xdab000, ID = 0xde1000 };
+    Amiga::agnus = Amiga::denise = 1; Amiga::chip_mask = 1; Amiga::gayle = true;
+    Amiga a(ntsc);
+    a.wb(A8520 + DDRA, 3); a.wb(A8520 + PRA, 2);
+
+    // As Kickstart 2.05 looks for Gayle: the custom registers must not show through
+    // at DE1000, and the ID starts with 1101.
+    a.reg(INTENA, 0x7fff);
+    a.wr(ID + INTENA, 0xbfff);
+    CHECK(a.reg(INTENAR) == 0, "a custom register answers at DE109A");
+    a.wr(0xc00000 + INTENA, 0xbfff);
+    CHECK(a.reg(INTENAR) == 0, "a custom register answers at C0009A");
+    for (int round = 0; round < 2; round++) {
+        a.wb(ID, 0);
+        int id = 0;
+        for (int i = 0; i < 8; i++) id = id << 1 | a.rb(ID) >> 7;
+        CHECK(id == 0xd0, "the ID is %02x", id);
+        a.rb(ID);
+    }
+    // The CIAs are at BFxxxx only, and there is no slow RAM.
+    a.wb(A8520 + DDRB, 0xff); a.wb(A8520 + PRB, 0x5a); a.wb(0xaf0000 | ((A8520 + PRB) & 0xffff), 0xa5);
+    CHECK(a.rb(A8520 + PRB) == 0x5a, "a CIA answers at AFxxxx");
+    a.wr(0xc01000, 0x1234); a.rd(0);
+    CHECK(a.ram()[(2 << 19) + 0x800] == 0 && a.ram()[0x800] == 0, "something is at C01000");
+
+    // The port: two blocks of eight registers, four bytes apart, sixteen bits wide.
+    CHECK(a.rd(0xda201c) == 0xffff, "an empty port reads %04x", a.rd(0xda201c));
+    a.t->ide_drive = 1;
+    for (int i = 0; i < 16; i++) a.wr(0xda2000 + (i & 8) * 0x200 + (i & 7) * 4, 0x1357 * (i + 1));
+    for (int i = 0; i < 16; i++) {
+        const uint16_t want = 0x1357 * (i + 1), v = a.rd(0xda0000 + (i & 8) * 0x200 + (i & 7) * 4);
+        CHECK(v == want, "IDE register %d reads %04x, not %04x", i, v, want);
+        CHECK(a.rb(0xda2000 + (i & 8) * 0x200 + (i & 7) * 4) == want >> 8, "IDE register %d as a byte", i);
+    }
+
+    // The interrupt: Gayle remembers it, and it goes out on level 2 when enabled.
+    auto level2 = [&] { a.reg(INTREQ, 8); a.idle(20); return (a.reg(INTREQR) & 8) != 0; };
+    a.wb(CHANGE, 0); a.wb(ENABLE, 0);
+    a.t->ide_irq = 1; a.idle(4);
+    CHECK(a.rb(STATUS) == 0x80 && a.rb(CHANGE) == 0x80, "a request shows as %02x %02x", a.rb(STATUS), a.rb(CHANGE));
+    CHECK(!level2(), "an interrupt that is not enabled");
+    a.wb(ENABLE, 0x80);
+    CHECK(level2(), "no interrupt");
+    a.t->ide_irq = 0; a.idle(4);
+    CHECK(a.rb(STATUS) == 0 && a.rb(CHANGE) == 0x80 && level2(), "the interrupt goes with the request");
+    a.wb(CHANGE, 0xff);
+    CHECK(level2(), "writing a one clears it");
+    a.wb(CHANGE, 0x7f);
+    CHECK(a.rb(CHANGE) == 3 && !level2(), "writing a zero does not clear it");
+    // Without a card its bits stay low; what is written to the others reads back.
+    a.wb(STATUS, 0xff); a.wb(CARD, 0xa9);
+    CHECK(a.rb(STATUS) == 3 && a.rb(CARD) == 0xa9 && a.rb(ENABLE) == 0x80, "registers %02x %02x %02x", a.rb(STATUS), a.rb(CARD), a.rb(ENABLE));
+    a.reset();
+    CHECK(!a.rb(STATUS) && !a.rb(CHANGE) && !a.rb(ENABLE) && !a.rb(CARD), "a reset leaves something");
+}
+
 int main(int argc, char **argv) {
     static const std::map<std::string, void (*)()> tests = {
         {"audio", audio}, {"beam", beam}, {"blitter", blitter}, {"cia", cia}, {"contention", contention}, {"copper", copper},
-        {"disk", disk}, {"diskport", diskport}, {"display", display}, {"ecs", ecs_chips}, {"inputs", inputs}, {"keyboard", keyboard},
+        {"disk", disk}, {"diskport", diskport}, {"display", display}, {"ecs", ecs_chips}, {"gayle", gayle}, {"inputs", inputs}, {"keyboard", keyboard},
         {"memory", memory}, {"modes", modes}, {"serial", serial}};
     std::vector<std::string> names;
     for (int i = 1; i < argc; i++) {
         const std::string s = argv[i];
         if (s == "--ntsc") ntsc = true;
-        else if (s == "--ecs") { ecs = true; Amiga::agnus = Amiga::denise = 1; Amiga::chip_mask = 3; }
+        else if (s == "--ecs") ecs = true;
         else if (s == "--count" && i + 1 < argc) count = atoi(argv[++i]);
         else if (s == "--seed" && i + 1 < argc) seed = strtoul(argv[++i], nullptr, 0);
         else if (s == "--dump" && i + 1 < argc) dump = argv[++i];
@@ -945,6 +1003,7 @@ int main(int argc, char **argv) {
     int bad = 0;
     for (auto &n : names) {
         checks = failures = 0;
+        Amiga::agnus = Amiga::denise = ecs; Amiga::chip_mask = ecs ? 3 : 0; Amiga::gayle = false;
         tests.at(n)();
         printf("%-10s %s %s: %d checks, %d failed\n", n.c_str(), ecs ? "ECS" : "OCS", ntsc ? "NTSC" : "PAL", checks, failures);
         fflush(stdout);

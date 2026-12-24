@@ -35,7 +35,7 @@ CORE_FILES = ("cpu68000/m68000_pkg.sv", "cpu68000/m68000_ucode.sv", "cpu68000/m6
               "cpu68000/m68000_alu.sv", "cpu68000/m68000_muldiv.sv", "cpu68000/m68000_bus.sv",
               "cpu68000/m68000.sv", "amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
-              "gary.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv")
+              "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv")
 BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "amiga_store.sv", "amiga_picture.sv",
                "amiga_input.sv", "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
                "fes_de25_amiga_standard_hw.tcl")

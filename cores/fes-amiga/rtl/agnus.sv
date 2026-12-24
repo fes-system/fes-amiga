@@ -149,7 +149,7 @@ module agnus
     wire shres = bplcon0[6] && ecs;     // wins over HIRES
     wire hires = bplcon0[15] && !shres;
     wire [2:0] bpu = bplcon0[14:12];
-    wire bpl_dma = bplen_d[BPLEN_DELAY-1] && vdiw;
+    wire bpl_dma = bplen_d[ecs ? BPLEN_DELAY-2 : BPLEN_DELAY-1] && vdiw;
     wire [7:0] hpos_next = line_end ? 8'd0 : hpos + 8'd1;
     // Both registers take a new value five slots after the write. In the slot
     // before that neither the old nor the new DDFSTRT matches.
@@ -174,11 +174,16 @@ module agnus
     // fetch that begins when its DMA is switched on finds it, and ends after two
     // units (photo: vAmigaTS onoff1).
     logic ddf_latch, ddf_win, ddf_left;
+    // ECS sees its DMA enable a slot earlier than OCS, and begins a fetch in an even
+    // slot only. The slot itself needs the enable to be a slot older still, so a fetch
+    // that the Copper starts by writing DMACON loses its first slot, which is plane 4's
+    // in high resolution (photos: vAmigaTS bplen3, bploncop1, bploncpu1, bplon1h).
+    logic [1:0] ddf_dma;
     wire [7:0] ddf_first = harddis ? 8'd0 : 8'h18;
     wire ddf_inside  = harddis || (hpos_next >= 8'h18 && hpos_next < 8'hD8);
     wire ddf_win_now = ddf_win || (ddf_inside && (strt_hit && (!ddf_latch || stop_hit) ||
                                    hpos_next == ddf_first && (ddf_latch && !stop_hit || strt_hit)));
-    wire ddf_start = ecs ? ddf_win_now && !ddf_ends :
+    wire ddf_start = ecs ? ddf_win_now && !ddf_ends && !hpos_next[0] :
                      strt_hit && (hpos_next == 8'h18 || (ddf_open && !ddf_ends));
     // Losing its DMA enable ends the fetch for this line, with ECS until it is back.
     wire ddf_run_next = bpl_dma && ((ddf_run && !ddf_ends) || ddf_start);
@@ -201,13 +206,13 @@ module agnus
     endfunction
     wire [2:0] ddf_cnt_next = ddf_run && !ddf_ends ? ddf_cnt + 3'd1 : 3'd0;
     wire [2:0] bpl_plane    = plane_of(ddf_cnt, hires, shres, bpu);
-    wire       bpl_next     = ddf_run_next && plane_of(ddf_cnt_next, hires, shres, bpu) != 0;
-    wire bpl = ddf_run && bpl_plane != 0;
+    wire       bpl_next     = ddf_run_next && (!ecs || ddf_dma[0]) && plane_of(ddf_cnt_next, hires, shres, bpu) != 0;
+    wire bpl = ddf_run && (!ecs || ddf_dma[1]) && bpl_plane != 0;
     wire bpl_mod_now = unit_last && (shres ? ddf_cnt[2:1] == 2'd3 : !hires || ddf_cnt[2]);
 
     always_ff @(posedge clk)
         if (rst) begin
-            {ddf_run, ddf_stop_seen, ddf_last, ddf_open, ddf_latch, ddf_win, ddf_left, vdiw} <= '0; ddf_cnt <= '0;
+            {ddf_run, ddf_stop_seen, ddf_last, ddf_open, ddf_latch, ddf_win, ddf_left, vdiw} <= '0; ddf_cnt <= '0; ddf_dma <= '0;
         end else begin
             // The vertical window compares all the time, not once per line. A
             // window that is still open closes with the last line of the frame.
@@ -218,6 +223,7 @@ module agnus
             end
             if (cck_end) begin                  // the end of the line stops nothing
                 ddf_run  <= ddf_run_next;
+                ddf_dma  <= {ddf_dma[0], bpl_dma};
                 ddf_cnt  <= ddf_cnt_next;
                 ddf_last <= unit_last;
                 // A stop in the slot that starts the fetch is not seen. One that

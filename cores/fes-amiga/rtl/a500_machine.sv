@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The A500 without its processor. The 68000 sits on the other side of a
+// The A500, A500+ or A600 without its processor. The 68000 sits on the other side of a
 // standard asynchronous bus, so another CPU can take its place.
 //
 // One clock, four times the CPU clock and eight times the colour clock:
@@ -17,6 +17,7 @@ module a500_machine
     input  chipset_t    agnus_type, denise_type,
     input  logic [20:19] chip_mask,       // chip RAM: 00 512 KiB, 01 1 MiB, 11 2 MiB
     input  logic        slow_ram,         // 512 KiB trapdoor RAM at C00000
+    input  logic        gayle_fitted,     // Gayle instead of Gary: an A600
     input  logic        ext_rom,          // 512 KiB extension ROM at E00000
     output logic [2:0]  phase,
 
@@ -55,6 +56,17 @@ module a500_machine
     input  logic        exp_sel, exp_ready,
     input  logic [15:0] exp_rdata,
     input  logic        exp_int2_n, exp_int6_n,
+
+    // The A600's IDE port. ide_rd and ide_wr are levels, as long as the 68000's data
+    // strobes; selects, register and write data are steady while one is high. A drive
+    // takes a write at the rise, and has a read's data one clock after it. The data
+    // is as the 68000 sees it. Without a drive: ide_rdata = FFFF, the others 0.
+    output logic [1:0]  ide_cs_n,
+    output logic [2:0]  ide_addr,
+    output logic        ide_rd, ide_wr,
+    output logic [15:0] ide_wdata,
+    input  logic [15:0] ide_rdata,
+    input  logic        ide_wait, ide_irq,
 
     // Floppy images, word addressed within each ADF.
     input  logic [DRIVES-1:0] fd_disk_in, fd_protect,
@@ -122,11 +134,24 @@ module a500_machine
 
     // Gary. ------------------------------------------------------------------------
     logic ovl, chip_req, chip_is_reg, chip_grant;
-    logic sel_rom, sel_ciaa, sel_ciab, sel_exp, sel_none;
+    logic sel_rom, sel_ciaa, sel_ciab, sel_exp, sel_none, sel_ide, sel_gayle, sel_id;
     logic [21:1] chip_addr;
     gary gary_i (.clk, .rst(chip_rst), .phase, .addr(cpu_addr), .as_n(cpu_as_n), .rw(cpu_rw),
-        .dtack_n(cpu_dtack_n), .vpa_n(cpu_vpa_n), .berr_n(cpu_berr_n), .ovl, .slow_ram, .exp_sel, .exp_ready, .chip_req,
-        .chip_is_reg, .chip_addr, .chip_grant, .sel_rom, .sel_ciaa, .sel_ciab, .sel_exp, .sel_none);
+        .dtack_n(cpu_dtack_n), .vpa_n(cpu_vpa_n), .berr_n(cpu_berr_n), .ovl, .slow_ram,
+        .gayle(gayle_fitted), .ide_wait, .exp_sel, .exp_ready, .chip_req,
+        .chip_is_reg, .chip_addr, .chip_grant, .sel_rom, .sel_ciaa, .sel_ciab, .sel_exp, .sel_none,
+        .sel_ide, .sel_gayle, .sel_id);
+
+    wire         strobe = !(cpu_uds_n && cpu_lds_n);
+    logic [7:0]  gayle_dout;
+    logic        gayle_int2_n;
+    gayle gayle_i (.clk, .rst(chip_rst), .sel_reg(sel_gayle), .sel_id, .addr(cpu_addr[13:12]), .rd(!cpu_uds_n && cpu_rw),
+        .wr(!cpu_uds_n && !cpu_rw), .wdata(cpu_dout[15:8]), .rdata(gayle_dout), .ide_irq, .int2_n(gayle_int2_n));
+    assign ide_cs_n  = {!cpu_addr[12], cpu_addr[12]};
+    assign ide_addr  = cpu_addr[4:2];
+    assign ide_rd    = sel_ide && strobe && cpu_rw;
+    assign ide_wr    = sel_ide && strobe && !cpu_rw;
+    assign ide_wdata = cpu_dout;
 
     // Agnus and the chip bus. --------------------------------------------------------
     rga_t        rga;
@@ -185,7 +210,7 @@ module a500_machine
     logic signed [14:0] pa_l, pa_r;
     paula paula_i (.clk, .rst(chip_rst), .phase, .rga, .rga_we, .rga_dma, .cpu_read(cpu_reg_read), .cdb,
         .reg_dout(paula_dout), .dmaen, .dmacon_low, .dmal, .dsk_take, .dsk_word, .int_vertb, .int_blit,
-        .line_start, .int2_n(int2_n && exp_int2_n), .int6_n(int6_n && exp_int6_n),
+        .line_start, .int2_n(int2_n && exp_int2_n && gayle_int2_n), .int6_n(int6_n && exp_int6_n),
         .ipl_n(cpu_ipl_n), .dsk_rd_n, .dsk_wd, .dsk_wg, .rxd(ser_rxd), .txd(ser_txd),
         .pot_btn_n({fire1_n[1], mid_n[1], fire0_n[1], mid_n[0]}), .pot_pos, .audio_l(pa_l), .audio_r(pa_r));
     a500_audio audio_i (.clk, .rst, .cck_end, .led_filter(power_led), .in_l(pa_l), .in_r(pa_r),
@@ -281,6 +306,8 @@ module a500_machine
         cpu_din = bus_hold;
         if (sel_rom)       cpu_din = rom_rdata;
         else if (sel_exp)  cpu_din = exp_rdata;
+        else if (sel_ide)  cpu_din = ide_rdata;
+        else if (sel_gayle || sel_id) cpu_din[15:8] = gayle_dout;
         else if (sel_none && autoconfig) cpu_din = 16'hFFFF;     // no board answers
         else if (sel_ciaa || sel_ciab) begin
             if (sel_ciab) cpu_din[15:8] = ciab_dout;
@@ -288,7 +315,7 @@ module a500_machine
         end else if (chip_grant) cpu_din = undriven ? 16'hFFFF : cdb;
     end
     always_ff @(posedge clk)
-        if (!cpu_as_n && !(cpu_uds_n && cpu_lds_n)) bus_hold <= cpu_rw ? cpu_din : cpu_dout;
+        if (!cpu_as_n && strobe) bus_hold <= cpu_rw ? cpu_din : cpu_dout;
 
     assign dbg_hpos = hpos;
     assign dbg_rga = rga;

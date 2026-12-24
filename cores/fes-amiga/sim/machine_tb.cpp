@@ -83,6 +83,7 @@ int main(int argc, char **argv) {
         else if (a == "--ntsc") ntsc = true;
         else if (a == "--no-slow-ram") slow = false;
         else if (a == "--ecs") Amiga::agnus = Amiga::denise = 1;
+        else if (a == "--gayle") Amiga::gayle = true;
         else if (a == "--chip-ram") Amiga::chip_mask = atoi(next()) / 512 - 1;
         else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
     }
