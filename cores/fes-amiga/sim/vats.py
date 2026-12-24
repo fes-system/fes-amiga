@@ -3,8 +3,9 @@
 """Compare the core with the vAmigaTS test disks, https://github.com/dirkwhoffmann/vAmigaTS
 
 --chips says which machine to compare: an OCS A500 (ocs), one with the ECS Agnus (ecs) or an A500+ (plus).
-vats.txt, vats-ecs.txt and vats-plus.txt list the tests that are known to differ, by how many pixels and why. Any other result is
-printed, and then the exit status is 1. All tests take about half an hour on four processors.
+vats.txt, vats-ecs.txt and vats-plus.txt list the tests that are known to differ, by how many pixels and
+why. Any other result is printed, and then the exit status is 1. All tests of the OCS machine take about
+half an hour on four processors.
 
 The pictures were made by an emulator, not by an A500. Where vAmigaTS has photographs of real machines,
 they decide: see ../docs/accuracy.md.
@@ -19,6 +20,8 @@ import sys
 
 KNOWN = {chips: Path(__file__).with_name(name)
          for chips, name in (('ocs', 'vats.txt'), ('ecs', 'vats-ecs.txt'), ('plus', 'vats-plus.txt'))}
+# The ends of the pictures' names. Those without one are an OCS A500's.
+SUFFIXES = {'ocs': ('_ocs', '', '_68000'), 'ecs': ('_ecs',), 'plus': ('_plus',)}
 # Frames until the picture stands still: most tests are ready after eight, but some build their display
 # with slow loops, wait for a drive or count frames.
 FRAMES = ((r'Keyboard/noack', 430), (r'Drive/', 45), (r'BPLPTR/drop', 30),
@@ -38,7 +41,7 @@ def command(args, name):
     if not disks[0].exists():
         disks = sorted(directory.glob('*.adf'))
     references = [directory / f'{stem}{suffix}.raw'
-                  for stem in (directory.name, disks[0].stem) for suffix in (('_ocs', '', '_68000') if args.chips == 'ocs' else (f'_{args.chips}',))]
+                  for stem in (directory.name, disks[0].stem) for suffix in SUFFIXES[args.chips]]
     references = [file for file in references if file.exists()]
     if len(disks) != 1 or not references:
         return None
