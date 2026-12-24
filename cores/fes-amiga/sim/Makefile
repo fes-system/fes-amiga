@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Simulations of the FES Amiga chipset. Run from anywhere: make -C <this directory> TARGET
-#   test       lint, chips and machine; needs only Verilator and a C++ compiler
+#   test       lint, chips, ata and machine; needs only Verilator and a C++ compiler
 #   lint       Verilator lint of the machine
 #   chips      each chip against software models, as a PAL and an NTSC machine (chips_tb.cpp)
+#   ata        the hard disk behind a driver's bus cycles (ata_tb.cpp)
 #   machine    the diagnostic ROM on the whole machine with the FES 68000 (machine_tb.cpp)
 #   vats       the test disks of vAmigaTS against the vAmiga emulator's pictures (vats.py):
 #              make vats VATS=<a clone of vAmigaTS> [PATTERNS='Copper/ bltint']
@@ -26,11 +27,12 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
-.PHONY: test lint chips machine vats clean
-test: lint chips machine
+.PHONY: test lint chips ata machine vats clean
+test: lint chips ata machine
 
 lint:
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a500_machine $(CHIPS)
+	$(VERILATOR) --lint-only $(WARNINGS) --top-module ata_drive $(RTL)/ata_drive.sv
 
 $(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bus.h models.h
 	@mkdir -p $(BUILD)
@@ -42,6 +44,14 @@ CHIP_RUNS := 'beam cia contention copper inputs memory modes' 'audio diskport se
 	'--count $(SCENES) --seed 1 display' '--count $(SCENES) --seed 1001 display'
 chips: $(BUILD)/chips/Va500_sim_top
 	@for tv in '' --ntsc; do for run in $(CHIP_RUNS); do echo "$$tv $$run"; done; done | xargs -P $(JOBS) -L 1 $<
+
+$(BUILD)/ata/Vata_drive: $(RTL)/ata_drive.sv ata_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) --cc --exe --build -j $(JOBS) -O3 $(WARNINGS) --x-assign unique --x-initial unique \
+		--top-module ata_drive -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2" --Mdir $(@D) \
+		$< $(abspath ata_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+ata: $(BUILD)/ata/Vata_drive
+	@for seed in 1 2; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
 
 # The last picture shows what the diagnostic measured, so its checksum guards the
 # timing of the whole machine. It changes with the ROM: look at the new picture
