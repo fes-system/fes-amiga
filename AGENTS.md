@@ -9,13 +9,15 @@ the differences below. PRs go into `main`. How fes builds this repository:
 ## Handing a PR to Lander
 
 Finish the `@codex review` cycle, mark the PR ready, add `lane:lander`, and
-comment what was tested and what is left. `lane:deano` keeps Lander off a PR.
+comment what was tested and what is left. Lander then reviews, tests and merges
+it, the same as in fes. `lane:deano` keeps Lander off a PR.
 
 ## Merge gate here
 
-- **CI:** there is none yet: `core-ci.yml` needs `fes/core.toml`. The shared
-  gate counts missing checks as not green, so until CI exists Deano merges, or
-  tells Lander to. The PR lists the test commands it ran and their results.
+- **CI:** there is none yet: `core-ci.yml` needs `fes/core.toml`. Until it
+  exists, the PR lists its test commands and their results, and Lander runs
+  them on the exact head. All passing counts as green here, in place of the
+  shared gate's CI check.
 - **HIL:** not owed on the PR. It is owed at the pin, where the nightly runs
   the core on a kit.
 
