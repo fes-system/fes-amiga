@@ -85,9 +85,8 @@ module agnus
 
     // Writes on their way into Agnus. In slot s + n, wr_*[n] is the write that
     // was on the bus in slot s. Several registers take their value late.
-    parameter int BPLEN_DELAY = 5;
+    parameter int BPLEN_DELAY = 4;
     parameter int MOD_DELAY = 2;
-    parameter int PTR_DELAY = 2;
     parameter int DIW_DELAY = 5;
     localparam int BPLCON0_DELAY = 4;
     rga_t        wr_rga  [0:4];
@@ -104,9 +103,16 @@ module agnus
             for (int i = 1; i <= 4; i++) begin wr_rga[i] <= wr_rga[i-1]; wr_data[i] <= wr_data[i-1]; end
         end
     logic [4:1] bplen_q;
+    // Copper DMA switched off in slot t still has slot t + 1, sprite DMA t + 2
+    // as well. Switched on, the first slot is t + 4 at the earliest for both.
+    logic [2:0] cop_en, spr_en;
     always_ff @(posedge clk)
-        if (rst) bplen_q <= '0;
-        else if (cck_end) bplen_q <= {bplen_q[3:1], dmaen && dmacon[8]};
+        if (rst) begin bplen_q <= '0; cop_en <= '0; spr_en <= '0; end
+        else if (cck_end) begin
+            bplen_q <= {bplen_q[3:1], dmaen && dmacon[8]};
+            cop_en  <= {cop_en[1:0], dmaen && dmacon[7]};
+            spr_en  <= {spr_en[1:0], dmaen && dmacon[5]};
+        end
     wire [4:0] bplen_d = {bplen_q, dmaen && dmacon[8]};
 
     // Slot charts. ------------------------------------------------------------
@@ -129,32 +135,33 @@ module agnus
     wire audio = aud_off < 8'd8 && !aud_off[0] && aud_q[aud_ch];
 
     // Bitplanes. Fetches run in units of eight slots. A unit that starts at or
-    // after DDFSTOP is the last one, and adds the modulos.
+    // after DDFSTOP is the last one, and adds the modulos. The sequencer is
+    // worked out one slot ahead, because the sprites need to know that early.
     logic       ddf_run, ddf_stop_seen, ddf_last, ddf_open, vdiw;
     logic [2:0] ddf_cnt;
     wire hires = bplcon0[15];
     wire [2:0] bpu = bplcon0[14:12];
     wire bpl_dma = bplen_d[BPLEN_DELAY-1] && vdiw;
-    // Both take a new value four slots after the write. In the slot where
-    // DDFSTRT changes neither the old nor the new value matches.
-    wire ddfstrt_wr = wr_en[4] && wr_rga[4] == R_DDFSTRT;
-    wire ddfstop_wr = wr_en[4] && wr_rga[4] == R_DDFSTOP;
+    wire [7:0] hpos_next = line_end ? 8'd0 : hpos + 8'd1;
+    // Both registers take a new value five slots after the write. In the slot
+    // before that neither the old nor the new DDFSTRT matches.
+    wire ddfstrt_wr = wr_en[3] && wr_rga[3] == R_DDFSTRT;
+    wire ddfstop_wr = wr_en[3] && wr_rga[3] == R_DDFSTOP;
+    wire unit_last = ddf_cnt == 0 ? ddf_stop_seen : ddf_last;
+    wire ddf_ends  = ddf_run && ddf_cnt == 3'd7 && unit_last;
     // A fetch can start once slot 18 has gone by since the last one ended. When
     // DDFSTRT lies before 18 that is true in every second line only.
-    wire ddf_match = hpos == {ddfstrt[7:2], 2'b00} && !ddfstrt_wr && (ddf_open || hpos == 8'h18);
-    wire ddf_active = ddf_run || (ddf_match && bpl_dma);
-    wire [2:0] ddf_pos = ddf_run ? ddf_cnt : 3'd0;
-    // A stop in the slot that starts the fetch is not seen. One that was seen
-    // stays on record until a fetch runs to its end.
-    wire stop_now  = ddf_stop_seen || (ddf_run && (hpos == {ddfstop[7:2], 2'b00} || hpos == 8'hD8));
-    wire unit_last = ddf_pos == 0 ? stop_now : ddf_last;
+    wire ddf_start = hpos_next == {ddfstrt[7:2], 2'b00} && !ddfstrt_wr &&
+                     (hpos_next == 8'h18 || (ddf_open && !ddf_ends));
+    // Losing its DMA enable ends the fetch for this line.
+    wire ddf_run_next = bpl_dma && ((ddf_run && !ddf_ends) || ddf_start);
     logic [2:0] bpl_plane;      // 1..6, 0 for none
     always_comb begin
         bpl_plane = 3'd0;
         if (hires)
-            case (ddf_pos[1:0]) 2'd0: bpl_plane = 3'd4; 2'd1: bpl_plane = 3'd2; 2'd2: bpl_plane = 3'd3; default: bpl_plane = 3'd1; endcase
+            case (ddf_cnt[1:0]) 2'd0: bpl_plane = 3'd4; 2'd1: bpl_plane = 3'd2; 2'd2: bpl_plane = 3'd3; default: bpl_plane = 3'd1; endcase
         else
-            case (ddf_pos)
+            case (ddf_cnt)
                 3'd1: bpl_plane = 3'd4; 3'd2: bpl_plane = 3'd6; 3'd3: bpl_plane = 3'd2;
                 3'd5: bpl_plane = 3'd3; 3'd6: bpl_plane = 3'd5; 3'd7: bpl_plane = 3'd1;
                 default: bpl_plane = 3'd0;
@@ -163,8 +170,8 @@ module agnus
         // resolution fetch none.
         if (bpl_plane > (hires ? (bpu > 3'd4 ? 3'd0 : bpu) : (bpu == 3'd7 ? 3'd4 : bpu))) bpl_plane = 3'd0;
     end
-    wire bpl = ddf_active && bpl_dma && bpl_plane != 0;
-    wire bpl_mod_now = unit_last && (!hires || ddf_pos[2]);
+    wire bpl = ddf_run && bpl_plane != 0;
+    wire bpl_mod_now = unit_last && (!hires || ddf_cnt[2]);
 
     always_ff @(posedge clk)
         if (rst) begin
@@ -176,34 +183,42 @@ module agnus
                 if (vpos == {1'b0, diw_v0}) vdiw <= 1'b1;
                 if (vpos == {~diw_v1[7], diw_v1}) vdiw <= 1'b0;
             end
-            if (cck_end) begin
-                if (hpos == 8'h18) ddf_open <= 1'b1;
-                if (ddf_active) begin      // the end of the line does not stop it
-                    ddf_cnt  <= ddf_pos + 3'd1;
-                    ddf_last <= unit_last;
-                    if (ddf_pos == 3'd7 && unit_last) {ddf_run, ddf_stop_seen, ddf_open} <= '0;
-                    else begin
-                        // Losing its DMA enable ends the fetch for this line.
-                        ddf_run <= bpl_dma;
-                        ddf_stop_seen <= stop_now;
-                    end
-                end
+            if (cck_end) begin                  // the end of the line stops nothing
+                ddf_run  <= ddf_run_next;
+                ddf_cnt  <= ddf_run && !ddf_ends ? ddf_cnt + 3'd1 : 3'd0;
+                ddf_last <= unit_last;
+                // A stop in the slot that starts the fetch is not seen. One that
+                // was seen stays on record until a fetch runs to its end.
+                if (ddf_ends) ddf_stop_seen <= 1'b0;
+                else if (ddf_run && (hpos_next == {ddfstop[7:2], 2'b00} || hpos_next == 8'hD8)) ddf_stop_seen <= 1'b1;
+                if (hpos_next == 8'h18) ddf_open <= 1'b1;
+                else if (ddf_ends) ddf_open <= 1'b0;
             end
         end
 
-    // Sprites.
+    // Sprites. The vertical comparators work all the time: VSTART switches the
+    // data fetch on and VSTOP switches it off. In the line of VSTOP, and in the
+    // last line of the vertical blank, the sprite loads its control words. A
+    // write to POS or CTL reaches the comparators three slots later.
     logic [8:0] spr_v0 [8], spr_v1 [8];
-    logic [7:0] spr_on;
-    logic       spr_ctl_q, spr_data_q;
+    logic [7:0] spr_on, spr_on_now;
+    always_comb
+        for (int i = 0; i < 8; i++)
+            spr_on_now[i] = vpos != spr_v1[i] && (spr_on[i] || vpos == spr_v0[i]);
     wire [7:0] spr_off = hpos - 8'h15;
     wire [2:0] spr_n   = spr_off[4:2];
     wire       spr_slot = spr_off < 8'd32 && !spr_off[0];
     wire       spr_second = spr_off[1];
-    wire spr_ctl_1  = vblank_last || vpos == spr_v1[spr_n];
-    wire spr_data_1 = !spr_ctl_1 && (spr_on[spr_n] || vpos == spr_v0[spr_n]);
-    wire spr_ctl  = spr_second ? spr_ctl_q : spr_ctl_1;
-    wire spr_data = spr_second ? spr_data_q : spr_data_1;
-    wire spr = spr_slot && dmaen && dmacon[5] && (!vblank || vblank_last) && (spr_ctl || spr_data);
+    wire       spr_stop = vpos == spr_v1[spr_n];
+    // In the slot in which a write to CTL arrives, a sprite at its VSTOP still
+    // fetches, but the word ends up in DATA or DATB: the control register keeps
+    // what was written (vAmigaTS interfere1, interfere1b, sprdma20).
+    wire       spr_late = wr_en[3] && wr_rga[3] == {R_SPR0POS[8:6], spr_n, 2'd1};
+    wire       spr_ctl  = vblank_last || (spr_stop && !spr_late);
+    // Bitplane DMA locks the sprites out as soon as its first unit is one slot
+    // away, also from the slots that it leaves idle (photos: vAmigaTS blocked4).
+    wire spr = spr_slot && (&spr_en[2:1]) && !ddf_run_next &&
+               (!vblank || vblank_last) && (vblank_last || spr_stop || spr_on_now[spr_n]);
 
     // Copper and blitter. -----------------------------------------------------
     logic cop_active, cop_fetch, cop_no_wait, blt_run, blt_need, blt_mem_we;
@@ -219,12 +234,6 @@ module agnus
     wire cop_e0   = !lol && hpos == 8'hE0;
     wire cop_turn = lol ? !hpos[0] : hpos[7:5] == 3'd7 ? hpos == 8'hE1 : !hpos[0];
 
-    // Switched off in slot t the Copper still has slot t + 1; switched on, its
-    // first slot is t + 4 at the earliest.
-    logic [2:0] cop_en;
-    always_ff @(posedge clk)
-        if (rst) cop_en <= '0;
-        else if (cck_end) cop_en <= {cop_en[1:0], dmaen && dmacon[7]};
     agnus_copper copper (.clk, .rst, .cck_end, .enable(&cop_en), .hpos, .last_slot, .vpos(vpos[7:0]),
         .restart(frame_end), .turn(cop_turn), .blit_busy, .rga, .reg_we(reg_commit), .cdb,
         .active(cop_active), .fetch(cop_fetch),  .no_wait(cop_no_wait), .step(cop_step_q), .dest(cop_dest), .pc(cop_pc));
@@ -286,7 +295,7 @@ module agnus
             end
             O_SPR: begin
                 next_mem = 1'b1; next_addr = {1'b0, sprpt[spr_n]}; next_regw = 1'b1;
-                next_rga = R_SPR0POS + {3'd0, spr_n, spr_data, spr_second};
+                next_rga = R_SPR0POS + {3'd0, spr_n, !spr_ctl, spr_second};
             end
             O_COP: begin
                 next_mem = 1'b1; next_rga = cop_dest; next_regw = cop_dest != R_COPINS;
@@ -339,18 +348,25 @@ module agnus
         if (rst) begin
             dmacon <= '0; bplcon0 <= '0; bpl1mod <= '0; bpl2mod <= '0;
             ddfstrt <= '0; ddfstop <= '0; diw_v0 <= '0; diw_v1 <= '0;
-            spr_on <= '0; spr_ctl_q <= 1'b0; spr_data_q <= 1'b0; dskpt <= '0;
+            spr_on <= '0; dskpt <= '0;
             for (int i = 0; i < 6; i++) bplpt[i] <= '0;
             for (int i = 0; i < 8; i++) begin sprpt[i] <= '0; spr_v0[i] <= '0; spr_v1[i] <= '0; end
             for (int i = 0; i < 4; i++) begin audpt[i] <= '0; audlc[i] <= '0; end
         end else if (cck_end) begin
             // A pointer takes a new value one slot after the write. A fetch
             // through the same pointer in that slot wins and the write is lost.
-            if (wr_en[PTR_DELAY-1])
-                for (int i = 0; i < 6; i++) if (wr_rga[PTR_DELAY-1][8:2] == (R_BPL1PTH[8:2] + 7'(i))) begin
-                    if (wr_rga[PTR_DELAY-1][1]) bplpt[i][15:1] <= wr_data[PTR_DELAY-1][15:1];
-                    else bplpt[i][18:16] <= wr_data[PTR_DELAY-1][2:0];
+            if (wr_en[1]) begin
+                for (int i = 0; i < 6; i++) if (wr_rga[1][8:2] == (R_BPL1PTH[8:2] + 7'(i))) begin
+                    if (wr_rga[1][1]) bplpt[i][15:1] <= wr_data[1][15:1];
+                    else bplpt[i][18:16] <= wr_data[1][2:0];
                 end
+                for (int i = 0; i < 8; i++) if (wr_rga[1][8:2] == (R_SPR0PTH[8:2] + 7'(i))) begin
+                    if (wr_rga[1][1]) sprpt[i][15:1] <= wr_data[1][15:1];
+                    else sprpt[i][18:16] <= wr_data[1][2:0];
+                end
+                if (wr_rga[1] == R_DSKPTH) dskpt[18:16] <= wr_data[1][2:0];
+                if (wr_rga[1] == R_DSKPTL) dskpt[15:1]  <= wr_data[1][15:1];
+            end
             case (owner_q)
                 O_DISK:  dskpt <= dskpt + 18'd1;
                 O_AUDIO: audpt[aud_ch] <= aud_rst_q[aud_ch] ? audlc[aud_ch] : audpt[aud_ch] + 18'd1;
@@ -359,10 +375,15 @@ module agnus
                 O_SPR:   sprpt[spr_n] <= sprpt[spr_n] + 18'd1;
                 default: ;
             endcase
-            if (spr_slot && !spr_second) begin
-                spr_ctl_q <= spr_ctl_1; spr_data_q <= spr_data_1;
-                spr_on[spr_n] <= spr_data_1 && !vblank;
-            end
+            spr_on <= vblank ? '0 : spr_on_now;
+            if (wr_en[2])
+                for (int i = 0; i < 8; i++) begin
+                    if (wr_rga[2] == (R_SPR0POS + 8'(4 * i))) spr_v0[i][7:0] <= wr_data[2][15:8];
+                    if (wr_rga[2] == (R_SPR0POS + 8'(4 * i + 1))) begin
+                        spr_v1[i] <= {wr_data[2][1], wr_data[2][15:8]};
+                        spr_v0[i][8] <= wr_data[2][2];
+                    end
+                end
             if (wr_en[BPLCON0_DELAY-1] && wr_rga[BPLCON0_DELAY-1] == R_BPLCON0) bplcon0 <= wr_data[BPLCON0_DELAY-1];
             if (wr_en[MOD_DELAY-1]) begin
                 if (wr_rga[MOD_DELAY-1] == R_BPL1MOD) bpl1mod <= wr_data[MOD_DELAY-1];
@@ -372,29 +393,12 @@ module agnus
                 if (wr_rga[DIW_DELAY-1] == R_DIWSTRT) diw_v0 <= wr_data[DIW_DELAY-1][15:8];
                 if (wr_rga[DIW_DELAY-1] == R_DIWSTOP) diw_v1 <= wr_data[DIW_DELAY-1][15:8];
             end
-            if (ddfstrt_wr) ddfstrt <= wr_data[4][7:0];
-            if (ddfstop_wr) ddfstop <= wr_data[4][7:0];
+            if (ddfstrt_wr) ddfstrt <= wr_data[3][7:0];
+            if (ddfstop_wr) ddfstop <= wr_data[3][7:0];
             if (reg_commit) begin
-                case (rga)
-                    R_DMACON:  dmacon  <= cdb[15] ? dmacon | cdb[10:0] : dmacon & ~cdb[10:0];
-                    R_DSKPTH:  dskpt[18:16] <= cdb[2:0];
-                    R_DSKPTL:  dskpt[15:1]  <= cdb[15:1];
-                    default: ;
-                endcase
-                // BPLxPT 0E0-0F6, SPRxPT 120-13E, AUDxLC 0A0/B0/C0/D0.
-                for (int i = 0; i < 8; i++) if (ro == (R_SPR0PTH + 8'(2 * i))) begin
-                    if (rga[1]) sprpt[i][15:1] <= cdb[15:1]; else sprpt[i][18:16] <= cdb[2:0];
-                end
+                if (rga == R_DMACON) dmacon <= cdb[15] ? dmacon | cdb[10:0] : dmacon & ~cdb[10:0];
                 for (int i = 0; i < 4; i++) if (ro == (R_AUD0 + 8'(8 * i))) begin
                     if (rga[1]) audlc[i][15:1] <= cdb[15:1]; else audlc[i][18:16] <= cdb[2:0];
-                end
-                // Agnus keeps its own copy of the sprite vertical positions.
-                for (int i = 0; i < 8; i++) begin
-                    if (rga == (R_SPR0POS + 8'(4 * i))) spr_v0[i][7:0] <= cdb[15:8];
-                    if (rga == (R_SPR0POS + 8'(4 * i + 1))) begin
-                        spr_v1[i] <= {cdb[1], cdb[15:8]};
-                        spr_v0[i][8] <= cdb[2];
-                    end
                 end
             end
         end

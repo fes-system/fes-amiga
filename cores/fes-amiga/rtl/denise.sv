@@ -43,9 +43,13 @@ module denise
         else if (cck_end) begin we_q <= rga_we; wa <= rga; wd <= cdb; end
     wire we = we_q && cck_end;
 
+    // In the lines with equalising pulses the counter runs free, so for once it
+    // meets the window edges that other lines never reach. That is an inference:
+    // the photos (vAmigaTS diw10) only show that DIWSTRT $01 with DIWSTOP $FF
+    // gives an open window after the vertical blank.
     wire strobe = rga_we && (rga == R_STRHOR || rga == R_STRVBL || rga == R_STREQU);
     logic [8:0] hcnt;
-    wire  [8:0] hnext = strobe ? 9'd2 : hcnt + 9'd1;
+    wire  [8:0] hnext = strobe && rga != R_STREQU ? 9'd2 : hcnt + 9'd1;
     always_ff @(posedge clk)
         if (rst) hcnt <= '0;
         else if (ce7) hcnt <= hnext;
@@ -103,21 +107,24 @@ module denise
         end
     wire show = win && line_live;
 
-    // Sprites. Writing DATA arms a sprite, writing CTL disarms it.
+    // Sprites. Writing DATA arms a sprite, writing CTL disarms it. A write that
+    // lands together with the start of the sprite is too late for the position
+    // and for arming, but the new data is shown.
     logic [8:0]  sph [8];
     logic [15:0] spa [8], spb [8], ssa [8], ssb [8];
-    logic [7:0]  armed, attach;
+    logic [7:0]  armed, attach, spr_start;
     always_ff @(posedge clk) begin
         if (rst) begin
-            armed <= '0; attach <= '0;
+            armed <= '0; attach <= '0; spr_start <= '0;
             for (int i = 0; i < 8; i++) begin
                 sph[i] <= '0; spa[i] <= '0; spb[i] <= '0; ssa[i] <= '0; ssb[i] <= '0;
             end
         end else
             for (int i = 0; i < 8; i++) begin
-                if (ce7) begin
-                    if (armed[i] && hcnt == sph[i]) begin ssa[i] <= spa[i]; ssb[i] <= spb[i]; end
-                    else begin ssa[i] <= {ssa[i][14:0], 1'b0}; ssb[i] <= {ssb[i][14:0], 1'b0}; end
+                if (ce7) spr_start[i] <= armed[i] && hcnt == sph[i];
+                if (moved) begin
+                    ssa[i] <= spr_start[i] ? spa[i] : {ssa[i][14:0], 1'b0};
+                    ssb[i] <= spr_start[i] ? spb[i] : {ssb[i][14:0], 1'b0};
                 end
                 if (we && wa[8:3] == 6'(R_SPR0POS >> 2) + 6'(i))
                     case (wa[2:1])

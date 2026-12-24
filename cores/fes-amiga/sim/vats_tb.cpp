@@ -100,11 +100,11 @@ int main(int argc, char **argv) {
                         if (!--after) putchar('\n');
                     }
                 }
-                if (v == slots && t->phase == 5) {
-                    if (t->dbg_hpos == 0) chart.clear();
-                    chart += own[t->dbg_owner];
-                }
-                if (v == slots && t->phase == 7 && t->dbg_rga_we && t->dbg_owner != 4 && t->dbg_owner != 1)
+                // The video position leaves one slot late, so in slot 0 it
+                // still names the previous line.
+                const int line = v + (t->dbg_hpos == 0);
+                if (line == slots && t->phase == 5) chart += own[t->dbg_owner];
+                if (line == slots && t->phase == 7 && t->dbg_rga_we && t->dbg_owner != 4 && t->dbg_owner != 1)
                     printf("  %02x %c %03x=%04x\n", t->dbg_hpos, own[t->dbg_owner], t->dbg_rga * 2, t->dbg_cdb);
             }
         }
