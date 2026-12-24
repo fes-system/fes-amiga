@@ -13,6 +13,7 @@ signoff_bases = "boards/de25nano/amiga/signoff_bases.py"
 [simulations.amiga]
 full = [
     "sim-fes-amiga-cpu68000",
+    "sim-fes-amiga-cpu68020",
     "sim-fes-amiga-chips",
     "sim-fes-amiga-machine",
     "sim-fes-amiga-de25",
