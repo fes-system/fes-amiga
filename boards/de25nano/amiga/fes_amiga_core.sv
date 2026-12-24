@@ -139,6 +139,7 @@ module fes_amiga_core
         .cpu_uds_n, .cpu_lds_n, .cpu_rw, .cpu_fc, .cpu_dout, .cpu_din, .cpu_dtack_n, .cpu_berr_n, .cpu_vpa_n,
         .cpu_vma_n, .cpu_e, .cpu_ipl_n,
         .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr, .rom_rdata,
+        .exp_sel(1'b0), .exp_ready(1'b0), .exp_rdata(16'h0000), .exp_int2_n(1'b1), .exp_int6_n(1'b1),
         .fd_disk_in(FLOPPY && unit0_state == 2'(`FES_COMPUTER_MEDIA_STATE_READY)), .fd_protect(media_frozen),
         .fd_req(drive_req), .fd_we(drive_we), .fd_addr(drive_addr), .fd_wdata(drive_wdata), .fd_ack(drive_ack),
         .fd_rdata(drive_rdata), .fd_written(), .fd_led(),

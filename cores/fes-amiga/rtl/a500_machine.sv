@@ -44,6 +44,14 @@ module a500_machine
     output logic [19:1] rom_addr,
     input  logic [15:0] rom_rdata,
 
+    // Expansion port, for Zorro II boards on the CPU's bus. A board claims an
+    // address in 200000-9FFFFF or E80000-EFFFFF with exp_sel, which it decodes
+    // from cpu_addr alone, and ends the cycle with exp_ready. exp_sel = 0 and the
+    // interrupts at 1 leave the port empty.
+    input  logic        exp_sel, exp_ready,
+    input  logic [15:0] exp_rdata,
+    input  logic        exp_int2_n, exp_int6_n,
+
     // Floppy images, word addressed within each ADF.
     input  logic [DRIVES-1:0] fd_disk_in, fd_protect,
     output logic [DRIVES-1:0] fd_req, fd_we,
@@ -109,11 +117,11 @@ module a500_machine
 
     // Gary. ------------------------------------------------------------------------
     logic ovl, chip_req, chip_is_reg, chip_grant;
-    logic sel_rom, sel_ciaa, sel_ciab, sel_none;
+    logic sel_rom, sel_ciaa, sel_ciab, sel_exp, sel_none;
     logic [19:1] chip_addr;
     gary gary_i (.clk, .rst(chip_rst), .phase, .addr(cpu_addr), .as_n(cpu_as_n), .rw(cpu_rw),
-        .dtack_n(cpu_dtack_n), .vpa_n(cpu_vpa_n), .berr_n(cpu_berr_n), .ovl, .slow_ram, .chip_req,
-        .chip_is_reg, .chip_addr, .chip_grant, .sel_rom, .sel_ciaa, .sel_ciab, .sel_none);
+        .dtack_n(cpu_dtack_n), .vpa_n(cpu_vpa_n), .berr_n(cpu_berr_n), .ovl, .slow_ram, .exp_sel, .exp_ready, .chip_req,
+        .chip_is_reg, .chip_addr, .chip_grant, .sel_rom, .sel_ciaa, .sel_ciab, .sel_exp, .sel_none);
 
     // Agnus and the chip bus. --------------------------------------------------------
     rga_t        rga;
@@ -171,7 +179,7 @@ module a500_machine
     logic signed [14:0] pa_l, pa_r;
     paula paula_i (.clk, .rst(chip_rst), .phase, .rga, .rga_we, .rga_dma, .cpu_read(cpu_reg_read), .cdb,
         .reg_dout(paula_dout), .dmaen, .dmacon_low, .dmal, .dsk_take, .dsk_word, .int_vertb, .int_blit,
-        .line_start, .int2_n, .int6_n,
+        .line_start, .int2_n(int2_n && exp_int2_n), .int6_n(int6_n && exp_int6_n),
         .ipl_n(cpu_ipl_n), .dsk_rd_n, .dsk_wd, .dsk_wg, .rxd(ser_rxd), .txd(ser_txd),
         .pot_btn_n({fire1_n[1], mid_n[1], fire0_n[1], mid_n[0]}), .pot_pos, .audio_l(pa_l), .audio_r(pa_r));
     a500_audio audio_i (.clk, .rst, .cck_end, .led_filter(power_led), .in_l(pa_l), .in_r(pa_r),
@@ -265,6 +273,7 @@ module a500_machine
     always_comb begin
         cpu_din = bus_hold;
         if (sel_rom)       cpu_din = rom_rdata;
+        else if (sel_exp)  cpu_din = exp_rdata;
         else if (sel_none && autoconfig) cpu_din = 16'hFFFF;     // no board answers
         else if (sel_ciaa || sel_ciab) begin
             if (sel_ciab) cpu_din[15:8] = ciab_dout;

@@ -2,12 +2,13 @@
 // Gary: address decoding, DTACK and VPA for the A500.
 //
 //   000000-1FFFFF  chip RAM; the ROM replaces it while OVL is high
-//   200000-9FFFFF  Zorro II space, nothing fitted
+//   200000-9FFFFF  Zorro II space: whatever an expansion board claims
 //   A00000-BFFFFF  CIAs: A when A12 is low, B when A13 is low
 //   C00000-C7FFFF  trapdoor ("slow") RAM when fitted
 //   C80000-DBFFFF, DE0000-DFFFFF  custom registers
 //   DC0000-DDFFFF  real-time clock space, nothing fitted
 //   E00000-E7FFFF  Kickstart ROM again, or an extension ROM on the side port
+//   E80000-EFFFFF  Zorro II configuration space, for the expansion too
 //   F80000-FFFFFF  Kickstart ROM
 //
 // Chip RAM, slow RAM and the custom registers are behind Agnus, so those
@@ -34,12 +35,14 @@ module gary
     // Configuration and overlay.
     input  logic        ovl,
     input  logic        slow_ram,        // 512 KiB fitted at C00000
+    // Expansion: a board claims the address, and ends the cycle when it is ready.
+    input  logic        exp_sel, exp_ready,
     // Chip bus request, held for a whole slot.
     output logic        chip_req, chip_is_reg,
     output logic [19:1] chip_addr,
     input  logic        chip_grant,
     // Decodes, valid while the address strobe is low.
-    output logic        sel_rom, sel_ciaa, sel_ciab, sel_none
+    output logic        sel_rom, sel_ciaa, sel_ciab, sel_exp, sel_none
 );
     wire start = !as_n;
     wire [4:0] bank = addr[23:19];               // 512 KiB banks
@@ -52,11 +55,14 @@ module gary
     wire rom     = bank == 5'b11111 || bank == 5'b11100 || (low_2m && ovl);
     wire chipram = low_2m && !ovl;
     wire on_chip_bus = chipram || slow || custom;
+    wire zorro   = addr[23:21] != 3'b000 && (!addr[23] || addr[23:21] == 3'b100) || bank == 5'b11101;
+    wire board   = zorro && exp_sel;
 
     assign sel_rom  = start && rom;
     assign sel_ciaa = start && cia && !addr[12];
     assign sel_ciab = start && cia && !addr[13];
-    assign sel_none = start && !on_chip_bus && !cia && !rom;
+    assign sel_none = start && !on_chip_bus && !cia && !rom && !board;
+    assign sel_exp  = start && board;
 
     // A cycle is offered to Agnus once per bus cycle; the request is sampled
     // at the end of a slot and competes for the next one.
@@ -72,7 +78,7 @@ module gary
     assign chip_is_reg = custom;
     assign chip_addr   = {slow, addr[18:1]};
 
-    assign dtack_n = !(start && (on_chip_bus ? (chip_grant || done) : !cia));
+    assign dtack_n = !(start && (on_chip_bus ? (chip_grant || done) : board ? exp_ready : !cia));
     assign vpa_n   = !(start && cia);
     assign berr_n  = 1'b1;
 endmodule
