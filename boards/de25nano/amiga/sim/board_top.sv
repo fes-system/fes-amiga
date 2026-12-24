@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The board wrapper with FES's model of the SDRAM chip on its pins, which
+// checks every command against the data sheet's times. Beside the host's buses
+// the bench sees the chip's contents, and the machine's own picture to compare
+// the host's with.
+module board_top #(
+    parameter bit FLOPPY = 1'b0
+) (
+    input  logic         clk_sys, machine_clk, pixel_clk, reset_n,
+    // The two register blocks on the host's bus.
+    input  logic [4:0]   computer_address,
+    input  logic         computer_read, computer_write,
+    input  logic [31:0]  computer_writedata,
+    output logic [31:0]  computer_readdata,
+    output logic         computer_readdatavalid, computer_writeresponsevalid, computer_waitrequest,
+    output logic [1:0]   computer_response,
+    input  logic [5:0]   window_address,
+    input  logic         window_read, window_write,
+    input  logic [31:0]  window_writedata,
+    output logic [31:0]  window_readdata,
+    output logic         window_readdatavalid, window_writeresponsevalid, window_waitrequest,
+    output logic [1:0]   window_response,
+    // The master that writes into the host's memory.
+    output logic [31:0]  win_address,
+    output logic [7:0]   win_burstcount,
+    output logic         win_read, win_write,
+    output logic [127:0] win_writedata,
+    output logic [15:0]  win_byteenable,
+    input  logic         win_waitrequest, win_writeresponsevalid,
+    output logic signed [15:0] audio_left, audio_right,
+    output logic         exec_reset, video_vs,
+
+    output logic         pixel,                    // rgb belongs to (x, y) now
+    output logic [11:0]  rgb,
+    output logic [9:0]   video_x,
+    output logic [8:0]   video_y,
+    input  logic [24:0]  peek_address,             // halfwords, as amiga_board_pkg counts them
+    output logic [15:0]  peek_data,
+    output logic [31:0]  violations
+);
+`ifdef FES_AMIGA_NTSC
+    localparam int CLK_PS = 34920;
+`else
+    localparam int CLK_PS = 35242;
+`endif
+    logic         dram_clk, dram_cke, dram_ras_n, dram_cas_n, dram_we_n, dram_dq_oe;
+    logic [12:0]  dram_addr;
+    logic [1:0]   dram_ba, dram_cs_n, dram_dqm;
+    logic [15:0]  dram_dq_i, dram_dq_o;
+    // The scanout's side of the host stays idle, and HDMI is ready.
+    fes_de25_amiga_standard #(.BUILD_ID(128'h00112233_44556677_8899aabb_ccddeeff), .FLOPPY(FLOPPY)) board (
+        .clk_sys, .machine_clk, .pixel_clk, .reset_n, .scanout_reset_n(reset_n), .pixel_reset_n(reset_n),
+        .machine_reset_n(reset_n), .video_ready(1'b1), .stream_ready(1'b1), .clock_fault(1'b0),
+        .computer_address, .computer_read, .computer_write, .computer_byteenable(4'hF), .computer_writedata,
+        .computer_readdata, .computer_readdatavalid, .computer_writeresponsevalid, .computer_waitrequest,
+        .computer_response,
+        .scanout_address('0), .scanout_read(1'b0), .scanout_write(1'b0), .scanout_byteenable('0),
+        .scanout_writedata('0), .scanout_readdata(), .scanout_readdatavalid(), .scanout_writeresponsevalid(),
+        .scanout_waitrequest(), .scanout_response(), .avm_address(), .avm_burstcount(), .avm_read(),
+        .avm_byteenable(), .avm_waitrequest(1'b0), .avm_readdata('0), .avm_readdatavalid(1'b0), .avm_response('0),
+        .window_address, .window_read, .window_write, .window_byteenable(4'hF), .window_writedata,
+        .window_readdata, .window_readdatavalid, .window_writeresponsevalid, .window_waitrequest, .window_response,
+        .win_address, .win_burstcount, .win_read, .win_write, .win_writedata, .win_byteenable, .win_waitrequest,
+        .win_readdata('0), .win_readdatavalid(1'b0), .win_writeresponsevalid, .win_response('0),
+        .video(), .video_rgb(), .video_de(), .video_hs(), .video_vs, .audio_left, .audio_right, .exec_reset,
+        .dram_clk, .dram_cke, .dram_addr, .dram_ba, .dram_cs_n, .dram_dqm, .dram_ras_n, .dram_cas_n, .dram_we_n,
+        .dram_dq_i, .dram_dq_o, .dram_dq_oe, .ui_active(), .display_faulted(), .display_quiesced());
+
+    fes_sdram_chip #(.CLK_PS(CLK_PS), .T_INIT_PS(100000000), .T_REFI_PS(7800000), .POSTPONE_MAX(1), .EXPECT_EMRS(1)) chip (
+        .clk(dram_clk), .cke(dram_cke), .cs_n(dram_cs_n[0]), .ras_n(dram_ras_n), .cas_n(dram_cas_n), .we_n(dram_we_n),
+        .ba(dram_ba), .a(dram_addr), .dqm(dram_dqm), .dq_in(dram_dq_o), .dq_in_oe(dram_dq_oe), .fault(4'd0),
+        .dq_out(dram_dq_i), .drive(), .violations, .refreshes(), .activates(), .columns());
+    // The controller's addresses are {row, bank, column}, the model's {bank, row, column}.
+    assign peek_data = chip.mem[{peek_address[11:10], peek_address[24:12], peek_address[9:0]}];
+
+    assign pixel   = board.core.phase[0] && !board.core.machine_held;
+    assign rgb     = board.core.rgb;
+    assign video_x = board.core.video_x;
+    assign video_y = board.core.video_y;
+endmodule

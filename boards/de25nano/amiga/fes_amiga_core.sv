@@ -98,13 +98,14 @@ module fes_amiga_core
     // Resets. ----------------------------------------------------------------------
     // The machine PLL is held in reset with cold_reset, so the clock may stand
     // still: it asserts at once and is released on the clock. The machine and the
-    // processor have a register each, to keep the reset's reach short.
+    // processor have a register each, to keep the reset's reach short; build.py lets
+    // Quartus make copies of machine_reset.
     (* preserve, dont_merge *) logic memory_reset_n = 1'b0;
     always_ff @(posedge clk or posedge cold_reset)
         if (cold_reset) memory_reset_n <= 1'b0;
         else            memory_reset_n <= 1'b1;
     logic memory_ready;
-    (* preserve, dont_merge *) logic machine_reset = 1'b1;
+    logic machine_reset = 1'b1;
     (* preserve, dont_merge *) logic cpu_reset = 1'b1;
     wire hold = exec_reset || reset_hold || !memory_reset_n || !memory_ready;
     always_ff @(posedge clk) {machine_reset, cpu_reset} <= {2{hold}};
