@@ -4,7 +4,9 @@
 The Amiga's clock crossings are in FES's shared modules: the capture window's control block
 (fes_de25_hps_window_control) and the minimal scanout (fes_de25_min_scanout). So these are the bases
 that were reviewed for the Atari ST (atari-st/signoff_bases.py), which has the same modules under the
-same constraints. No fit of the Amiga has been held against them yet; the first one has to be.
+same constraints. The first fits of the A500 and the A1200 (PAL, 5cabfe0, seed 1) match them.
+
+The last two bases are the Amiga's own: advisories about registers in its core.
 
 Each basis names its rows, the amiga-clocks.sdc and clocks_min.sdc lines that bound them, and the
 synchroniser or handshake that qualifies them.
@@ -118,6 +120,22 @@ MIN_SCANOUT_FRAME_STATUS = (
     'two-stage synchronisation. clocks_min.sdc bounds frame_start_ok and frame_end_meta '
     'net, data, skew and max delay to 9.500 ns.')
 
+CORE = E + re.escape('core|')
+COPY = r'(?:~DUPLICATE|~_Duplicate(?:_?\d+)?)?'   # a fitter's copy is the same register
+TENSION = ('Placement advisory: a register with thousands of timing endpoints, spread over the core. '
+           'phase_q is the counter that divides the machine clock into the eight steps of a colour clock '
+           '(a500_machine.sv, a1200_machine.sv), and the whole chipset and the processor\'s clock enables '
+           'depend on it. left is the 68EC020\'s count of the bytes that a bus cycle still has to move '
+           '(m68020_bus.sv), which steers its byte lanes. Both are registers on the machine clock, and so are '
+           'their endpoints. The gate requires separately that every clock meets setup, hold, recovery and '
+           'removal at every corner; in the first fits the machine clock kept 4.1 ns (A500) and 5.1 ns '
+           '(A1200) of setup.')
+RESET_AND_ENABLE = ('Lint advisory: a register that fans out to synchronous clears and to clock enables. Synthesis '
+                    'maps ordinary synchronous logic onto those pins; no asynchronous reset is involved, which '
+                    'the match requires. phase_q[0] is the lowest bit of the colour clock\'s counter, and cpu_rst is '
+                    'the 68000\'s registered reset (m68000.sv). Both drive the machine clock\'s own registers, so '
+                    'setup and hold cover every pin.')
+
 BASES = (
     {'rule': 'CDC-50001', 'name': 'window-base', 'count': None, 'sdc': WINDOW_BASE_SDC,
      'qualifier': WINDOW_BASE,
@@ -181,6 +199,12 @@ BASES = (
         r'(?:' + re.escape('soc_inst|subsys_periph|fes_win_cdc|fes_win_cdc|cmd_fifo|') + r'[^ ]+|'
         + re.escape('soc_inst|subsys_periph|fes_win_cdc|fes_win_cdc|rsp_fifo|') + r'[^ ]+)(?:\|[^ ]+)?'),
         'Platform Designer mm_ccb clock-crossing FIFOs for fes_win_cdc.'),
+    advisory('TMC-20602', 'colour-clock-and-bus-tension', 0,
+             CORE + r'(?:a(?:500|1200)\.machine\|phase_q\[[0-2]\]|a1200\.cpu\|bus\|left\[[0-2]\])' + COPY, TENSION),
+    {'rule': 'LNT-30010', 'name': 'synchronous-reset-and-enable', 'count': None, 'sdc': (),
+     'qualifier': RESET_AND_ENABLE,
+     'match': {0: CORE + r'(?:a(?:500|1200)\.machine\|phase_q\[0\]|a500\.cpu\|cpu_rst)' + COPY,
+               1: '--', 4: '0'}},
 )
 
 

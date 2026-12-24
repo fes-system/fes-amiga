@@ -35,14 +35,17 @@ module disk_rom (
     localparam logic [ROWS-1:0][7:0][15:0] IMAGE = {{""")
     print(",\n".join(lines))
     print("""    };
-    // The first word is the leftmost, which has the highest index.
-    logic [15:0] store [ROWS * 8];
-    initial for (int i = 0; i < ROWS * 8; i++) store[i] = IMAGE[ROWS - 1 - i / 8][7 - i % 8];
+    // The first word is the leftmost, which has the highest index. The store is a power of two deep:
+    // Quartus fills a memory up to one and then warns that it cuts the contents short.
+    localparam int BITS = $clog2(ROWS * 8);
+    logic [15:0] store [2 ** BITS];
+    initial for (int i = 0; i < 2 ** BITS; i++)
+        store[i] = i < ROWS * 8 ? IMAGE[ROWS - 1 - i / 8][7 - i % 8] : 16'hFFFF;
     logic [15:0] word;
     logic        beyond;
     always_ff @(posedge clk) begin
-        word   <= store[addr[$clog2(ROWS * 8):1]];
-        beyond <= 32'(addr) >= ROWS * 8;
+        word   <= store[addr[BITS:1]];
+        beyond <= 32'(addr) >= 2 ** BITS;
     end
     assign data = beyond ? 16'hFFFF : word;
 endmodule""")
