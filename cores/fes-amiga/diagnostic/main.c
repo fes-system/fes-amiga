@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Diagnostic ROM for the A500. It takes the place of Kickstart, tests every
+// Diagnostic ROM for the FES Amigas. It takes the place of Kickstart, tests every
 // chip through its registers, shows what it finds, and then lets you try the
 // mouse, joystick, keyboard and sound. The results also leave through the
 // serial port at 115200 baud, and struct report in chip RAM tells a simulator.
@@ -261,7 +261,7 @@ static u16 sprite_word(u16 v, u16 h, u16 stop, u16 *ctl) {
 }
 
 static void draw_letters(u16 top) {
-    static const char title[] = "FES A500";
+    const char *const title = aga ? " A1200  " : "FES A500";
     for (u16 i = 0; i < 8; i++) {
         const u8 *glyph = font[title[i] - 32];
         u16 *p = (u16 *)(LETTERS + i * LETTER_SIZE), above = 0;
@@ -337,24 +337,37 @@ static u16 blit_wait(void) {
     return REG(DMACONR) >> 13 & 1;                  // every result was zero
 }
 
-// Before there is a display. The blitter fills 15 blocks of 32 KB, each with
-// its own value, and only then compares them. Words at all powers of two check
-// the address lines inside a block.
-static u32 chip_bad;
+// Before there is a display. The blitter fills every block of 32 KB but the first
+// with a value of its own, and only then compares them; the first 512 KB also with
+// the complements. Words at all powers of two check the address lines inside a block.
+static u32 chip_bad, chip_size;
+static void size_chip_ram(void) {
+    volatile u16 *const low = (volatile u16 *)0x8000;
+    for (chip_size = 0x80000; chip_size < 0x200000; chip_size <<= 1) {
+        volatile u16 *const high = low + chip_size / 2;
+        for (u16 v = 0x5aa5; ; v = 0xa55a) {        // nothing there, or the same memory again?
+            *high = v; *low = ~v;
+            if (*high != v) return;
+            if (v == 0xa55a) break;
+        }
+    }
+}
 static void check_chip_ram(void) {
+    size_chip_ram();
     volatile u16 *const m = (volatile u16 *)0x8000;
     m[0] = 0;
     for (u16 i = 1; i < 0x4000; i <<= 1) m[i] = i;
     for (u16 i = 1; i < 0x4000; i <<= 1) if (m[i] != i || m[0]) chip_bad = 0x8000 + 2 * i;
     REG(BLTCON1) = 0; PTR(BLTAFWM) = 0xffffffff; REG(BLTAMOD) = REG(BLTDMOD) = 0;
     for (u16 flip = 0;; flip = 0xffff) {
+        const u32 end = flip ? 0x80000 : chip_size;
         u16 value = 0xa5c3 ^ flip;
-        for (u32 a = 0x8000; a < 0x80000; a += 0x8000, value += 0x1357) {
+        for (u32 a = 0x8000; a < end; a += 0x8000, value += 0x1357) {
             REG(BLTCON0) = 0x01f0; REG(BLTADAT) = value; PTR(BLTDPT) = a; REG(BLTSIZE) = 256 << 6;
             blit_wait();
         }
         value = 0xa5c3 ^ flip;
-        for (u32 a = 0x8000; a < 0x80000; a += 0x8000, value += 0x1357) {
+        for (u32 a = 0x8000; a < end; a += 0x8000, value += 0x1357) {
             REG(BLTCON0) = 0x083c; REG(BLTBDAT) = value; PTR(BLTAPT) = a; REG(BLTSIZE) = 256 << 6;
             if (!blit_wait() && !chip_bad) { chip_bad = a; while (*(volatile u16 *)chip_bad == value) chip_bad += 2; }
         }
@@ -362,7 +375,7 @@ static void check_chip_ram(void) {
     }
 }
 static u16 test_chip_ram(void) {
-    if (chip_bad) { add("bad at "); add_hex(chip_bad, 5); } else add("512 KB");
+    if (chip_bad) { add("bad at "); add_hex(chip_bad, 6); } else { add_dec(chip_size >> 10); add(" KB"); }
     return !chip_bad;
 }
 
@@ -406,12 +419,15 @@ static void cache(u32 on) { asm volatile("move.l %0,%%d0\n\t.word 0x4e7b,0x0002"
 
 static u16 test_processor(void) {
     irq_off();
+    REG(DMACON) = BITPLANES | COPPER;               // where both are busy, reading the clock waits for them
     if (aga) cache(1);
     const u32 t = now();
     spin(9999);                                     // 10000 rounds of ten clocks, and the call
     if (aga) cache(0);                              // as it was when the lag was measured
     const u32 took = since(t);
     irq_on();
+    wait_frame();
+    REG(COPJMP1) = 0; REG(DMACON) = SET | BITPLANES | COPPER;
     if (aga) {                                      // six clocks from the cache, twice as many clocks to an E cycle
         const u16 fast = near(took, 3006, 8);
         if (fast) add(ntsc ? "14.32 MHz" : "14.19 MHz"); else { add_dec(took); add(" E, not 3006"); }
@@ -988,7 +1004,7 @@ int main(void) {
 
     show(1, 0, WHITE, aga ? "Amiga 1200 with a 68EC020 and the AGA chip set" :
                             "Cycle-accurate Amiga 500 with a 68000 and the original chip set");
-    begin(); add("\r\nFES A500 diagnostic, "); add(ntsc ? "NTSC\r\n" : "PAL\r\n"); send(line);
+    begin(); add("\r\nFES Amiga diagnostic, "); add(ntsc ? "NTSC\r\n" : "PAL\r\n"); send(line);
     for (;;) {
         u16 failed = 0;
         for (u16 i = 0; i < TESTS; i++) {
