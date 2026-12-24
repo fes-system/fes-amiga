@@ -150,6 +150,7 @@ module ata_drive (
     assign disk_we  = writing;
     assign disk_lba = lba;
     logic started;                        // a request that is out finishes, frozen or not
+    logic reset_due;                      // SRST came, and waits for that request
     assign fenced = frozen && !(state == MOVE && writing && started);
 
     // The task file moves on by one sector.
@@ -182,7 +183,7 @@ module ata_drive (
             busy <= 1'b1; settle <= '0; state <= RESET;
             {features, command, multiple} <= '0;
             {log_heads, log_spt} <= {heads, spt};
-            {writing, moves, advance, first, started, slot, pointer} <= '0;
+            {writing, moves, advance, first, started, reset_due, slot, pointer} <= '0;
             {left, block, in_block, lba, track, ident} <= '0;
         end else begin
             if (rd_end && rd_status) irq <= 1'b0;
@@ -302,17 +303,19 @@ module ata_drive (
                 default: state <= IDLE;
             endcase
 
+            // SRST. A sector that is on its way still arrives, and nothing after it.
+            if (reset_due && !(disk_req && !disk_done)) begin
+                signature();
+                {drq, err, irq} <= '0;
+                {writing, started, multiple, reset_due} <= '0;
+                busy <= 1'b1; settle <= '0; state <= RESET;
+            end
+
             if (wr_start) begin
                 if (control_block && ide_addr == 3'd6) begin
                     nien <= ide_wdata[9];
                     srst <= ide_wdata[10];
-                    // A sector that is on its way to the disk still arrives.
-                    if (ide_wdata[10] && !(state == MOVE && started)) begin
-                        signature();
-                        {drq, err, irq} <= '0;
-                        {writing, started, multiple} <= '0;
-                        busy <= 1'b1; settle <= '0; state <= RESET;
-                    end
+                    if (ide_wdata[10]) reset_due <= 1'b1;
                 end else if (command_block && ide_addr == 3'd0) begin
                     if (drq && !busy && writing && !device1) begin data_wr <= 1'b1; wdata_q <= ide_wdata; end
                 end else if (command_block && !busy) begin

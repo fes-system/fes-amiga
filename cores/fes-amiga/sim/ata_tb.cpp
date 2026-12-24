@@ -258,6 +258,22 @@ int main(int argc, char **argv) {
     b.control(0x04); CHECK(b.alternate() & BSY, "not busy in SRST"); b.run(5000); CHECK(b.alternate() & BSY, "SRST ended by itself");
     b.control(0x00); CHECK(b.ready() == 0x50, "SRST never ends"); b.signature("SRST");
     b.transfer(true, 100, 4, 0, false);
+    // And while a sector is on its way: it arrives, and the command ends with it.
+    for (int i = 0; i < 40; i++) {
+        const bool write = i & 1, held = i & 2;
+        const int stores = b.stores;
+        b.address(300, 3, false); b.reg(COMMAND, write ? 0x30 : 0x20);
+        if (write) { b.ready(); for (int w = 0; w < 256; w++) b.wr(0, 0x4000 | i); }
+        for (int n = 0; !b.t->disk_req && n < 1000; n++) b.step();
+        b.run(b.rnd(500));
+        const bool out = b.t->disk_req && b.stores == stores;
+        b.control(0x04); CHECK(b.alternate() & BSY, "not busy in an SRST during a sector");
+        if (held) { b.run(5000); CHECK(!b.t->disk_req && (b.alternate() & (BSY | DRQ)) == BSY, "the command goes on in SRST"); }
+        b.control(0x00); CHECK(b.ready() == 0x50, "status after an SRST during a sector");
+        b.signature("an SRST during a sector"); b.irq(false, "after an SRST during a sector");
+        if (write && out) CHECK(b.stores == stores + 1 && b.disk[300 * 512 + 511] == i, "the sector was cut off");
+        b.run(2000); CHECK(!b.t->disk_req && b.alternate() == 0x50, "the command goes on after SRST");
+    }
 
     // Frozen: reads go on, a write waits and is all there or not at all.
     b.t->frozen = 1; b.run(4); CHECK(b.t->fenced, "not fenced at rest");
