@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The keyboard's microcontroller, seen from the KCLK and KDAT lines.
 //
-// A key code goes out most significant bit first, rotated left so that the
-// up/down flag comes last, with a low line meaning 1. Each bit has 20 us of
+// A code goes out most significant bit first, but bit 7, which is the up/down
+// flag of a key, comes last. A low line means 1. Each bit has 20 us of
 // setup, 20 us of low clock and 20 us of high clock. The computer answers a
 // byte by pulling KDAT low; without an answer in 143 ms the keyboard clocks
 // out single 1 bits until it gets one, then sends F9 and repeats the byte.
@@ -101,8 +101,7 @@ module a500_keyboard
                             P_RESYNC: begin start(C_LOST); what <= P_LOST; end
                             P_LOST:   begin start(byte_q); what <= P_RUN; end
                             default: if (!empty) begin
-                                byte_q <= {fifo[rp][6:0], fifo[rp][7]};
-                                start({fifo[rp][6:0], fifo[rp][7]});
+                                byte_q <= fifo[rp]; start(fifo[rp]);
                                 rp <= rp + 4'd1; what <= P_RUN;
                             end
                         endcase
@@ -112,8 +111,7 @@ module a500_keyboard
             end
         end
     end
-    // FD, FE and F9 are already in the order they are sent.
-    task automatic start(input logic [7:0] b);
-        sh <= b; kdat <= !b[7]; timer <= T20US; state <= S_SETUP;
+    task automatic start(input logic [7:0] code);
+        sh <= {code[6:0], code[7]}; kdat <= !code[6]; timer <= T20US; state <= S_SETUP;
     endtask
 endmodule

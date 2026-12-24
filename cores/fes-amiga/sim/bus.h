@@ -32,20 +32,28 @@ public:
     int serial_delay = 0;                                 // clocks from TXD to RXD
     std::function<void()> on_clock;                       // sees the outputs before each edge
 
-    explicit Amiga(bool ntsc = false, bool slow_ram = true) : t((ctx_.randReset(2), new Va500_sim_top{&ctx_})) {
-        t->clk = 0; t->rst = 1; t->ntsc = ntsc; t->slow_ram = slow_ram;
+    static inline int seed = 1;                           // for registers that have no reset
+
+    explicit Amiga(bool ntsc = false, bool slow_ram = true)
+        : t((ctx_.randReset(2), ctx_.randSeed(seed), new Va500_sim_top{&ctx_})) {
+        t->clk = 0; t->ntsc = ntsc; t->slow_ram = slow_ram; t->ext_rom = 0;
         t->b_as_n = t->b_uds_n = t->b_lds_n = t->b_rw = t->b_vma_n = 1;
         t->b_fc = 5; t->b_e = 0; t->b_reset_out = 0;
         t->joy0_n = t->joy1_n = 0xf; t->fire0_n = t->fire1_n = t->mid_n = 3;
         t->ser_rxd = 1; t->par_i = 0xff; t->fd_protect = 0;
         for (int i = 0; i < 1 << 19; i++) ram()[i] = 0;
-        for (int i = 0; i < 1 << 18; i++) rom()[i] = i;   // each word names its address
+        for (int i = 0; i < 1 << 19; i++) rom()[i] = i;   // each word names its address
+        reset();
+    }
+    ~Amiga() { Verilated::threadContextp(&ctx_); t->final(); delete t; }
+
+    void reset() {
+        t->rst = 1;
         for (int i = 0; i < 64; i++) step();
         t->rst = 0;
         for (int i = 0; i < 64; i++) step();
-        clocks = 0;
+        clocks = 0; frames = 0;
     }
-    ~Amiga() { Verilated::threadContextp(&ctx_); t->final(); delete t; }
 
     uint16_t *ram() { return &t->rootp->a500_sim_top__DOT__ram[0]; }
     uint16_t *rom() { return &t->rootp->a500_sim_top__DOT__rom[0]; }

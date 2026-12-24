@@ -13,6 +13,7 @@ module a500_machine
     input  logic        clk, rst,         // rst: power-on or host reset
     input  logic        ntsc,
     input  logic        slow_ram,         // 512 KiB trapdoor RAM at C00000
+    input  logic        ext_rom,          // 512 KiB extension ROM at E00000
     output logic [2:0]  phase,
 
     // 68000 bus. Inputs from the CPU are registered on clk.
@@ -35,10 +36,11 @@ module a500_machine
     output logic [19:1] ram_addr,
     output logic [15:0] ram_wdata,
     input  logic [15:0] ram_rdata,
-    // Kickstart: 512 KiB. A request lasts one clock, in phase 5; data must be
-    // stable from the next phase 1 until the next request.
+    // Kickstart: 512 KiB, and the extension ROM in the 512 KiB above it. A
+    // request lasts one clock, in phase 5; data must be stable from the next
+    // phase 1 until the next request.
     output logic        rom_req,
-    output logic [18:1] rom_addr,
+    output logic [19:1] rom_addr,
     input  logic [15:0] rom_rdata,
 
     // Floppy images, word addressed within each ADF.
@@ -249,7 +251,7 @@ module a500_machine
         rom_req <= 1'b0;
         if (rst || cpu_as_n) rom_done <= 1'b0;
         else if (phase == 3'd4 && sel_rom && !rom_done) begin
-            rom_req <= 1'b1; rom_done <= 1'b1; rom_addr <= cpu_addr[18:1];
+            rom_req <= 1'b1; rom_done <= 1'b1; rom_addr <= {ext_rom && cpu_addr[23:19] == 5'b11100, cpu_addr[18:1]};
         end
     end
 

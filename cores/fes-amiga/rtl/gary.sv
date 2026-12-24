@@ -7,6 +7,7 @@
 //   C00000-C7FFFF  trapdoor ("slow") RAM when fitted
 //   C80000-DBFFFF, DE0000-DFFFFF  custom registers
 //   DC0000-DDFFFF  real-time clock space, nothing fitted
+//   E00000-E7FFFF  Kickstart ROM again, or an extension ROM on the side port
 //   F80000-FFFFFF  Kickstart ROM
 //
 // Chip RAM, slow RAM and the custom registers are behind Agnus, so those
@@ -43,7 +44,7 @@ module gary
     wire slow    = bank == 5'b11000 && slow_ram;
     wire rtc     = addr[23:17] == 7'b1101110;     // DC0000-DDFFFF
     wire custom  = addr[23:21] == 3'b110 && !slow && !rtc;
-    wire rom     = bank == 5'b11111 || (low_2m && ovl);
+    wire rom     = bank == 5'b11111 || bank == 5'b11100 || (low_2m && ovl);
     wire chipram = low_2m && !ovl;
     wire on_chip_bus = chipram || slow || custom;
 

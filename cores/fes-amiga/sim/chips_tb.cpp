@@ -420,10 +420,8 @@ static void keyboard() {
     a.wb(A8520 + ICR, 0x7f); a.wb(A8520 + CRA, 0);
     // The keyboard first clocks single bits until it is answered.
     a.idle(520000); a.wb(A8520 + CRA, 0x40); a.idle(400); a.wb(A8520 + CRA, 0); a.rb(A8520 + ICR);
-    // FD and FE go out unrotated.
-    auto raw = [](int code) { return (code << 1 | code >> 7) & 255; };
     const int first = key_byte(a, 600000, true), second = key_byte(a, 100000, true);
-    CHECK(raw(first) == 0xfd && raw(second) == 0xfe, "power-up codes %02x %02x", raw(first), raw(second));
+    CHECK(first == 0xfd && second == 0xfe, "power-up codes %02x %02x", first, second);
     press(a, 0x45, false);
     CHECK(key_byte(a, 100000, true) == 0x45, "Esc down");
     press(a, 0x45, true); press(a, 0x20, false); press(a, 0x20, true);
@@ -439,7 +437,7 @@ static void keyboard() {
     a.idle(530000);
     a.wb(A8520 + CRA, 0x40); a.idle(400); a.wb(A8520 + CRA, 0); a.rb(A8520 + ICR);
     const int lost = key_byte(a, 600000, true), again = key_byte(a, 100000, true);
-    CHECK(raw(lost) == 0xf9 && again == 0x33, "after the gap %02x %02x", raw(lost), again);
+    CHECK(lost == 0xf9 && again == 0x33, "after the gap %02x %02x", lost, again);
 }
 
 // Serial port: both word lengths, flags, overrun and bit times. ------------------------------------------------
