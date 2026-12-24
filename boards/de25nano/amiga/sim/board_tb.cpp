@@ -2,14 +2,14 @@
 // The whole board as its host sees it: a mailbox to command it, and memory in
 // which its picture and sound arrive.
 //
-//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200] [--floppy] [--seed N]
+//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200] [--seed N]
 //
 // The diagnostic ROM goes in through the mailbox and tests the machine from the
 // inside. The bench reads the results off the Amiga's screen, moves the
 // controls, and looks for them there too. All the while it compares every
 // picture and every block of sound in the host's memory with what the machine
 // sent. The hard disk is served from a sector page, as fes's runtime does it.
-// --floppy is for a model built with FLOPPY=1, --plus for an A500+.
+// --plus is for an A500+.
 // An A600 has no slow RAM either, and its hard disk is behind Gayle. An A1200 is
 // like it, but with a 68EC020, and with a clock of its own for the SDRAM.
 #include "Vboard_top.h"
@@ -386,7 +386,7 @@ private:
 
 int main(int argc, char **argv) {
     std::string rom_path, font;
-    bool ntsc = false, plus = false, a600 = false, a1200 = false, floppy = false;
+    bool ntsc = false, plus = false, a600 = false, a1200 = false;
     int seed = 1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -394,7 +394,6 @@ int main(int argc, char **argv) {
         else if (a == "--plus") plus = true;
         else if (a == "--a600") plus = a600 = true;
         else if (a == "--a1200") plus = a600 = a1200 = true;
-        else if (a == "--floppy") floppy = true;
         else if (a == "--rom" && i + 1 < argc) rom_path = argv[++i];
         else if (a == "--font" && i + 1 < argc) font = argv[++i];
         else if (a == "--seed" && i + 1 < argc) seed = atoi(argv[++i]);
@@ -415,7 +414,7 @@ int main(int argc, char **argv) {
     const int capabilities = b.ask(IDENTITY, 7);
     printf("Capabilities %04x\n", capabilities);
     // Video, keyboard, pads and sound; mouse; memory window and session display. The hard disk is in the next word.
-    require(capabilities == 0x310f && b.ask(IDENTITY, 16) == 1, "the capabilities are wrong");
+    require(capabilities == 0x310f && b.ask(IDENTITY, 16) == 0x41, "the capabilities are wrong");
     require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == (plus ? 8 : 4) && b.ask(ROM_INFO, 2) == 0, "it should want another size of ROM");
     b.refuses(BAD_STATE, EXECUTION, 0, 1, "to start without a ROM");
     b.refuses(BAD_STATE, MENU_CONTROL, 1, 1, "the screen to the CPU while the display is quiet");
@@ -442,14 +441,13 @@ int main(int argc, char **argv) {
     auto noise = [&](size_t n) { std::vector<uint8_t> v(n); for (auto &x : v) x = b.random(); return v; };
     const auto hard_disk = b.hard_disk = noise(4 * MiB);
     b.insert(0, {8192, 0, 128, 2, 32, 0, 0, 0});
-    if (floppy) {
-        const auto adf = noise(901120);
-        const uint32_t crc = crc32(adf.data(), adf.size());
-        memcpy(b.memory(FLOPPY), adf.data(), adf.size());
-        from = b.clocks;
-        b.insert(1, {1760, 0, 80, 2, 11, uint16_t(crc), uint16_t(crc >> 16), 0});
-        printf("The floppy's check took %.0f ms\n", (b.clocks - from) * 35.2e-6);
-    } else b.refuses(2, DISK_CONTROL, 1, DISK_PREPARE, "a floppy");
+    const auto adf = noise(901120);
+    const uint32_t crc = crc32(adf.data(), adf.size());
+    memcpy(b.memory(FLOPPY), adf.data(), adf.size());
+    from = b.clocks;
+    b.insert(1, {1760, 0, 80, 2, 11, uint16_t(crc), uint16_t(crc >> 16), 0});
+    printf("The floppy's check took %.0f ms\n", (b.clocks - from) * 35.2e-6);
+    b.refuses(2, DISK_CONTROL, 3, DISK_PREPARE, "a third drive");
     require(b.t.exec_reset && b.pictures == 0, "the machine should be held until its release");
 
     // Run, at first with all clocks.
@@ -471,7 +469,7 @@ int main(int argc, char **argv) {
     require(report(4) == 18 && report(6) == 0, "tests failed");
     for (int i = 0; i < 18; i++) {
         const int result = b.peek(RAM + 0x408 + i) >> (i & 1 ? 0 : 8) & 0xff;
-        const bool absent = (i == 15 && !floppy) || (i == 2 && plus) || (i == 16 && a600 && !a1200);  // floppy, slow RAM, fast RAM
+        const bool absent = (i == 2 && plus) || (i == 16 && a600 && !a1200);  // slow RAM, fast RAM
         require(result == (absent ? 2 : 1), "result of test " + std::to_string(i));
     }
 

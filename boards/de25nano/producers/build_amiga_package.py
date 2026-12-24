@@ -33,30 +33,32 @@ MACHINE = Machine(
                     'a1200-ntsc': 'fes.amiga-1200-ntsc'},
     name='Amiga 500', version='0.1.0',
     descriptions={
-        'a500-pal': 'Standard DE25 Amiga 500, PAL, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and '
-                    '512 KiB of slow RAM in the board SDRAM, a writable hard disk with 8 MiB of fast RAM beside it, '
-                    'and a relative mouse',
-        'a500-ntsc': 'Standard DE25 Amiga 500, NTSC, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and '
-                     '512 KiB of slow RAM in the board SDRAM, a writable hard disk with 8 MiB of fast RAM beside it, '
-                     'and a relative mouse',
+        'a500-pal': 'Standard DE25 Amiga 500, PAL, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and 512 '
+                    'KiB of slow RAM in the board SDRAM, two floppy drives, a writable hard disk with 8 MiB of fast '
+                    'RAM beside it, and a relative mouse',
+        'a500-ntsc': 'Standard DE25 Amiga 500, NTSC, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and 512 '
+                     'KiB of slow RAM in the board SDRAM, two floppy drives, a writable hard disk with 8 MiB of fast '
+                     'RAM beside it, and a relative mouse',
         'a500plus-pal': 'Standard DE25 Amiga 500 Plus, PAL, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of '
-                        'chip RAM in the board SDRAM, a writable hard disk with 8 MiB of fast RAM beside it, and a '
-                        'relative mouse',
+                        'chip RAM in the board SDRAM, two floppy drives, a writable hard disk with 8 MiB of fast RAM '
+                        'beside it, and a relative mouse',
         'a500plus-ntsc': 'Standard DE25 Amiga 500 Plus, NTSC, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of '
-                         'chip RAM in the board SDRAM, a writable hard disk with 8 MiB of fast RAM beside it, and a '
-                         'relative mouse',
+                         'chip RAM in the board SDRAM, two floppy drives, a writable hard disk with 8 MiB of fast RAM '
+                         'beside it, and a relative mouse',
         'a600-pal': 'Standard DE25 Amiga 600, PAL, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of chip RAM '
-                    'in the board SDRAM, a writable hard disk on its IDE port, and a relative mouse',
+                    'in the board SDRAM, two floppy drives, a writable hard disk on its IDE port, and a relative mouse',
         'a600-ntsc': 'Standard DE25 Amiga 600, NTSC, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of chip RAM '
-                     'in the board SDRAM, a writable hard disk on its IDE port, and a relative mouse',
+                     'in the board SDRAM, two floppy drives, a writable hard disk on its IDE port, and a relative '
+                     'mouse',
         'a1200-pal': 'Standard DE25 Amiga 1200, PAL, with a 68EC020, AGA chips, an uploaded 512 KiB Kickstart, 2 MiB '
-                     'of chip RAM in the board SDRAM, a writable hard disk on its IDE port with 8 MiB of fast RAM '
-                     'beside it, and a relative mouse',
-        'a1200-ntsc': 'Standard DE25 Amiga 1200, NTSC, with a 68EC020, AGA chips, an uploaded 512 KiB Kickstart, 2 MiB '
-                      'of chip RAM in the board SDRAM, a writable hard disk on its IDE port with 8 MiB of fast RAM '
-                      'beside it, and a relative mouse'},
+                     'of chip RAM in the board SDRAM, two floppy drives, a writable hard disk on its IDE port with 8 '
+                     'MiB of fast RAM beside it, and a relative mouse',
+        'a1200-ntsc': 'Standard DE25 Amiga 1200, NTSC, with a 68EC020, AGA chips, an uploaded 512 KiB Kickstart, 2 '
+                      'MiB of chip RAM in the board SDRAM, two floppy drives, a writable hard disk on its IDE port '
+                      'with 8 MiB of fast RAM beside it, and a relative mouse'},
     interfaces=(('fes.mouse.relative', 1, 0), ('fes.memory.hps-ddr', 1, 0),
                 ('fes.media.ata-disk', 1, 0), ('fes.fabric.de25-ata-paged', 1, 0),
+                ('fes.media.pc-floppy', 1, 0), ('fes.media.pc-floppy-adf', 1, 0),
                 ('fes.capture.de25-native', 1, 0, False)),
     abi_minor=1, source_notice=SOURCE_NOTICE)
 

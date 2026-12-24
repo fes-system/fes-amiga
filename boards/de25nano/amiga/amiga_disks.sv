@@ -11,9 +11,7 @@
 // Freeze answers when no write is on its way and none can start.
 module amiga_disks
     import amiga_board_pkg::*;
-#(
-    parameter bit FLOPPY = 1'b0           // without it only unit 0 exists
-) (
+(
     input  logic        clk, rst,
     // From the mailbox: held until the answer, which lasts one clock.
     input  logic        request,
@@ -78,7 +76,7 @@ module amiga_disks
     wire is_commit  = opcode == 7'(`FES_COMPUTER_OPCODE_DISK_COMMIT);
     wire is_dirty   = opcode == 7'(`FES_COMPUTER_OPCODE_DISK_DIRTY);
     wire [7:0]  which  = is_control ? index : {3'd0, index[7:3]};
-    wire        exists = which == 8'd0 || (FLOPPY && which < 8'd3);
+    wire        exists = which < 8'd3;
     wire [1:0]  u      = exists ? which[1:0] : 2'd0;
     wire        hard   = u == 2'd0;
     wire        may_change = !hard || held;
