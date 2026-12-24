@@ -41,7 +41,7 @@ module a500_keyboard
     typedef enum logic [2:0] {S_SETUP, S_LOW, S_HIGH, S_ACK, S_ACK_END, S_NEXT} state_t;
     typedef enum logic [2:0] {P_SYNC, P_INIT, P_TERM, P_RUN, P_RESYNC, P_LOST} phase_t;
     state_t      state;
-    phase_t      what;
+    phase_t      what, after;          // sent last; and what a repeated byte was
     logic [19:0] timer;
     logic [7:0]  byte_q, sh;
     logic [2:0]  bit_n;
@@ -51,7 +51,7 @@ module a500_keyboard
     always_ff @(posedge clk) begin
         if (rst) begin
             wp <= '0; rp <= '0; caps <= 1'b0; combo <= '0;
-            state <= S_SETUP; what <= P_SYNC; timer <= T143MS; byte_q <= '1; sh <= '1; bit_n <= '0;
+            state <= S_SETUP; what <= P_SYNC; after <= P_SYNC; timer <= T143MS; byte_q <= '1; sh <= '1; bit_n <= '0;
             single <= 1'b1; kclk <= 1'b1; kdat <= 1'b1; line_s <= '1;
         end else begin
             line_s <= {line_s[0], kdat_line};
@@ -89,17 +89,20 @@ module a500_keyboard
                         if (!line_s[1]) state <= S_ACK_END;
                         else if (timer == 0) begin
                             // No answer: resynchronise.
-                            if (!single) what <= P_RESYNC;
+                            if (!single) begin
+                                if (what != P_LOST) after <= what;
+                                what <= P_RESYNC;
+                            end
                             single <= 1'b1; kdat <= 1'b0; timer <= T20US; state <= S_SETUP;
                         end
                     S_ACK_END: if (line_s[1]) begin timer <= T20US; state <= S_NEXT; end
                     S_NEXT: if (timer == 0) begin
                         single <= 1'b0; bit_n <= '0;
                         case (what)
-                            P_SYNC:   begin start(C_INIT); what <= P_INIT; end
-                            P_INIT:   begin start(C_TERM); what <= P_TERM; end
+                            P_SYNC:   begin start(C_INIT); byte_q <= C_INIT; what <= P_INIT; end
+                            P_INIT:   begin start(C_TERM); byte_q <= C_TERM; what <= P_TERM; end
                             P_RESYNC: begin start(C_LOST); what <= P_LOST; end
-                            P_LOST:   begin start(byte_q); what <= P_RUN; end
+                            P_LOST:   begin start(byte_q); what <= after; end
                             default: if (!empty) begin
                                 byte_q <= fifo[rp]; start(fifo[rp]);
                                 rp <= rp + 4'd1; what <= P_RUN;

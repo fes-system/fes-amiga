@@ -6,7 +6,8 @@ same pixel. This page says what that rests on, where it is known to fail, and
 what had to be guessed.
 
 The core has only run in simulation. It has not been compared side by side with
-an A500: the evidence below is material that others have published.
+an A500: the evidence below is material that others have published. It has booted
+AROS, but no Commodore Kickstart yet, because there was none to test with.
 
 ## The evidence
 
@@ -17,7 +18,7 @@ an A500: the evidence below is material that others have published.
 | Commodore's patent on Paula's data separator, [US 4,780,844](https://patents.google.com/patent/US4780844) | How the bits of a disk track are recovered, step by step |
 | A [logic analyzer's trace](https://www.techtravels.org/2026/08/from-flux-to-filenames-335ms-inside-paula/) of the Paula in a PAL A500 | How Paula asks Agnus for its slots, and which slots a disk transfer takes |
 | Pictures that the vAmiga emulator made of the same disks | Timing where there is no photograph |
-| The AROS boot floppy | That an operating system starts from a floppy and gets as far as its command line |
+| The AROS boot floppy | That an operating system starts from a floppy, opens its windows and runs its startup script. The script ends by asking for the AROS CD |
 
 vAmigaTS is GPL-3.0 and not part of this repository. `make -C
 cores/fes-amiga/sim vats VATS=<a clone of it>` runs its tests on the core and

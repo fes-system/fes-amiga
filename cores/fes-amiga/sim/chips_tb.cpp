@@ -528,12 +528,13 @@ static void diskport() {
 }
 
 // Keyboard: power-up codes, keys, and what it does without an answer. ---------------------------------------
+static void key_answer(Amiga &a) { a.wb(A8520 + CRA, 0x40); a.idle(400); a.wb(A8520 + CRA, 0); }
 static int key_byte(Amiga &a, int colour_clocks, bool answer) {   // the byte, or -1
     for (int i = 0; i < colour_clocks / 200; i++) {
         a.idle(200);
         if (a.rb(A8520 + ICR) & 8) {
             const uint8_t v = ~a.rb(A8520 + SDR);
-            if (answer) { a.wb(A8520 + CRA, 0x40); a.idle(400); a.wb(A8520 + CRA, 0); }
+            if (answer) key_answer(a);
             return uint8_t(v >> 1 | v << 7);
         }
     }
@@ -545,10 +546,15 @@ static void press(Amiga &a, int code, bool up) {
 static void keyboard() {
     Amiga a(ntsc);
     a.wb(A8520 + ICR, 0x7f); a.wb(A8520 + CRA, 0);
-    // The keyboard first clocks single bits until it is answered.
-    a.idle(520000); a.wb(A8520 + CRA, 0x40); a.idle(400); a.wb(A8520 + CRA, 0); a.rb(A8520 + ICR);
-    const int first = key_byte(a, 600000, true), second = key_byte(a, 100000, true);
-    CHECK(first == 0xfd && second == 0xfe, "power-up codes %02x %02x", first, second);
+    // The keyboard first clocks single bits until it is answered. Without an answer to
+    // a byte it does so again, says that it was out of step with F9 and repeats the byte.
+    const auto in_step = [&] { a.idle(530000); key_answer(a); a.rb(A8520 + ICR); };
+    in_step();
+    const int first = key_byte(a, 600000, false);
+    in_step();
+    const int lost = key_byte(a, 600000, true), again = key_byte(a, 100000, true), second = key_byte(a, 100000, true);
+    CHECK(first == 0xfd && lost == 0xf9 && again == 0xfd && second == 0xfe, "power-up codes %02x %02x %02x %02x",
+          first, lost, again, second);
     press(a, 0x45, false);
     CHECK(key_byte(a, 100000, true) == 0x45, "Esc down");
     press(a, 0x45, true); press(a, 0x20, false); press(a, 0x20, true);
@@ -558,13 +564,14 @@ static void keyboard() {
     press(a, 0x62, false); press(a, 0x62, true); press(a, 0x62, false);
     CHECK(key_byte(a, 100000, true) == 0x62 && key_byte(a, 100000, true) == 0xe2, "Caps Lock sends one code per press");
     CHECK(key_byte(a, 100000, true) == -1, "a code too many");
-    // Without an answer it falls out of step, says so with F9 and repeats the key.
-    press(a, 0x33, false);
+    // The same with keys, and this time the F9 gets no answer either.
+    press(a, 0x33, false); press(a, 0x33, true);
     CHECK(key_byte(a, 100000, false) == 0x33, "C down");
-    a.idle(530000);
-    a.wb(A8520 + CRA, 0x40); a.idle(400); a.wb(A8520 + CRA, 0); a.rb(A8520 + ICR);
-    const int lost = key_byte(a, 600000, true), again = key_byte(a, 100000, true);
-    CHECK(lost == 0xf9 && again == 0x33, "after the gap %02x %02x", lost, again);
+    in_step();
+    CHECK(key_byte(a, 600000, false) == 0xf9, "out of step");
+    in_step();
+    const int still = key_byte(a, 600000, true), down = key_byte(a, 100000, true), up = key_byte(a, 100000, true);
+    CHECK(still == 0xf9 && down == 0x33 && up == 0xb3, "after the gap %02x %02x %02x", still, down, up);
 }
 
 // Serial port: both word lengths, flags, overrun and bit times. ------------------------------------------------
