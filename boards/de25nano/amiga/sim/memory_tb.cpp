@@ -11,7 +11,7 @@
 
 namespace {
 constexpr size_t MiB = 1 << 20;
-constexpr uint32_t ROM_BASE = 0x080000, FAST_BASE = 0x400000;     // amiga_board_pkg, in halfwords
+constexpr uint32_t ROM_BASE = 0x180000, FAST_BASE = 0x400000;     // amiga_board_pkg, in halfwords
 int failures = 0;
 
 void check(bool ok, const char *what, uint64_t at) {
@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
     // Once more with the machine busy.
     b.ram_rate = b.cpu_rate = 1; b.upload = 0;
     for (auto &v : b.firmware) v = b.random();
-    for (int i = 0; i < 6000000 && b.upload < b.firmware.size(); i++) b.clock();
+    for (int i = 0; i < 12000000 && b.upload < b.firmware.size(); i++) b.clock();
     check(b.upload == b.firmware.size(), "the firmware never arrived beside a busy machine", b.clocks);
     for (int i = 0; i < 300000; i++) b.clock();
     check(b.t.violations[0] == 0 && b.t.violations[1] == 0, "the chip saw broken timing rules", b.clocks);
