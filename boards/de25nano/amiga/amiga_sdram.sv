@@ -5,9 +5,9 @@
 // A colour clock has eight machine clocks and two fixed slots of one random
 // access each. The first belongs to the chip bus, so every chip bus cycle
 // finds its word in time and no memory traffic can delay the machine. The
-// second goes to the ROM; a CPU bus cycle takes two colour clocks at least,
-// so every other second slot is free for a refresh or for the I/O port:
-// firmware and disk images.
+// second goes to the CPU's own memories, ROM and fast RAM; a CPU bus cycle
+// takes two colour clocks at least, so every other second slot is free for a
+// refresh or for the firmware on its way in.
 //
 //   phase      1    2    3      4    5     6    7      0    1    2
 //   chip bus   req  ACT  RD/WR       data
@@ -34,18 +34,19 @@ module amiga_sdram (
     input  logic [24:0] ram_addr,         // halfwords
     input  logic [15:0] ram_wdata,
     output logic [15:0] ram_rdata,
-    // ROM: one clock in phase 5. Data from the middle of phase 1 until the next
-    // ROM read.
-    input  logic        rom_req,
-    input  logic [24:0] rom_addr,
-    output logic [15:0] rom_rdata,
-    // Everything else: held until ack, which lasts one clock, in phase 2.
-    input  logic        io_req, io_we,
+    // ROM and fast RAM: one clock in phase 5. Data from the middle of phase 1
+    // until the next read.
+    input  logic        cpu_req, cpu_we,
+    input  logic [1:0]  cpu_be,
+    input  logic [24:0] cpu_addr,
+    input  logic [15:0] cpu_wdata,
+    output logic [15:0] cpu_rdata,
+    // Firmware: held until ack, which lasts one clock, in phase 2.
+    input  logic        io_req,
     input  logic [1:0]  io_be,
     input  logic [24:0] io_addr,
     input  logic [15:0] io_wdata,
     output logic        io_ack,
-    output logic [15:0] io_rdata,
 
     output logic        cs_n, ras_n, cas_n, we_n,
     output logic [1:0]  ba, dqm,
@@ -72,12 +73,12 @@ module amiga_sdram (
     assign ready = step == SETUP + 10'd7;
 
     // The chip wants a refresh every 7.8 us, 27.6 colour clocks. One comes every
-    // 26, or one later when the ROM has the slot.
+    // 26, or one later when the CPU has the slot.
     localparam logic [4:0] REFRESH = 5'd25;
     logic [4:0] since_refresh;
     wire refresh_due = since_refresh >= REFRESH;
 
-    typedef enum logic [1:0] {S_IDLE, S_ROM, S_IO} source_t;
+    typedef enum logic [1:0] {S_IDLE, S_CPU, S_IO} source_t;
     source_t    second;                               // who has the second slot
     logic       open, write;                          // a column command follows
     logic [1:0] mask;
@@ -112,7 +113,7 @@ module amiga_sdram (
                 end
                 3'd5: begin
                     second <= S_IDLE;
-                    dq_o <= io_wdata;
+                    dq_o <= cpu_req ? cpu_wdata : io_wdata;
                     if (since_refresh != '1) since_refresh <= since_refresh + 5'd1;
                     if (!ready) begin
                         step <= step + 10'd1;
@@ -128,15 +129,15 @@ module amiga_sdram (
                             default: ;
                         endcase
                         since_refresh <= '0;
-                    end else if (rom_req) begin
-                        second <= S_ROM;
-                        activate(rom_addr, 1'b0, 2'b11);
+                    end else if (cpu_req) begin
+                        second <= S_CPU;
+                        activate(cpu_addr, cpu_we, cpu_be);
                     end else if (refresh_due) begin
                         command <= C_REF;
                         since_refresh <= '0;
                     end else if (io_req) begin
                         second <= S_IO;
-                        activate(io_addr, io_we, io_be);
+                        activate(io_addr, 1'b1, io_be);
                     end
                 end
                 default: ;
@@ -147,7 +148,6 @@ module amiga_sdram (
     // Two clocks after a READ is on the pins, in the middle of the phase.
     always_ff @(negedge clk) begin
         if (phase == 3'd5) ram_rdata <= dq_i;
-        if (phase == 3'd1 && second == S_ROM) rom_rdata <= dq_i;
-        if (phase == 3'd1 && second == S_IO)  io_rdata <= dq_i;
+        if (phase == 3'd1 && second == S_CPU && !write) cpu_rdata <= dq_i;
     end
 endmodule

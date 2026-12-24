@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 `include "fes_computer.vh"
-// The Amiga behind fes.computer 1.0 with fes.fabric.firmware-upload: the
+// The Amiga behind fes.computer 1.1 with fes.fabric.firmware-upload: the
 // machine and its 68000, their memories in one SDRAM chip, the host's mailbox,
-// keyboard, mouse and pads, and the picture and sound for the board wrapper,
-// which owns the clocks, the host's bus and HDMI.
+// keyboard, mouse and pads, disks in the host's memory, and the picture and
+// sound for the board wrapper, which owns the clocks, the host's bus and HDMI.
 //
 // Everything runs on the machine's clock, 28.375 MHz PAL or 28.636 MHz NTSC,
 // the SDRAM included, so memory slots and chip bus slots stand still against
 // each other.
 //
-// FLOPPY = 1 puts the host's media unit 0 in DF0 as an ADF of 901,120 bytes.
-// fes.computer has no interface for an Amiga disk yet, so it borrows the Atari
-// ST one and is for simulation only: a package must not claim that interface.
+// The hard disk is fes.media.ata-disk, served by fes.fabric.de25-ata-paged.
+// FLOPPY = 1 adds DF0 and DF1 for ADF images, as units 1 and 2 of the same Disk
+// operations. fes.computer has no interface that names them yet, so the host
+// can't know of them and this is for simulation only.
 module fes_amiga_core
     import amiga_board_pkg::*;
 #(
@@ -44,6 +45,14 @@ module fes_amiga_core
     input  logic [15:0]  display_response_data,
     input  logic         display_quiesced,
 
+    // The disks' accesses to the host's window (amiga_disk_link).
+    output logic         window_req, window_we,
+    output logic [27:4]  window_addr,
+    output logic [15:0]  window_be,
+    output logic [127:0] window_wdata,
+    input  logic         window_done,
+    input  logic [127:0] window_rdata,
+
     output logic         sdram_clk, sdram_cke, sdram_cs_n, sdram_ras_n, sdram_cas_n, sdram_we_n,
     output logic [1:0]   sdram_ba, sdram_dqm,
     output logic [12:0]  sdram_a,
@@ -52,7 +61,6 @@ module fes_amiga_core
     input  logic [15:0]  sdram_dq_i
 );
     localparam logic [31:0] FIRMWARE_BYTES = 32'd262144;     // Kickstart 1.2 and 1.3
-    localparam logic [31:0] ADF_BYTES = 32'd901120;          // 80 cylinders, 2 sides, 11 sectors
 
     // Host. ------------------------------------------------------------------------
     logic [31:0] mailbox_gpo, mailbox_gpi;
@@ -69,30 +77,27 @@ module fes_amiga_core
     logic [15:0]  pads;
     logic         mouse_valid;
     logic signed [15:0] mouse_dx, mouse_dy;
-    logic [1:0]   mouse_buttons, media_enable, unit0_state;
-    logic [19:0]  media_addr, copy_addr;
-    logic [15:0]  media_data;
-    logic         media_ready, media_busy, media_changed, media_frozen, copy_req, copy_ready;
-    logic [7:0]   copy_data;
+    logic [1:0]   mouse_buttons;
+    logic         storage_request, storage_response_valid, storage_response_error;
+    logic [6:0]   storage_opcode;
+    logic [7:0]   storage_index;
+    logic [15:0]  storage_argument, storage_response_data;
     fes_computer_mailbox_core #(
         .ENABLE_KEYBOARD(1), .ENABLE_PORTS(1), .ENABLE_AUDIO(1), .ENABLE_MOUSE(1),
-        .ENABLE_ATARI_ST_FLOPPY(FLOPPY), .ENABLE_ATARI_ST_FLOPPY_WRITE(FLOPPY),
-        .ENABLE_MEDIA_BACKPRESSURE(1), .MEDIA_AW(20), .ENABLE_SESSION_DISPLAY(1), .ENABLE_HPS_DDR_WINDOW(1),
-        .UNIT0_MIN(ADF_BYTES), .UNIT0_MAX(ADF_BYTES)
+        .ENABLE_ATA_DISK(1), .ENABLE_SESSION_DISPLAY(1), .ENABLE_HPS_DDR_WINDOW(1)
     ) gp_mailbox (
         .clk, .gpo(mailbox_gpo), .build_id(BUILD_ID), .gpi(mailbox_gpi), .exec_reset,
         .keyboard_rows(keyboard), .controller_buttons(pads),
         .mouse_valid, .mouse_dx, .mouse_dy, .mouse_buttons, .mouse_ready(1'b1),
-        .media_write_addr(media_addr), .media_write_data(media_data), .media_write_enable(media_enable),
-        .media_write_unit(), .media_write_ready(media_ready), .media_write_busy(media_busy), .media_changed,
-        .media_reset(1'b0), .media_frozen, .media_read_req(copy_req), .media_read_addr(copy_addr),
-        .media_read_ready(copy_ready), .media_read_data(copy_data),
+        .media_write_addr(), .media_write_data(), .media_write_enable(), .media_write_unit(),
+        .media_write_ready(1'b1), .media_write_busy(1'b0), .media_changed(1'b0), .media_reset(1'b0), .media_frozen(),
+        .media_read_req(), .media_read_addr(), .media_read_ready(1'b0), .media_read_data(8'd0),
         .save_ready(1'b0), .save_busy(1'b0), .save_size(15'd0),
-        .unit0_state, .unit0_size(), .unit1_state(), .unit1_size(),
+        .unit0_state(), .unit0_size(), .unit1_state(), .unit1_size(),
         .display_request, .display_opcode, .display_index, .display_argument,
         .display_response_valid, .display_response_error, .display_response_data, .display_quiesced,
-        .storage_request(), .storage_opcode(), .storage_index(), .storage_argument(),
-        .storage_response_valid(1'b0), .storage_response_error(1'b0), .storage_response_data(16'd0),
+        .storage_request, .storage_opcode, .storage_index, .storage_argument,
+        .storage_response_valid, .storage_response_error, .storage_response_data,
         .execution_accepted());
 
     // Resets. ----------------------------------------------------------------------
@@ -120,10 +125,14 @@ module fes_amiga_core
     logic        ram_req, ram_we, rom_req;
     logic [1:0]  ram_be;
     logic [19:1] ram_addr, rom_addr;
-    logic [15:0] ram_wdata, ram_rdata, rom_rdata;
-    logic        drive_req, drive_we, drive_ack;
-    logic [18:0] drive_addr [1];
-    logic [15:0] drive_wdata [1], drive_rdata;
+    logic [15:0] ram_wdata, ram_rdata, cpu_memory;           // cpu_memory: ROM and fast RAM
+    logic        exp_sel, exp_ready, exp_int2_n, fast_req, fast_we;
+    logic [15:0] exp_rdata, fast_wdata;
+    logic [1:0]  fast_be;
+    logic [22:1] fast_addr;
+    logic [1:0]  drive_in, drive_protect, drive_req, drive_we, drive_ack, drive_writing;
+    logic [18:0] drive_addr [2];
+    logic [15:0] drive_wdata [2], drive_rdata;
     logic [11:0] rgb;
     logic [9:0]  video_x;
     logic [8:0]  video_y;
@@ -133,16 +142,16 @@ module fes_amiga_core
     logic [1:0]  fire0_n, fire1_n;
     logic [7:0]  no_paddles [4];
     always_comb for (int i = 0; i < 4; i++) no_paddles[i] = 8'hFF;
-    a500_machine machine (
+    a500_machine #(.DRIVES(2)) machine (
         .clk, .rst(machine_reset), .ntsc(NTSC), .slow_ram(1'b1), .ext_rom(1'b0), .phase,
         .cpu_clk_en_p, .cpu_clk_en_n, .cpu_reset_in_n, .cpu_halt_in_n, .cpu_reset_out, .cpu_addr, .cpu_as_n,
         .cpu_uds_n, .cpu_lds_n, .cpu_rw, .cpu_fc, .cpu_dout, .cpu_din, .cpu_dtack_n, .cpu_berr_n, .cpu_vpa_n,
         .cpu_vma_n, .cpu_e, .cpu_ipl_n,
-        .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr, .rom_rdata,
-        .exp_sel(1'b0), .exp_ready(1'b0), .exp_rdata(16'h0000), .exp_int2_n(1'b1), .exp_int6_n(1'b1),
-        .fd_disk_in(FLOPPY && unit0_state == 2'(`FES_COMPUTER_MEDIA_STATE_READY)), .fd_protect(media_frozen),
-        .fd_req(drive_req), .fd_we(drive_we), .fd_addr(drive_addr), .fd_wdata(drive_wdata), .fd_ack(drive_ack),
-        .fd_rdata(drive_rdata), .fd_written(), .fd_led(),
+        .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr,
+        .rom_rdata(cpu_memory), .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n, .exp_int6_n(1'b1),
+        .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req), .fd_we(drive_we),
+        .fd_addr(drive_addr), .fd_wdata(drive_wdata), .fd_ack(drive_ack), .fd_rdata(drive_rdata),
+        .fd_writing(drive_writing), .fd_led(),
         .rgb, .hsync_n(), .vsync_n(), .csync_n(), .hblank(), .vblank(), .long_field(), .video_x, .video_y,
         .audio_l(audio_left), .audio_r(audio_right), .power_led(),
         .key_valid, .key_code, .key_up, .key_ready, .caps_led(), .joy0_n, .joy1_n, .fire0_n, .fire1_n,
@@ -166,33 +175,71 @@ module fes_amiga_core
         .frame_done(cap_frame_done), .frame_width(cap_frame_width), .frame_height(cap_frame_height),
         .frame_beats(cap_frame_beats));
 
-    // The host may take a copy of a disk that the Amiga has written, once no word
-    // has been written for 2.3 ms. A track's sectors follow each other within
-    // 1 ms, so a copy never holds half a track.
-    logic [15:0] written_ago;
-    assign media_changed = drive_ack && drive_we;
-    assign media_busy    = written_ago != '1;
-    always_ff @(posedge clk)
-        if (machine_reset)      written_ago <= '1;
-        else if (media_changed) written_ago <= '0;
-        else if (media_busy)    written_ago <= written_ago + 16'd1;
+    // Expansion: a hard disk, if the host has one, on a controller of its own. The
+    // machine then gets 8 MiB of fast RAM too, for what starts from it; without a
+    // disk it is a plain A500, as games on floppies expect.
+    logic        ide_rd, ide_wr, ide_irq, hard_req, hard_we, hard_done, hard_error, hard_fenced, hard_busy, hard_written;
+    logic [1:0]  ide_cs_n;
+    logic [2:0]  ide_addr;
+    logic [15:0] ide_wdata, ide_rdata;
+    logic [27:0] hard_lba;
+    logic [7:0]  sector_addr;
+    logic        sector_we;
+    logic [15:0] sector_wdata, sector_rdata;
+    logic [2:0]  present, verify, verify_done, frozen;
+    logic        verify_ok;
+    logic [31:0] sectors, crc [2];
+    logic [15:0] cylinders;
+    logic [4:0]  heads;
+    logic [5:0]  spt;
+    logic [1:0]  protect;
+    wire expansion_reset = machine_reset || !cpu_reset_in_n || cpu_reset_out;
+    zorro expansion (
+        .clk, .rst(expansion_reset), .phase, .fast_ram({2{present[0]}}), .disk(present[0]), .cpu_addr, .cpu_as_n,
+        .cpu_uds_n, .cpu_lds_n, .cpu_rw, .cpu_dout, .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n,
+        .fast_req, .fast_we, .fast_be, .fast_addr, .fast_wdata, .fast_rdata(cpu_memory),
+        .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata, .ide_irq);
+    ata_drive hard_disk (
+        .clk, .rst(expansion_reset), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata, .ide_irq, .led(),
+        .present(present[0]), .sectors, .cylinders, .heads, .spt, .disk_req(hard_req), .disk_we(hard_we),
+        .disk_lba(hard_lba), .disk_done(hard_done), .disk_error(hard_error), .buf_addr(sector_addr),
+        .buf_we(sector_we), .buf_wdata(sector_wdata), .buf_rdata(sector_rdata), .frozen(frozen[0]),
+        .fenced(hard_fenced));
+
+    // Disks. -----------------------------------------------------------------------
+    assign drive_in      = FLOPPY ? present[2:1] : 2'b00;
+    assign drive_protect = protect | frozen[2:1];
+    amiga_disks #(.FLOPPY(FLOPPY)) disks (
+        .clk, .rst(!memory_reset_n), .request(storage_request), .opcode(storage_opcode), .index(storage_index),
+        .argument(storage_argument), .response_valid(storage_response_valid),
+        .response_error(storage_response_error), .response_data(storage_response_data), .held(exec_reset),
+        .present, .sectors, .cylinders, .heads, .spt, .protect, .verify, .crc, .verify_done, .verify_ok, .frozen,
+        .fenced({~drive_writing, hard_fenced}), .busy({drive_req & drive_we, hard_busy}),
+        .written({drive_ack & drive_we, hard_written}));
+    amiga_disk_link link (
+        .clk, .rst(!memory_reset_n), .verify, .crc, .verify_done, .verify_ok, .hard_busy, .hard_written,
+        .disk_req(hard_req), .disk_we(hard_we), .disk_lba(hard_lba), .disk_done(hard_done), .disk_error(hard_error),
+        .buf_addr(sector_addr), .buf_we(sector_we), .buf_wdata(sector_wdata), .buf_rdata(sector_rdata),
+        .drive_req, .drive_we, .drive_addr, .drive_wdata, .drive_ack, .drive_rdata,
+        .req(window_req), .we(window_we), .addr(window_addr), .be(window_be), .wdata(window_wdata),
+        .done(window_done), .rdata(window_rdata));
 
     // Memory. ----------------------------------------------------------------------
-    logic        io_req, io_we, io_ack;
+    logic        io_req, io_ack;
     logic [1:0]  io_be;
     logic [24:0] io_addr;
-    logic [15:0] io_wdata, io_rdata;
-    amiga_store store (
+    logic [15:0] io_wdata;
+    amiga_firmware kickstart (
         .clk, .rst(!memory_reset_n), .firmware_addr, .firmware_data, .firmware_enable, .firmware_ready,
-        .media_addr, .media_data, .media_enable, .media_ready, .copy_req, .copy_addr, .copy_ready, .copy_data,
-        .drive_req, .drive_we, .drive_addr(drive_addr[0]), .drive_wdata(drive_wdata[0]), .drive_ack, .drive_rdata,
-        .req(io_req), .we(io_we), .be(io_be), .addr(io_addr), .wdata(io_wdata), .ack(io_ack), .rdata(io_rdata));
-    // A 256 KiB Kickstart shows twice in the 512 KiB at F80000.
+        .req(io_req), .be(io_be), .addr(io_addr), .wdata(io_wdata), .ack(io_ack));
+    // A 256 KiB Kickstart shows twice in the 512 KiB at F80000. The CPU asks for
+    // the ROM or for fast RAM, never for both.
     amiga_sdram memory (
         .clk, .rst(!memory_reset_n), .phase, .ready(memory_ready),
         .ram_req, .ram_we, .ram_be, .ram_addr(RAM_BASE + {6'd0, ram_addr}), .ram_wdata, .ram_rdata,
-        .rom_req, .rom_addr(ROM_BASE + {6'd0, rom_addr[19], 1'b0, rom_addr[17:1]}), .rom_rdata,
-        .io_req, .io_we, .io_be, .io_addr, .io_wdata, .io_ack, .io_rdata,
+        .cpu_req(rom_req || fast_req), .cpu_we(fast_req && fast_we), .cpu_be(fast_req ? fast_be : 2'b11),
+        .cpu_addr(fast_req ? FAST_BASE + 25'(fast_addr) : ROM_BASE + {6'd0, rom_addr[19], 1'b0, rom_addr[17:1]}),
+        .cpu_wdata(fast_wdata), .cpu_rdata(cpu_memory), .io_req, .io_be, .io_addr, .io_wdata, .io_ack,
         .cs_n(sdram_cs_n), .ras_n(sdram_ras_n), .cas_n(sdram_cas_n), .we_n(sdram_we_n), .ba(sdram_ba),
         .dqm(sdram_dqm), .a(sdram_a), .dq_o(sdram_dq_o), .dq_oe(sdram_dq_oe), .dq_i(sdram_dq_i));
     assign sdram_clk = ~clk;

@@ -27,7 +27,7 @@ module floppy_drive #(
     output logic [15:0] mem_wdata,
     input  logic        mem_ack,
     input  logic [15:0] mem_rdata,
-    output logic        track_written     // one clock per sector stored
+    output logic        writing           // a track is on its way in
 );
     localparam logic [12:0] TRACK_WORDS = 13'd6334, SECTOR_WORDS = 13'd544;
     localparam logic [20:0] SPIN_UP = 21'd1773447;     // 500 ms in colour clocks
@@ -183,7 +183,7 @@ module floppy_drive #(
     logic [7:0]  wstore_i;
     logic [15:0] wstore_d;
     always_ff @(posedge clk) begin
-        wstore <= 1'b0; track_written <= 1'b0;
+        wstore <= 1'b0;
         if (rst || !wr_gate) begin
             wcell <= '0; wseen <= 1'b0; wsync <= 1'b0; wsh <= '0; wbit <= '0; woff <= '0; wsector <= '1;
             wstore_i <= '0; wstore_d <= '0; info_lo <= '0;
@@ -197,7 +197,6 @@ module floppy_drive #(
                     if (wdata_even && wsector < 4'd11) begin
                         wstore <= 1'b1; wstore_i <= widx;
                         wstore_d <= {buf_q[14:0], 1'b0} & 16'hAAAA | (wsh_next & 16'h5555);
-                        track_written <= widx == 8'd255;
                     end
                     if (woff == 10'd539) wsync <= 1'b0;
                 end
@@ -220,6 +219,7 @@ module floppy_drive #(
     assign buf_wa = wr_gate ? widx : load_n[7:0];
     assign buf_d  = wr_gate ? wsh_next : mem_rdata;
     wire can_write = !write_protect && formatted;
+    assign writing = wr_gate && turning;
     always_ff @(posedge clk) begin
         if (rst) begin
             load_n <= 9'd256; load_busy <= 1'b0; sum <= '0; mem_req <= 1'b0; mem_we <= 1'b0;

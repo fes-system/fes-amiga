@@ -773,12 +773,102 @@ static u16 test_drive(void) {
     return count == 11 && near(rpm, 300, 6);
 }
 
+// Expansion boards. The first one without an address answers at E80000, a nibble
+// at a time. Fast RAM goes to 200000, our disk controller to E90000, and any
+// other board is told to be quiet.
+#define SLOT(offset) (*(volatile u8 *)(0xe80000 + (offset)))
+static u8 board_byte(u16 offset) { return (SLOT(offset) & 0xf0) | SLOT(offset + 2) >> 4; }
+static u8 megabytes, controller;
+static void configure_boards(void) {
+    static u16 done;                                // they keep their addresses until RESET
+    if (done) return;
+    done = 1;
+    for (u16 i = 0; i < 8; i++) {
+        const u8 type = board_byte(0x00), product = ~board_byte(0x04);
+        const u16 manufacturer = ~(board_byte(0x10) << 8 | board_byte(0x14));
+        // An empty bus gives itself away: zeros in reserved bytes read as ones, and nobody is manufacturer 0.
+        if ((type & 0xc0) != 0xc0 || board_byte(0x0c) != 0xff || board_byte(0x38) != 0xff || !manufacturer) return;
+        if (type & 0x20 && !megabytes) {
+            const u16 size = type & 7;
+            megabytes = size == 0 ? 8 : size == 7 ? 4 : size == 6 ? 2 : 0;
+            SLOT(0x4a) = 0; SLOT(megabytes ? 0x48 : 0x4c) = 0x20;
+        } else if (manufacturer == 2011 && product == 81) { controller = 1; SLOT(0x4a) = 0x90; SLOT(0x48) = 0xe0; }
+        else SLOT(0x4c) = 0;
+    }
+}
+
+static u16 test_fast_ram(void) {
+    volatile u32 *const m = (volatile u32 *)0x200000;
+    const u32 longs = (u32)megabytes << 18;
+    u32 bad = 0;
+    if (!longs) { add("none"); return ABSENT; }
+    m[0] = 0;                                       // the address lines
+    for (u32 i = 1; i < longs; i <<= 1) m[i] = ~i;
+    for (u32 i = 1; i < longs; i <<= 1) if (m[i] != ~i || m[0]) bad = 0x200000 + 4 * i;
+    for (u32 i = 1; i < 0x800; i++) m[i] = i * 0x01020305;
+    for (u32 i = 1; i < 0x800; i++) if (m[i] != i * 0x01020305) bad = 0x200000 + 4 * i;
+    m[0] = 0x12345678; ((volatile u8 *)m)[1] = 0xab; ((volatile u8 *)m)[2] = 0xcd;
+    if (m[0] != 0x12abcd78) bad = 0x200000;
+    if (bad) { add("bad at "); add_hex(bad, 6); } else { add_dec(megabytes); add(" MB"); }
+    return !bad;
+}
+
+// The drive's registers are bytes at even addresses; the sectors' bytes come in
+// the order that they have on the disk.
+#define ATA(offset) (*(volatile u8 *)(0xe98000 + (offset)))
+#define ATA_DATA (*(volatile u16 *)0xe98000)
+#define ATA_IRQ (*(volatile u16 *)0xe9c000)
+enum { ATA_COUNT = 0x08, ATA_LBA = 0x0c, ATA_DEVICE = 0x18, ATA_COMMAND = 0x1c, ATA_STATUS = 0x1c, ATA_CONTROL = 0x1018 };
+// Waits until the drive is done, and for its interrupt. Returns 0 if that never comes or the drive reports an error.
+static u16 ata_step(u8 expected) {
+    const u32 t = now();
+    while (!(ATA_IRQ & 0x8000)) if (now() - t > 700000) return 0;
+    REG(INTREQ) = PORTS;                            // the interrupt stays until the status is read
+    const u16 asked = REG(INTREQR) & PORTS;
+    const u8 status = ATA(ATA_STATUS);
+    return asked && !(ATA_IRQ & 0x8000) && (status & 0x89) == expected;
+}
+static void ata_command(u32 sector, u8 command) {
+    ATA(ATA_DEVICE) = 0xe0 | sector >> 24; ATA(ATA_COUNT) = 1;
+    ATA(ATA_LBA) = sector; ATA(ATA_LBA + 4) = sector >> 8; ATA(ATA_LBA + 8) = sector >> 16;
+    ATA(ATA_COMMAND) = command;
+}
+static u16 ata_read(u32 sector, u8 command, u16 *to) {
+    ata_command(sector, command);
+    if (!ata_step(0x08)) return 0;
+    for (u16 i = 0; i < 256; i++) to[i] = ATA_DATA;
+    return 1;
+}
+// Writes only what it has just read, so the disk stays as it was.
+static u16 test_hard_disk(void) {
+    u16 *const first = (u16 *)WORK, *const again = (u16 *)(WORK + 0x200), ok = 0;
+    if (!controller) { add("none"); return ABSENT; }
+    irq_off();
+    ATA(ATA_CONTROL) = 0; ATA_IRQ = 0x8000;
+    if (ata_read(0, 0xec, first)) {                 // IDENTIFY DEVICE, in the PC's byte order
+        const u16 low = first[60] << 8 | first[60] >> 8, high = first[61] << 8 | first[61] >> 8;
+        const u32 sectors = (u32)high << 16 | low, last = sectors - 1;
+        add_dec(sectors >> 11); add(" MB");
+        ok = ata_read(last, 0x20, first);
+        if (ok) {
+            ata_command(last, 0x30);
+            while ((ATA(ATA_CONTROL) & 0x88) != 0x08) {}
+            for (u16 i = 0; i < 256; i++) ATA_DATA = first[i];
+            ok = ata_step(0x00) && ata_read(last, 0x20, again) && same(first, again, 256);
+        }
+    }
+    ATA_IRQ = 0; REG(INTREQ) = PORTS;
+    irq_on();
+    return ok;
+}
+
 static const struct { const char *name; u16 (*run)(void); } tests[] = {
     {"ROM", test_rom}, {"Chip RAM", test_chip_ram}, {"Slow RAM", test_slow_ram}, {"68000", test_processor},
     {"Beam", test_frame}, {"Interrupts", test_interrupts}, {"CIA timers", test_timers}, {"CIA events", test_events},
     {"Copper", test_copper}, {"Blitter areas", test_blits}, {"Blitter lines", test_lines},
     {"Blitter speed", test_blit_speed}, {"Collisions", test_display}, {"Audio DMA", test_audio},
-    {"Serial port", test_serial}, {"Floppy drive", test_drive}};
+    {"Serial port", test_serial}, {"Floppy drive", test_drive},
+    {"Fast RAM", test_fast_ram}, {"Hard disk", test_hard_disk}};
 enum { TESTS = sizeof tests / sizeof tests[0] };
 
 // After the tests. ---------------------------------------------------------------------------------------------
@@ -848,6 +938,7 @@ int main(void) {
     REG(INTREQ) = 0x7fff; REG(INTENA) = 0xc000 | VERTB | PORTS | EXTER;
     irq_on();
     measure_lags();
+    configure_boards();
 
     show(1, 0, WHITE, "Cycle-accurate Amiga 500 with a 68000 and the original chip set");
     begin(); add("\r\nFES A500 diagnostic, "); add(ntsc ? "NTSC\r\n" : "PAL\r\n"); send(line);
@@ -855,7 +946,7 @@ int main(void) {
         u16 failed = 0;
         for (u16 i = 0; i < TESTS; i++) {
             static const char *const words[3] = {"FAIL", "OK  ", "-   "};
-            const u16 x = i < 8 ? 1 : 41, y = 2 + (i & 7);
+            const u16 x = (i < 16 ? i < 8 : i == 16) ? 1 : 41, y = i < 16 ? 2 + (i & 7) : 10;
             show(x, y, WHITE, tests[i].name); show(x + 34, y, WHITE, "... ");
             begin();
             const u16 result = tests[i].run();

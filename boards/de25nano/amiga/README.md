@@ -19,7 +19,10 @@ each: `fes.amiga` (model `a500-pal`) and `fes.amiga-ntsc` (model `a500-ntsc`).
 | `fes_de25_amiga_standard.sv` | The component for Platform Designer: clocks, host window, HDMI scanout. Follows the Atari ST's |
 | `fes_amiga_core.sv` | The machine, its 68000 and everything below, on the machine clock |
 | `amiga_sdram.sv` | The machine's memories in one SDRAM chip |
-| `amiga_store.sv` | Kickstart and disk images on their way into and out of that chip |
+| `amiga_firmware.sv` | The Kickstart on its way into that chip |
+| `amiga_disks.sv` | The host's Disk operations: what is in each drive |
+| `amiga_disk_link.sv` | The disks' data between the machine and the host's memory |
+| `amiga_window.sv` | Picture, sound and disks on the one way into the host's memory |
 | `amiga_picture.sv` | The visible part of the picture, as RGB565 for FES's capture |
 | `amiga_input.sv` | Keyboard, mouse and two pads on the A500's connectors |
 | `model_clocks.py`, `machine_pll_*.ip` | The two clocks |
@@ -31,9 +34,10 @@ and exactly 28.636364 MHz for NTSC. The SDRAM uses it too. The host's side runs 
 100 MHz and HDMI at 74.25 MHz; everything that crosses is in FES's shared modules.
 
 **Memory.** Every chip-bus slot has an SDRAM access of its own at a fixed place, so
-nothing else can delay the machine. A second access per slot serves the ROM,
-refresh and the images. Chip and slow RAM take the first MiB, the ROMs the second
-and DF0's image the third.
+nothing else can delay the machine. A second access per slot serves the ROM, fast
+RAM, refresh and the Kickstart's upload. Chip and slow RAM take the first MiB, the
+ROM the second, and fast RAM 8 MiB from the ninth on. Disk images stay in the
+host's memory.
 
 **Kickstart.** The host uploads 256 KiB, the size of 1.2 and 1.3, before it
 releases the machine. The package contains no ROM.
@@ -46,10 +50,16 @@ and the Menu key doubles as the right Amiga key. Ctrl and both Amiga keys reset
 the machine. The first pad is a joystick in port 2. The second takes port 1 from
 the mouse when it is pressed, and the next mouse movement gives it back.
 
-**Floppy.** The core can read and write DF0 in SDRAM, but FES has no media
-interface that fits an ADF: the Atari ST's ends at 839,680 bytes and an ADF has
-901,120. So packages are built with `FLOPPY = 0` and cannot load anything. The
-NTSC simulation runs with `FLOPPY = 1` and borrows the ST's interface.
+**Hard disk.** `fes.media.ata-disk`, served sector by sector through FES's paged
+window. With a disk the machine gets the [controller](../../../cores/fes-amiga/README.md#hard-disk)
+and 8 MiB of fast RAM, for what starts from it. Without one it is a plain A500, as
+games on floppies expect. The disk goes in while the machine is held. It needs
+Kickstart 1.3 or later.
+
+**Floppy.** DF0 and DF1 read and write their ADF in the host's memory, but FES has
+no media interface that fits an ADF: the Atari ST's ends at 839,680 bytes and an
+ADF has 901,120. So packages are built with `FLOPPY = 0`, without the drives'
+units. The NTSC simulation runs with `FLOPPY = 1`.
 
 ## Run
 
@@ -67,11 +77,12 @@ make -C boards/de25nano/amiga build MODEL=a500-pal QUARTUS_ROOTDIR=/absolute/alt
 ```
 
 `sim` checks the memory controller against FES's SDRAM chip model with its
-timing, then the input mapping, then the whole component. That last bench plays the
+timing, the way of the disks' data under random load, the input mapping, and then
+the whole component. That last bench plays the
 host: it uploads the open diagnostic ROM through the mailbox, releases the
 machine, and compares every picture and every sound sample that arrives in the
-host's memory with what the machine sent. The NTSC run also puts a disk in, lets
-the diagnostic read it, and reads it back.
+host's memory with what the machine sent. It serves a hard disk, which the
+diagnostic reads and writes, and in the NTSC run a floppy as well.
 
 ## Open
 

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Simulations of the FES Amiga chipset. Run from anywhere: make -C <this directory> TARGET
 #   test       lint, chips, ata and machine; needs only Verilator and a C++ compiler
-#   lint       Verilator lint of the machine
+#   lint       Verilator lint of the machine, the hard disk and the expansion boards
 #   chips      each chip against software models, as a PAL and an NTSC machine (chips_tb.cpp)
 #   ata        the hard disk behind a driver's bus cycles (ata_tb.cpp)
-#   machine    the diagnostic ROM on the whole machine with the FES 68000 (machine_tb.cpp)
+#   machine    the diagnostic ROM on the whole machine with the FES 68000, on the NTSC
+#              one with fast RAM and a hard disk (machine_tb.cpp)
 #   vats       the test disks of vAmigaTS against the vAmiga emulator's pictures (vats.py):
 #              make vats VATS=<a clone of vAmigaTS> [PATTERNS='Copper/ bltint']
 #              Takes half an hour, and also needs Python and a 68000 assembler
@@ -33,6 +34,7 @@ test: lint chips ata machine
 lint:
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a500_machine $(CHIPS)
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module ata_drive $(RTL)/ata_drive.sv
+	$(VERILATOR) --lint-only $(WARNINGS) --top-module zorro $(RTL)/zorro.sv $(RTL)/disk_rom.sv
 
 $(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bus.h models.h
 	@mkdir -p $(BUILD)
@@ -62,7 +64,7 @@ $(BUILD)/machine/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv machine_tb.cpp b
 		$(abspath machine_tb.cpp) > $(BUILD)/machine.log || { tail -40 $(BUILD)/machine.log; exit 1; }
 
 machine: $(BUILD)/machine/Va500_sim_top
-	@for run in '--expect 48f04905' '--ntsc --expect 49bf0ae5'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
+	@for run in '--expect d2e4485f' '--ntsc --fast 8 --hdf noise --expect 809ad93d'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
 		| xargs -P $(JOBS) -L 1 $<
 
 $(BUILD)/vats/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv vats_tb.cpp

@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Where things live in the first SDRAM chip, in halfwords.
+// Where things live in the first SDRAM chip, in halfwords, and in the window
+// of its memory that the host grants, in bytes.
 package amiga_board_pkg;
     localparam logic [24:0] RAM_BASE  = 25'h000_0000;   // 512 KiB chip RAM, then 512 KiB slow RAM
     localparam logic [24:0] ROM_BASE  = 25'h008_0000;   // F80000-FFFFFF, then E00000-E7FFFF
-    localparam logic [24:0] DISK_BASE = 25'h010_0000;   // DF0's image, up to 1 MiB
+    localparam logic [24:0] FAST_BASE = 25'h040_0000;   // 8 MiB of fast RAM
+
+    // The disks are units of the host's Disk operations: the hard disk is unit 0,
+    // DF0 unit 1 and DF1 unit 2. A floppy's image lies in the window as a whole.
+    localparam logic [27:0] FLOPPY_BASE = 28'h180_0000, FLOPPY_STRIDE = 28'h040_0000;
+    localparam logic [10:0] ADF_SECTORS = 11'd1760;     // 80 cylinders, 2 sides, 11 sectors
 endpackage

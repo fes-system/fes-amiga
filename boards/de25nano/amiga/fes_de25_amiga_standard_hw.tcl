@@ -29,8 +29,9 @@ foreach file {fes_firmware_upload.v fes_computer_mailbox.v fes_de25_min_session_
     m68000_pkg.sv m68000_ucode.sv m68000_decode.sv m68000_alu.sv m68000_muldiv.sv m68000_bus.sv m68000.sv
     amiga_pkg.sv agnus_beam.sv agnus_copper.sv agnus_blitter.sv agnus.sv denise.sv
     paula_audio.sv paula_disk.sv paula.sv cia8520.sv gary.sv a500_keyboard.sv floppy_drive.sv
-    a500_audio.sv a500_machine.sv
-    amiga_board_pkg.sv amiga_sdram.sv amiga_store.sv amiga_picture.sv amiga_input.sv fes_amiga_core.sv} {
+    a500_audio.sv a500_machine.sv ata_drive.sv disk_rom.sv zorro.sv
+    amiga_board_pkg.sv amiga_sdram.sv amiga_firmware.sv amiga_picture.sv amiga_input.sv amiga_disks.sv
+    amiga_disk_link.sv amiga_window.sv fes_amiga_core.sv} {
     add_fileset_file $file SYSTEM_VERILOG PATH $file
 }
 foreach file {fes_de25_computer.vh fes_de25_scanout.vh fes_de25_hps_window.vh} {
@@ -38,7 +39,8 @@ foreach file {fes_de25_computer.vh fes_de25_scanout.vh fes_de25_hps_window.vh} {
 }
 # Portable shared RTL includes these by basename, so Platform Designer has to put
 # them beside that RTL, not in generated/.
-foreach file {fes_computer.vh fes_application.vh fes_display_plane.vh fes_firmware_upload.vh} {
+foreach file {fes_computer.vh fes_application.vh fes_display_plane.vh fes_firmware_upload.vh
+    fes_de25_ata_paged.vh} {
     add_fileset_file $file VERILOG_INCLUDE PATH generated/$file
 }
 foreach {clock port reset reset_port} {clk_sys clk_sys system_reset reset_n pixel_clk pixel_clk pixel_reset pixel_reset_n

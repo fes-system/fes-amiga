@@ -59,7 +59,7 @@ module a500_machine
     output logic [15:0]       fd_wdata [DRIVES],
     input  logic [DRIVES-1:0] fd_ack,
     input  logic [15:0]       fd_rdata,
-    output logic [DRIVES-1:0] fd_written, fd_led,
+    output logic [DRIVES-1:0] fd_writing, fd_led,
 
     // Video: 12-bit RGB at up to 14 MHz per pixel. x counts 14 MHz pixels
     // from the start of Agnus's line.
@@ -242,7 +242,7 @@ module a500_machine
             .rd_n(d_rd_n[i]), .wr_pulse(dsk_wd), .wr_gate(dsk_wg && !dsk_ctl[3+i]), .led(fd_led[i]),
             .disk_in(fd_disk_in[i]), .write_protect(fd_protect[i]), .mem_req(fd_req[i]), .mem_we(fd_we[i]),
             .mem_addr(fd_addr[i]), .mem_wdata(fd_wdata[i]), .mem_ack(fd_ack[i]), .mem_rdata(fd_rdata),
-            .track_written(fd_written[i]));
+            .writing(fd_writing[i]));
     end
     assign chng_n   = &d_chng_n;
     assign wpro_n   = &d_wpro_n;
