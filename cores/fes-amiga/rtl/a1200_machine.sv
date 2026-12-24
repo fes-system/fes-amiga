@@ -8,7 +8,7 @@
 //
 //   000000-1FFFFF  chip RAM, 32 bits; the ROM replaces it while OVL is high
 //   200000-9FFFFF  whatever is in the trapdoor claims with exp_sel
-//   A00000-BFFFFF  CIAs, 16 bits: A when A12 is low, B when A13 is low
+//   BF0000-BFFFFF  CIAs, 16 bits: A when A12 is low, B when A13 is low
 //   DA0000-DAFFFF, DE1000-DE1FFF  Gayle (gayle.sv) and the IDE port, 16 bits
 //   DF0000-DFFFFF  custom registers, 16 bits
 //   E00000-E7FFFF  extension ROM if there is one
@@ -141,7 +141,7 @@ module a1200_machine
     wire low_2m   = cpu_addr[23:21] == 3'b000;
     wire is_chip  = low_2m && !ovl;
     wire is_reg   = cpu_addr[23:16] == 8'hDF;
-    wire is_cia   = cpu_addr[23:21] == 3'b101;
+    wire is_cia   = cpu_addr[23:16] == 8'hBF;
     wire is_ide   = cpu_addr[23:15] == {8'hDA, 1'b0};
     wire is_id    = cpu_addr[23:12] == 12'hDE1;
     wire is_gayle = cpu_addr[23:16] == 8'hDA || is_id;
@@ -269,15 +269,15 @@ module a1200_machine
     logic [7:0] ciaa_din, ciab_din, ciaa_dout, ciab_dout;
     wire        e_fall = e_cnt == 6'd39 && cck_end, e_rise = e_cnt == 6'd23;
     assign      cia_ack = cia_on && e_cnt >= 6'd35;
-    assign      cia_on  = ciaa_sel || ciab_sel;
     always_ff @(posedge clk)
-        if (chip_rst) begin {ciaa_sel, ciab_sel, cia_we, cia_done} <= '0; cia_rs <= '0; ciaa_din <= '0; ciab_din <= '0; end
+        if (chip_rst) begin {cia_on, ciaa_sel, ciab_sel, cia_we, cia_done} <= '0; cia_rs <= '0; ciaa_din <= '0; ciab_din <= '0; end
         else begin
             if (e_cnt == 6'd22 && sel_cia && !cia_done) begin
+                cia_on   <= 1'b1;                 // the cycle ends too if A12 and A13 select neither
                 ciaa_sel <= !cpu_addr[12]; ciab_sel <= !cpu_addr[13]; cia_done <= 1'b1;
                 cia_we   <= !cpu_rw; cia_rs <= cpu_addr[11:8];
                 ciaa_din <= cpu_dout[23:16]; ciab_din <= cpu_dout[31:24];
-            end else if (e_fall) begin ciaa_sel <= 1'b0; ciab_sel <= 1'b0; end
+            end else if (e_fall) {cia_on, ciaa_sel, ciab_sel} <= '0;
             if (cpu_as_n) cia_done <= 1'b0;
         end
 

@@ -228,7 +228,7 @@ if {$fast_memory} {
     # a1200_sdram.sv takes a word on the second rising edge after the chip sent it, 17.5 ns
     # later. The word after it must not come before that edge, which is the hold check
     # that a setup multicycle of 2 gives; 0 is its default, stated for the pair.
-    set sdram_capture [get_registers "${base}|core|*sdram|pin\[*\]"]
+    set sdram_capture [get_registers "${base}|core|*memory|pin\[*\]"]
     if {[get_collection_size $sdram_capture] != 16} {error "DE25 Amiga SDRAM capture registers changed"}
     set_multicycle_path -setup -end 2 -from [get_clocks DRAM_CLK] -to $sdram_capture
     set_multicycle_path -hold -end 0 -from [get_clocks DRAM_CLK] -to $sdram_capture

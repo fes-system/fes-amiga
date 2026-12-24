@@ -109,6 +109,12 @@ class Component(unittest.TestCase):
             self.assertTrue(re.search(r'\) %s \(\n|^    \w+ %s \(\n' % (name, name), self.wrapper, re.M), name)
 
 
+    def test_the_a1200s_capture_registers_are_the_ones_constrained(self):
+        name, register = re.search(r'\|core\|\*(\w+)\|(\w+)\\\[', (AMIGA / 'amiga-clocks.sdc').read_text()).groups()
+        self.assertRegex((AMIGA / 'fes_amiga_core.sv').read_text(), r'\ba1200_sdram %s \(' % name)
+        self.assertRegex((AMIGA / 'a1200_sdram.sv').read_text(), r'\blogic \[15:0\] %s;' % register)
+
+
 class Clocks(unittest.TestCase):
     # The colour carriers: 4.43361875 MHz * 32/5 and 315/88 MHz * 8.
     AMIGA_HZ = {'pal': Fraction(443361875, 100) * Fraction(32, 5), 'ntsc': Fraction(315_000_000, 88) * 8}

@@ -108,6 +108,9 @@ int main(int argc, char** argv) {
         copper(0xFFFF, 0xFFFE);
         std::vector<uint16_t> rom(1 << 18, 0xFFFF);
         const uint16_t program[] = {0x0000, 0x4000, 0x00F8, 0x0008,  // stack, start
+            // Empty places, and the CIAs' with neither of them selected, still end a cycle:
+            // tst.b $A03000; tst.b $BF3000; tst.b $600000
+            0x4A39, 0x00A0, 0x3000, 0x4A39, 0x00BF, 0x3000, 0x4A39, 0x0060, 0x0000,
             0x41F9, 0x00F8, 0x0100, 0x43F9, 0x00DF, 0xF000,          // lea table,a0; lea $DFF000,a1
             0x3018, 0x6B06, 0x3398, 0x0000, 0x60F6,                  // 1: move.w (a0)+,d0; bmi 2; move.w (a0)+,(a1,d0.w); bra 1
             0x60FE};                                                 // 2: bra 2
