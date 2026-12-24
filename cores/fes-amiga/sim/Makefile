@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Simulations of the FES Amiga chipset. Run from anywhere: make -C <this directory> TARGET
+#   test       lint, chips and machine; needs only Verilator, a C++ compiler and Python
+#   smoke      the same with fewer random cases
+#   lint       Verilator lint of the machine
+#   chips      each chip against software models, as a PAL and an NTSC machine (chips_tb.cpp)
+#   machine    the diagnostic ROM on the whole machine with the FES 68000 (machine_tb.cpp)
+VERILATOR ?= verilator
+BUILD ?= build
+JOBS ?= $(shell nproc)
+BLITS ?= 1500
+SCENES ?= 16
+
+RTL := ../rtl
+CHIPS := $(RTL)/amiga_pkg.sv $(filter-out $(RTL)/amiga_pkg.sv, $(wildcard $(RTL)/*.sv))
+CPU := $(addprefix $(RTL)/cpu68000/, m68000_pkg.sv m68000_ucode.sv m68000_decode.sv m68000_alu.sv \
+	m68000_muldiv.sv m68000_bus.sv m68000.sv)
+WARNINGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY
+# The simulation tops leave ports open and mix widths; the RTL is linted on its own.
+SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
+	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
+
+.PHONY: test smoke lint chips machine clean
+test: lint chips machine
+smoke:
+	$(MAKE) test BLITS=300 SCENES=5
+
+lint:
+	$(VERILATOR) --lint-only $(WARNINGS) --top-module a500_machine $(CHIPS)
+
+$(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bus.h models.h
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(SIMFLAGS) --Mdir $(BUILD)/chips tests.vlt $(CHIPS) a500_sim_top.sv $(abspath chips_tb.cpp) \
+		> $(BUILD)/chips.log || { tail -40 $(BUILD)/chips.log; exit 1; }
+
+# The runs are independent, so they share the processors.
+CHIP_RUNS := 'beam cia contention copper inputs memory' 'audio serial' disk keyboard '--count $(BLITS) blitter' \
+	'--count $(SCENES) --seed 1 display' '--count $(SCENES) --seed 1001 display'
+chips: $(BUILD)/chips/Va500_sim_top
+	@for tv in '' --ntsc; do for run in $(CHIP_RUNS); do echo "$$tv $$run"; done; done | xargs -P $(JOBS) -L 1 $<
+
+# The last picture shows what the diagnostic measured, so its checksum guards the
+# timing of the whole machine. It changes with the ROM: look at the new picture
+# (--picture FILE.ppm) before writing down the new number.
+$(BUILD)/machine/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv machine_tb.cpp bus.h models.h
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(SIMFLAGS) -DCPU_M68000 --Mdir $(BUILD)/machine $(CHIPS) $(CPU) a500_sim_top.sv \
+		$(abspath machine_tb.cpp) > $(BUILD)/machine.log || { tail -40 $(BUILD)/machine.log; exit 1; }
+
+machine: $(BUILD)/machine/Va500_sim_top
+	@for run in '--expect 48f04905' '--ntsc --expect 49bf0ae5'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
+		| xargs -P $(JOBS) -L 1 $<
+
+clean:
+	rm -rf $(BUILD)

@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds the diagnostic ROM: make -C <this directory> TARGET
+#   hex    a500_diag.hex, which is committed, so that simulations need no 68000 compiler
+#   rom    a500_diag.rom, 256 KB, to take the place of Kickstart
+CROSS ?= m68k-linux-gnu-
+PYTHON ?= python3
+BUILD ?= build
+CFLAGS := -m68000 -Os -std=gnu11 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-pic -no-pie -nostdlib \
+	--param=min-pagesize=0 -fno-tree-loop-distribute-patterns -fno-toplevel-reorder -Wall -Wextra -Wno-parentheses -Wno-main \
+	-Wl,-T,link.ld -Wl,--build-id=none -Wl,--no-warn-rwx-segments -Wl,-z,noexecstack
+
+.PHONY: hex rom clean
+hex: a500_diag.hex
+rom: $(BUILD)/a500_diag.rom
+
+$(BUILD)/a500_diag.bin: start.S main.c link.ld font.txt mkfont.py Makefile
+	@mkdir -p $(BUILD)
+	$(PYTHON) mkfont.py font.txt > $(BUILD)/font.h
+	$(CROSS)gcc $(CFLAGS) -I$(BUILD) -o $(BUILD)/a500_diag.elf start.S main.c
+	$(CROSS)objcopy -O binary -j .text $(BUILD)/a500_diag.elf $@
+
+a500_diag.hex: $(BUILD)/a500_diag.bin mkrom.py
+	$(PYTHON) mkrom.py $< $@ "built by make hex with gcc $(shell $(CROSS)gcc -dumpfullversion)"
+$(BUILD)/a500_diag.rom: $(BUILD)/a500_diag.bin mkrom.py
+	$(PYTHON) mkrom.py $< $@
+
+clean:
+	rm -rf $(BUILD)
