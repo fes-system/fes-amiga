@@ -3,9 +3,7 @@
 // checks every command against the data sheet's times. Beside the host's buses
 // the bench sees the chip's contents, and the machine's own picture to compare
 // the host's with.
-module board_top #(
-    parameter bit FLOPPY = 1'b0
-) (
+module board_top (
     input  logic         clk_sys, machine_clk, pixel_clk, reset_n,
     input  logic         mem_clk,                  // the A1200's: three times machine_clk
     // The two register blocks on the host's bus.
@@ -54,7 +52,7 @@ module board_top #(
     logic [1:0]   dram_ba, dram_cs_n, dram_dqm;
     logic [15:0]  dram_dq_i, dram_dq_o, chip_q;
     // The scanout's side of the host stays idle, and HDMI is ready.
-    fes_de25_amiga_standard #(.BUILD_ID(128'h00112233_44556677_8899aabb_ccddeeff), .FLOPPY(FLOPPY)) board (
+    fes_de25_amiga_standard #(.BUILD_ID(128'h00112233_44556677_8899aabb_ccddeeff)) board (
         .clk_sys, .machine_clk, .pixel_clk,
 `ifdef FES_AMIGA_1200
         .sdram_mem_clk(mem_clk),

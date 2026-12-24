@@ -52,7 +52,7 @@ module disks_top (
     logic [27:4]  addr;
     logic [15:0]  be;
     logic [127:0] wdata, rdata;
-    amiga_disks #(.FLOPPY(1'b1)) disks (.*, .rst(!reset_n), .fenced({~writing, hard_fenced}),
+    amiga_disks disks (.*, .rst(!reset_n), .fenced({~writing, hard_fenced}),
         .busy({drive_req & drive_we, hard_busy}), .written({drive_ack & drive_we, hard_written}));
     amiga_disk_link link (.*, .rst(!reset_n));
     amiga_window window (.*);

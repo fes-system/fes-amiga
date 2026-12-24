@@ -409,8 +409,8 @@ static u16 test_processor(void) {
     if (aga) cache(1);
     const u32 t = now();
     spin(9999);                                     // 10000 rounds of ten clocks, and the call
+    if (aga) cache(0);                              // as it was when the lag was measured
     const u32 took = since(t);
-    if (aga) cache(0);
     irq_on();
     if (aga) {                                      // six clocks from the cache, twice as many clocks to an E cycle
         const u16 fast = near(took, 3006, 8);

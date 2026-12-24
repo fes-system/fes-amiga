@@ -9,7 +9,7 @@
 #   input      keyboard, mouse and pads
 #   pal, ntsc  the whole board: takes the diagnostic ROM from the host, boots it
 #              from SDRAM and compares every picture and sound sample that
-#              reaches the host's memory; ntsc also has a floppy (board_tb.cpp)
+#              reaches the host's memory (board_tb.cpp)
 #   plus, a600, a1200  the same for the A500+, the A600 and the A1200
 VERILATOR ?= verilator
 PYTHON ?= python3
@@ -35,8 +35,8 @@ WARNINGS := -Wall -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-D
 # Newer versions warn about a register with a power-up value; older ones don't know the warning.
 WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && echo -Wno-PROCASSINIT)
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
-ntsc_model := -DFES_AMIGA_NTSC "-GFLOPPY=1'b1"
-ntsc_run := --ntsc --floppy
+ntsc_model := -DFES_AMIGA_NTSC
+ntsc_run := --ntsc
 plus_model := -DFES_AMIGA_500PLUS
 plus_run := --plus
 a600_model := -DFES_AMIGA_600

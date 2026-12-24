@@ -22,8 +22,7 @@
   `define FES_AMIGA_NTSC
 `endif
 module fes_de25_amiga_standard #(
-    parameter [127:0] BUILD_ID = 128'd0,
-    parameter bit     FLOPPY = 1'b0           // see fes_amiga_core
+    parameter [127:0] BUILD_ID = 128'd0
 ) (
     input  logic         clk_sys, machine_clk, pixel_clk,
 `ifdef FES_AMIGA_1200
@@ -272,7 +271,7 @@ module fes_de25_amiga_standard #(
     logic [15:0]  disk_be;
     logic [127:0] disk_wdata, disk_rdata;
     fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .ECS(ECS), .GAYLE(GAYLE),
-        .CHIP_MASK(CHIP_MASK), .SLOW_RAM(SLOW_RAM), .FIRMWARE_BYTES(FIRMWARE_BYTES), .FLOPPY(FLOPPY)) core (
+        .CHIP_MASK(CHIP_MASK), .SLOW_RAM(SLOW_RAM), .FIRMWARE_BYTES(FIRMWARE_BYTES)) core (
         .clk(machine_clk), .mem_clk, .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
         .gpo(machine_gpo), .gpi(machine_gpi), .exec_reset(mailbox_exec_reset), .machine_held(exec_reset),
         .cap_line_we(line_we), .cap_line_y(line_y), .cap_line_beat(line_beat), .cap_line_data(line_data),
