@@ -9,6 +9,10 @@
 // the SDRAM included, so memory slots and chip bus slots stand still against
 // each other.
 //
+// ECS fits the chips of an A500+. CHIP_MASK is Agnus's: 0 for 512 KiB of chip RAM,
+// 1 for 1 MiB and 3 for 2 MiB. FIRMWARE_BYTES is the size of the Kickstart that the
+// host uploads, 256 or 512 KiB.
+//
 // FLOPPY = 1 puts the host's media unit 0 in DF0 as an ADF of 901,120 bytes.
 // fes.computer has no interface for an Amiga disk yet, so it borrows the Atari
 // ST one and is for simulation only: a package must not claim that interface.
@@ -17,6 +21,10 @@ module fes_amiga_core
 #(
     parameter [127:0] BUILD_ID = 128'd0,
     parameter bit NTSC = 1'b0,
+    parameter bit ECS = 1'b0,
+    parameter logic [1:0] CHIP_MASK = 2'b00,
+    parameter bit SLOW_RAM = 1'b1,
+    parameter int FIRMWARE_BYTES = 262144,
     parameter bit FLOPPY = 1'b0
 ) (
     input  logic         clk,
@@ -51,16 +59,15 @@ module fes_amiga_core
     output logic         sdram_dq_oe,
     input  logic [15:0]  sdram_dq_i
 );
-    localparam logic [31:0] FIRMWARE_BYTES = 32'd262144;     // Kickstart 1.2 and 1.3
     localparam logic [31:0] ADF_BYTES = 32'd901120;          // 80 cylinders, 2 sides, 11 sectors
 
     // Host. ------------------------------------------------------------------------
     logic [31:0] mailbox_gpo, mailbox_gpi;
-    logic [17:0] firmware_addr;
+    logic [18:0] firmware_addr;
     logic [15:0] firmware_data;
     logic [1:0]  firmware_enable;
     logic        firmware_ready;
-    fes_firmware_upload #(.AW(18), .BYTES(FIRMWARE_BYTES)) firmware (
+    fes_firmware_upload #(.AW(19), .BYTES(FIRMWARE_BYTES)) firmware (
         .clk, .gpo, .gpi, .mailbox_gpo, .mailbox_gpi, .exec_reset, .ready(),
         .write_addr(firmware_addr), .write_data(firmware_data), .write_enable(firmware_enable),
         .write_ready(firmware_ready));
@@ -119,22 +126,24 @@ module fes_amiga_core
     logic [15:0] cpu_din, cpu_dout;
     logic        ram_req, ram_we, rom_req;
     logic [1:0]  ram_be;
-    logic [19:1] ram_addr, rom_addr;
+    logic [21:1] ram_addr;
+    logic [19:1] rom_addr;
     logic [15:0] ram_wdata, ram_rdata, rom_rdata;
     logic        drive_req, drive_we, drive_ack;
     logic [18:0] drive_addr [1];
     logic [15:0] drive_wdata [1], drive_rdata;
     logic [11:0] rgb;
     logic [9:0]  video_x;
-    logic [8:0]  video_y;
+    logic [10:0] video_y;
     logic        key_valid, key_up, key_ready;
     logic [6:0]  key_code;
     logic [3:0]  joy0_n, joy1_n;
     logic [1:0]  fire0_n, fire1_n;
     logic [7:0]  no_paddles [4];
     always_comb for (int i = 0; i < 4; i++) no_paddles[i] = 8'hFF;
+    localparam amiga_pkg::chipset_t CHIPS = ECS ? amiga_pkg::ECS : amiga_pkg::OCS;
     a500_machine machine (
-        .clk, .rst(machine_reset), .ntsc(NTSC), .slow_ram(1'b1), .ext_rom(1'b0), .phase,
+        .clk, .rst(machine_reset), .ntsc(NTSC), .agnus_type(CHIPS), .denise_type(CHIPS), .chip_mask(CHIP_MASK), .slow_ram(SLOW_RAM), .ext_rom(1'b0), .phase,
         .cpu_clk_en_p, .cpu_clk_en_n, .cpu_reset_in_n, .cpu_halt_in_n, .cpu_reset_out, .cpu_addr, .cpu_as_n,
         .cpu_uds_n, .cpu_lds_n, .cpu_rw, .cpu_fc, .cpu_dout, .cpu_din, .cpu_dtack_n, .cpu_berr_n, .cpu_vpa_n,
         .cpu_vma_n, .cpu_e, .cpu_ipl_n,
@@ -161,7 +170,7 @@ module fes_amiga_core
         .clk, .rst(machine_reset), .keys(keyboard), .pads, .mouse_valid, .mouse_dx, .mouse_dy, .mouse_buttons,
         .key_valid, .key_up, .key_code, .key_ready, .joy0_n, .joy1_n, .fire0_n, .fire1_n);
     amiga_picture #(.NTSC(NTSC)) picture (
-        .clk, .rst(machine_reset), .pixel_ce(phase[0]), .rgb, .video_x, .video_y,
+        .clk, .rst(machine_reset), .phase0(phase[0]), .rgb, .video_x, .video_y,
         .line_we(cap_line_we), .line_y(cap_line_y), .line_beat(cap_line_beat), .line_data(cap_line_data),
         .frame_done(cap_frame_done), .frame_width(cap_frame_width), .frame_height(cap_frame_height),
         .frame_beats(cap_frame_beats));
@@ -190,12 +199,11 @@ module fes_amiga_core
     // A 256 KiB Kickstart shows twice in the 512 KiB at F80000.
     amiga_sdram memory (
         .clk, .rst(!memory_reset_n), .phase, .ready(memory_ready),
-        .ram_req, .ram_we, .ram_be, .ram_addr(RAM_BASE + {6'd0, ram_addr}), .ram_wdata, .ram_rdata,
-        .rom_req, .rom_addr(ROM_BASE + {6'd0, rom_addr[19], 1'b0, rom_addr[17:1]}), .rom_rdata,
+        .ram_req, .ram_we, .ram_be, .ram_addr(RAM_BASE + {4'd0, ram_addr}), .ram_wdata, .ram_rdata,
+        .rom_req, .rom_addr(ROM_BASE + {6'd0, rom_addr[19], rom_addr[18] && FIRMWARE_BYTES > 262144, rom_addr[17:1]}), .rom_rdata,
         .io_req, .io_we, .io_be, .io_addr, .io_wdata, .io_ack, .io_rdata,
         .cs_n(sdram_cs_n), .ras_n(sdram_ras_n), .cas_n(sdram_cas_n), .we_n(sdram_we_n), .ba(sdram_ba),
         .dqm(sdram_dqm), .a(sdram_a), .dq_o(sdram_dq_o), .dq_oe(sdram_dq_oe), .dq_i(sdram_dq_i));
     assign sdram_clk = ~clk;
     assign sdram_cke = 1'b1;
-    wire unused = &{1'b0, rom_addr[18]};
 endmodule

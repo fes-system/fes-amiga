@@ -7,14 +7,18 @@
 // 240 lines NTSC, centred on the standard 640-pixel display window. A line
 // starts at x = LEFT, 14 MHz pixels from the start of Agnus's line, and may go on
 // into the next line. Each field of an interlaced picture is a frame.
+//
+// A 14 MHz pixel takes two clocks, and the colour can differ in the second: then
+// it is two pixels of ECS Denise's super high resolution, and the picture gets
+// the mean of both, as a monitor of the time would show.
 module amiga_picture #(
     parameter bit NTSC = 1'b0
 ) (
     input  logic         clk, rst,
-    input  logic         pixel_ce,
+    input  logic         phase0,             // 1 in the first clock of a pixel
     input  logic [11:0]  rgb,
     input  logic [9:0]   video_x,
-    input  logic [8:0]   video_y,
+    input  logic [10:0]  video_y,
     output logic         line_we,
     output logic [9:0]   line_y,
     output logic [6:0]   line_beat,
@@ -33,13 +37,25 @@ module amiga_picture #(
     assign frame_height = {1'b0, LINES};
     assign frame_beats  = BEATS;
 
-    wire [8:0] y = video_y - TOP;
-    wire       start = video_x == LEFT && video_y >= TOP && y < LINES;
+    wire [10:0] y = video_y - 11'(TOP);
+    logic       start;                        // the pixel in half is the first of a line
     logic         running, last;
     logic [9:0]   count;                      // pixels of the line so far
     logic [111:0] pixels;                     // the last seven
     wire [9:0]    at = start ? 10'd0 : count;
-    wire [15:0]   rgb565 = {rgb[11:8], rgb[11], rgb[7:4], rgb[7:6], rgb[3:0], rgb[3]};
+    function automatic logic [15:0] rgb565(input logic [11:0] c);
+        return {c[11:8], c[11], c[7:4], c[7:6], c[3:0], c[3]};
+    endfunction
+    logic [15:0]  half;                       // the pixel's first clock
+    logic [8:0]   half_y;
+    wire  [15:0]  now = rgb565(rgb);
+    wire  [15:0]  mean = {5'((6'(half[15:11]) + 6'(now[15:11])) >> 1), 6'((7'(half[10:5]) + 7'(now[10:5])) >> 1),
+                          5'((6'(half[4:0]) + 6'(now[4:0])) >> 1)};
+    always_ff @(posedge clk)
+        if (phase0) begin
+            half <= now; half_y <= y[8:0];
+            start <= video_x == LEFT && video_y >= 11'(TOP) && y < 11'(LINES);
+        end
 
     always_ff @(posedge clk) begin
         line_we <= 1'b0;
@@ -47,15 +63,15 @@ module amiga_picture #(
         frame_done <= last;
         if (rst) begin
             running <= 1'b0; count <= '0; pixels <= '0; line_y <= '0; line_beat <= '0; line_data <= '0;
-        end else if (pixel_ce && (start || running)) begin
-            pixels <= {rgb565, pixels[111:16]};
+        end else if (!phase0 && (start || running)) begin
+            pixels <= {mean, pixels[111:16]};
             count  <= at + 10'd1;
             running <= at != frame_width - 10'd1;
-            if (start) line_y <= {1'b0, y};
+            if (start) line_y <= {1'b0, half_y};
             if (at[2:0] == 3'd7) begin
                 line_we   <= 1'b1;
                 line_beat <= at[9:3];
-                line_data <= {rgb565, pixels};
+                line_data <= {mean, pixels};
                 last      <= at[9:3] == BEATS - 7'd1 && line_y == frame_height - 10'd1;
             end
         end

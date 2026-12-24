@@ -39,7 +39,7 @@ module gary
     input  logic        exp_sel, exp_ready,
     // Chip bus request, held for a whole slot.
     output logic        chip_req, chip_is_reg,
-    output logic [19:1] chip_addr,
+    output logic [21:1] chip_addr,       // bit 21 selects slow RAM
     input  logic        chip_grant,
     // Decodes, valid while the address strobe is low.
     output logic        sel_rom, sel_ciaa, sel_ciab, sel_exp, sel_none
@@ -76,7 +76,7 @@ module gary
             else if (chip_grant) begin done <= 1'b1; was_read <= rw; end
         end
     assign chip_is_reg = custom;
-    assign chip_addr   = {slow, addr[18:1]};
+    assign chip_addr   = {slow, slow ? 2'b00 : addr[20:19], addr[18:1]};
 
     assign dtack_n = !(start && (on_chip_bus ? (chip_grant || done) : board ? exp_ready : !cia));
     assign vpa_n   = !(start && cia);

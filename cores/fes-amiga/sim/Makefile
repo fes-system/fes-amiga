@@ -40,8 +40,11 @@ $(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bu
 # The runs are independent, so they share the processors.
 CHIP_RUNS := 'beam cia contention copper inputs memory modes' 'audio diskport serial' disk keyboard '--count $(BLITS) blitter' \
 	'--count $(SCENES) --seed 1 display' '--count $(SCENES) --seed 1001 display'
+# The same as an A500+, without what no chip type changes.
+ECS_RUNS := 'ecs' 'beam contention copper memory' '--count $(BLITS) blitter' '--count $(SCENES) --seed 1 display'
 chips: $(BUILD)/chips/Va500_sim_top
-	@for tv in '' --ntsc; do for run in $(CHIP_RUNS); do echo "$$tv $$run"; done; done | xargs -P $(JOBS) -L 1 $<
+	@for tv in '' --ntsc; do for run in $(CHIP_RUNS); do echo "$$tv $$run"; done; \
+		for run in $(ECS_RUNS); do echo "$$tv --ecs $$run"; done; done | xargs -P $(JOBS) -L 1 $<
 
 # The last picture shows what the diagnostic measured, so its checksum guards the
 # timing of the whole machine. It changes with the ROM: look at the new picture

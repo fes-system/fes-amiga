@@ -12,7 +12,7 @@ module amiga_store
 (
     input  logic        clk, rst,
     // From the host. A pair is held until ready; enable[1] is its second byte.
-    input  logic [17:0] firmware_addr,
+    input  logic [18:0] firmware_addr,
     input  logic [15:0] firmware_data,
     input  logic [1:0]  firmware_enable,
     output logic        firmware_ready,
@@ -66,7 +66,7 @@ module amiga_store
                 we <= drive_we; be <= 2'b11; addr <= DISK_BASE + {6'd0, drive_addr}; wdata <= drive_wdata;
             end else if (firmware_enable[0]) begin
                 req <= 1'b1; source <= FIRMWARE;
-                store(ROM_BASE, {2'b00, firmware_addr}, firmware_data, firmware_enable[1]);
+                store(ROM_BASE, {1'b0, firmware_addr}, firmware_data, firmware_enable[1]);
             end else if (media_enable[0]) begin
                 req <= 1'b1; source <= MEDIA;
                 store(DISK_BASE, media_addr, media_data, media_enable[1]);

@@ -23,6 +23,7 @@ module agnus_copper
     import amiga_pkg::*;
 (
     input  logic        clk, rst,
+    input  chipset_t    chipset,       // constant
     input  logic        cck_end,
     input  logic        enable,        // DMAEN and COPEN
     input  logic [7:0]  hpos, last_slot,
@@ -39,15 +40,15 @@ module agnus_copper
     input  logic        step,          // takes it in this slot (held to cck_end)
     input  logic        lost,          // but without the bus: the word is lost
     output rga_t        dest,          // register the fetched word goes to
-    output logic [18:1] pc
+    output logic [20:1] pc
 );
     typedef enum logic [3:0] {
         S_HALT, S_JUMP1, S_JUMP2, S_QUIET1, S_QUIET2, S_FETCH1, S_FETCH2, S_DECODE, S_WAIT, S_SKIP
     } state_t;
     state_t state;
-    logic [18:1] lc1, lc2;
+    logic [20:1] lc1, lc2;
     logic [15:0] ir1, ir2;
-    logic [18:1] pc_q;
+    logic [20:1] pc_q;
     logic        danger, skip, skip_cmp, target, load;
     wire  [15:0] word = lost ? 16'hFFFE : cdb;      // an instruction without effect
 
@@ -57,8 +58,9 @@ module agnus_copper
     assign active  = state != S_HALT && (enable || jump);
     assign pc      = !load ? pc_q : target ? lc2 : lc1;
 
-    // Register protection: below 40 never (OCS), 40-7E only with CDANG.
-    wire legal = ir1[8:1] >= 8'h40 || (danger && ir1[8:1] >= 8'h20);
+    // Register protection: 40-7E only with CDANG. Below 40 never with OCS, and
+    // with CDANG too since ECS (vAmigaTS halt4).
+    wire legal = ir1[8:1] >= 8'h40 || (danger && (ir1[8:1] >= 8'h20 || chipset >= ECS));
     wire is_move = ~ir1[0];
     always_comb begin
         dest = R_NONE;
@@ -87,12 +89,12 @@ module agnus_copper
                     S_QUIET1: state <= S_QUIET2;
                     S_JUMP2, S_QUIET2: begin load <= 1'b1; state <= S_FETCH1; end
                     S_FETCH1: begin
-                        ir1 <= word; pc_q <= pc + 18'd1; load <= 1'b0; state <= S_FETCH2;
+                        ir1 <= word; pc_q <= pc + 20'd1; load <= 1'b0; state <= S_FETCH2;
                         if (skip_cmp) skip <= cond;
                         skip_cmp <= 1'b0;
                     end
                     S_FETCH2: begin
-                        pc_q <= pc + 18'd1;
+                        pc_q <= pc + 20'd1;
                         if (is_move) begin
                             // An illegal destination stops the Copper even when skipped.
                             state <= legal ? S_FETCH1 : S_HALT;
@@ -109,9 +111,9 @@ module agnus_copper
                 endcase
             if (reg_we)
                 case (rga)
-                    R_COP1LCH: lc1[18:16] <= cdb[2:0];
+                    R_COP1LCH: lc1[20:16] <= cdb[4:0];
                     R_COP1LCL: lc1[15:1]  <= cdb[15:1];
-                    R_COP2LCH: lc2[18:16] <= cdb[2:0];
+                    R_COP2LCH: lc2[20:16] <= cdb[4:0];
                     R_COP2LCL: lc2[15:1]  <= cdb[15:1];
                     R_COPCON:  danger     <= cdb[1];
                     default: ;

@@ -2,7 +2,7 @@
 // Runs one vAmigaTS test disk on the simulated A500 and compares the picture
 // with the one the vAmiga emulator made. vats.py runs all of them.
 //   vats_tb --boot SHIM --adf TEST.adf [--reference PICTURE.raw] [--save FILE.ppm]
-//           [--frames N] [--ntsc] [--sync] [--slots LINE] [--find REGISTER]
+//           [--frames N] [--ntsc] [--ecs | --plus] [--sync] [--slots LINE] [--find REGISTER]
 // It prints the number of pixels that differ. --save writes the core's picture,
 // the emulator's and the differences side by side, or without a reference the
 // core's alone.
@@ -87,6 +87,7 @@ struct Reference {
 int main(int argc, char **argv) {
     std::string boot, adf, reference, save;
     int frames = 12, slots = -1, find = -1;
+    int agnus = 0, denise = 0;
     bool ntsc = false, sync = false;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -99,6 +100,8 @@ int main(int argc, char **argv) {
         else if (a == "--slots") slots = strtol(next(), nullptr, 0);
         else if (a == "--find") find = strtol(next(), nullptr, 0);
         else if (a == "--ntsc") ntsc = true;
+        else if (a == "--ecs") agnus = 1;                  // an A500 with the later Agnus
+        else if (a == "--plus") agnus = denise = 1;        // an A500+
         else if (a == "--sync") sync = true;
         else { fprintf(stderr, "unknown argument %s\n", a.c_str()); return 2; }
     }
@@ -106,7 +109,7 @@ int main(int argc, char **argv) {
     Va500_sim_top t{&ctx};
     auto &ram = t.rootp->a500_sim_top__DOT__ram;
     auto &rom = t.rootp->a500_sim_top__DOT__rom;
-    for (int i = 0; i < 1 << 19; i++) ram[i] = 0;
+    for (int i = 0; i < 5 << 18; i++) ram[i] = 0;
     for (int i = 0; i < 1 << 18; i++) rom[i] = 0xffff;
     const auto shim = load(boot);
     for (size_t i = 0; i + 1 < shim.size(); i += 2)
@@ -124,7 +127,7 @@ int main(int argc, char **argv) {
         ram[((entry + i) & 0x7ffff) >> 1] = disk[offset + i] << 8 | disk[offset + i + 1];
     ram[0x7f0 / 2] = entry >> 16; ram[0x7f2 / 2] = entry;      // vats_boot.S jumps there
 
-    t.clk = 0; t.rst = 1; t.ntsc = ntsc; t.slow_ram = 1; t.ext_rom = 0;
+    t.clk = 0; t.rst = 1; t.ntsc = ntsc; t.agnus_type = agnus; t.denise_type = denise; t.chip_mask = agnus ? 1 : 0; t.slow_ram = 1; t.ext_rom = 0;
     t.b_as_n = t.b_uds_n = t.b_lds_n = t.b_rw = t.b_vma_n = 1;
     t.fd_disk_in = 1; t.fd_protect = 0; t.fd_ack = 0; t.key_valid = 0;
     t.joy0_n = t.joy1_n = 0xf; t.fire0_n = t.fire1_n = t.mid_n = 3; t.ser_rxd = 1; t.par_i = 0xff;

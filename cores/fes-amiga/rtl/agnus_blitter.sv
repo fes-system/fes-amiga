@@ -19,6 +19,7 @@ module agnus_blitter
     import amiga_pkg::*;
 (
     input  logic        clk, rst,
+    input  chipset_t    chipset,       // constant
     input  logic        phase0,        // first clock of a slot
     input  logic        cck_end,
     input  logic        enable,        // DMAEN and BLTEN
@@ -31,7 +32,8 @@ module agnus_blitter
     input  logic        step,          // the step executes in this slot (held to cck_end)
     output rga_t        dest,          // register an A, B or C fetch loads
     output logic        mem_we,        // the access is a D write
-    output logic [18:1] addr,
+    output logic        doff,          // which drives no data (ECS)
+    output logic [20:1] addr,
     output logic [15:0] dout,
     output logic        busy, zero,    // flags in DMACONR
     output logic        cop_busy,      // and the busy flag as the Copper sees it
@@ -44,18 +46,19 @@ module agnus_blitter
 
     logic [15:0] con0, fwm, lwm, adat, bdat, cdat, aold, bold, bhold, dhold;
     logic [15:0] amod, bmod, cmod, dmod;
-    logic [18:1] apt, bpt, cpt, dpt;
+    logic [20:1] apt, bpt, cpt, dpt;
     logic [3:0]  ash, bsh;
-    logic        efe, ife, fci, desc, line, sign, sud, sul, aul, sing;
-    logic [5:0]  width, wcnt;
-    logic [9:0]  rows;
+    logic        efe, ife, fci, desc, line, sign, sud, sul, aul, sing, con1_7;
+    assign doff = con1_7 && !line;     // in line mode the bit has no meaning
+    logic [11:1] width, wcnt;          // words, and 0 stands for 2048
+    logic [15:1] rows, size_v;         // 0 stands for 32768
     logic        first_col, d_last, d_valid, dot_drawn, fcarry;
     logic        compute, word_first, word_last;      // a word waits for the data path
     wire         use_a = con0[11], use_b = con0[10], use_c = con0[9], use_d = con0[8];
     wire [7:0]   lf = con0[7:0];
     wire         fill = (efe | ife) & ~line;
-    wire         last_col = wcnt == 6'd1;
-    wire         last_row = rows == 10'd1;
+    wire         last_col = wcnt == 11'd1;
+    wire         last_row = rows == 15'd1;
     wire         last_word = last_col && last_row;
 
     // Sequence. --------------------------------------------------------------
@@ -143,14 +146,14 @@ module agnus_blitter
     // B is shifted as it arrives.
     always_comb b_wide = desc ? ({cdb, bold} << bsh) : ({bold, cdb} >> bsh);
 
-    function automatic logic [18:1] bump(input logic [18:1] p, input logic last, input logic [15:0] mod, input logic down);
-        logic [18:1] d;
-        d = 18'd1 + (last ? {{3{mod[15]}}, mod[15:1]} : 18'd0);
+    function automatic logic [20:1] bump(input logic [20:1] p, input logic last, input logic [15:0] mod, input logic down);
+        logic [20:1] d;
+        d = 20'd1 + (last ? {{5{mod[15]}}, mod[15:1]} : 20'd0);
         bump = down ? p - d : p + d;
     endfunction
-    function automatic logic [18:1] addmod(input logic [18:1] p, input logic [15:0] mod, input logic neg);
-        logic [18:1] d;
-        d = {{3{mod[15]}}, mod[15:1]};
+    function automatic logic [20:1] addmod(input logic [20:1] p, input logic [15:0] mod, input logic neg);
+        logic [20:1] d;
+        d = {{5{mod[15]}}, mod[15:1]};
         addmod = neg ? p - d : p + d;
     endfunction
 
@@ -158,7 +161,7 @@ module agnus_blitter
     // the error term is not negative. In a row of one word, which draws no
     // useful line, the pointer does not follow X and the error term stays.
     logic x_step, x_left, y_step, y_up;
-    logic [18:1] c_line;
+    logic [20:1] c_line;
     logic [3:0]  ash_line;
     always_comb begin
         x_step = sud | ~sign;  x_left = sud ? aul : sul;
@@ -166,22 +169,28 @@ module agnus_blitter
         ash_line = ash; c_line = cpt;
         if (x_step) begin
             ash_line = x_left ? ash - 4'd1 : ash + 4'd1;
-            if (!first_col && x_left && ash == 4'd0)   c_line = c_line - 18'd1;
-            if (!first_col && !x_left && ash == 4'd15) c_line = c_line + 18'd1;
+            if (!first_col && x_left && ash == 4'd0)   c_line = c_line - 20'd1;
+            if (!first_col && !x_left && ash == 4'd15) c_line = c_line + 20'd1;
         end
         if (y_step) c_line = addmod(c_line, cmod, y_up);
     end
     wire [15:0] apt_line = {apt[15:1], 1'b0} + (sign ? {bmod[15:1], 1'b0} : {amod[15:1], 1'b0});
 
+    task automatic start();
+        state <= S_SETUP1; busy_q <= 1'b1; zero <= 1'b1;
+        first_col <= 1'b1; d_valid <= 1'b0; aold <= '0; bold <= '0;
+        fcarry <= fci; dot_drawn <= 1'b0; compute <= 1'b0;
+    endtask
+
     always_ff @(posedge clk) begin
         done <= 1'b0;
         if (rst) begin
             state <= S_OFF; busy_q <= 1'b0; busy_d <= '0; zero <= 1'b1; compute <= 1'b0;
-            con0 <= '0; {efe, ife, fci, desc, line, sign, sud, sul, aul, sing} <= '0;
+            con0 <= '0; {efe, ife, fci, desc, line, sign, sud, sul, aul, sing, con1_7} <= '0;
             ash <= '0; bsh <= '0; fwm <= '1; lwm <= '1; adat <= '0; bdat <= '0; cdat <= '0;
             aold <= '0; bold <= '0; bhold <= '0; dhold <= '0;
             amod <= '0; bmod <= '0; cmod <= '0; dmod <= '0; apt <= '0; bpt <= '0; cpt <= '0; dpt <= '0;
-            width <= '0; wcnt <= '0; rows <= '0; first_col <= 1'b1; d_last <= 1'b0; d_valid <= 1'b0;
+            width <= '0; wcnt <= '0; rows <= '0; size_v <= '0; first_col <= 1'b1; d_last <= 1'b0; d_valid <= 1'b0;
             dot_drawn <= 1'b0; fcarry <= 1'b0; word_first <= 1'b0; word_last <= 1'b0;
         end else begin
             if (compute && phase0) begin
@@ -213,8 +222,8 @@ module agnus_blitter
                         word_last  <= last_col;
                         d_valid    <= use_d;
                         first_col  <= last_col;
-                        wcnt       <= last_col ? width : wcnt - 6'd1;
-                        if (last_col) rows <= rows - 10'd1;
+                        wcnt       <= last_col ? width : wcnt - 11'd1;
+                        if (last_col) rows <= rows - 15'd1;
                         if (last_col && line) begin
                             if (use_a && !first_col) begin apt[15:1] <= apt_line[15:1]; sign <= apt_line[15]; end
                             ash <= ash_line; bsh <= bsh - 4'd1;
@@ -232,16 +241,17 @@ module agnus_blitter
                             bsh <= cdb[15:12];
                             {sign, efe, ife, fci, desc, line} <= {cdb[6], cdb[4], cdb[3], cdb[2], cdb[1], cdb[0]};
                             {sud, sul, aul, sing} <= cdb[4:1];
+                            con1_7 <= cdb[7] && chipset >= ECS;
                         end
                         R_BLTAFWM: fwm <= cdb;
                         R_BLTALWM: lwm <= cdb;
-                        R_BLTAPTH: apt[18:16] <= cdb[2:0];
+                        R_BLTAPTH: apt[20:16] <= cdb[4:0];
                         R_BLTAPTL: apt[15:1]  <= cdb[15:1];
-                        R_BLTBPTH: bpt[18:16] <= cdb[2:0];
+                        R_BLTBPTH: bpt[20:16] <= cdb[4:0];
                         R_BLTBPTL: bpt[15:1]  <= cdb[15:1];
-                        R_BLTCPTH: cpt[18:16] <= cdb[2:0];
+                        R_BLTCPTH: cpt[20:16] <= cdb[4:0];
                         R_BLTCPTL: cpt[15:1]  <= cdb[15:1];
-                        R_BLTDPTH: dpt[18:16] <= cdb[2:0];
+                        R_BLTDPTH: dpt[20:16] <= cdb[4:0];
                         R_BLTDPTL: dpt[15:1]  <= cdb[15:1];
                         R_BLTAMOD: amod <= cdb;
                         R_BLTBMOD: bmod <= cdb;
@@ -254,10 +264,16 @@ module agnus_blitter
                         end
                         R_BLTCDAT: cdat <= cdb;
                         R_BLTSIZE: begin
-                            width <= cdb[5:0]; wcnt <= cdb[5:0]; rows <= cdb[15:6];
-                            state <= S_SETUP1; busy_q <= 1'b1; zero <= 1'b1;
-                            first_col <= 1'b1; d_valid <= 1'b0; aold <= '0; bold <= '0;
-                            fcarry <= fci; dot_drawn <= 1'b0; compute <= 1'b0;
+                            width <= {4'd0, cdb[5:0] == 0, cdb[5:0]}; wcnt <= {4'd0, cdb[5:0] == 0, cdb[5:0]};
+                            rows <= {4'd0, cdb[15:6] == 0, cdb[15:6]};
+                            start();
+                        end
+                        // ECS: longer and wider blits, and the minterms by themselves.
+                        R_BLTCON0L: if (chipset >= ECS) con0[7:0] <= cdb[7:0];
+                        R_BLTSIZV:  if (chipset >= ECS) size_v <= cdb[14:0];
+                        R_BLTSIZH:  if (chipset >= ECS) begin
+                            width <= cdb[10:0]; wcnt <= cdb[10:0]; rows <= size_v;
+                            start();
                         end
                         default: ;
                     endcase

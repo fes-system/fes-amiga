@@ -9,6 +9,8 @@ module a500_sim_top
     import amiga_pkg::*;
 (
     input  logic        clk, rst, ntsc, slow_ram, ext_rom,
+    input  logic [1:0]  agnus_type, denise_type, // 0 OCS, 1 ECS
+    input  logic [1:0]  chip_mask,               // 0: 512 KiB, 1: 1 MiB, 3: 2 MiB of chip RAM
     output logic [2:0]  phase,
     // Bench-driven 68000 bus (CPU_NONE).
     input  logic [23:1] b_addr,
@@ -32,7 +34,7 @@ module a500_sim_top
     output logic [11:0] rgb,
     output logic        hsync_n, vsync_n, csync_n, hblank, vblank, long_field,
     output logic [9:0]  video_x,
-    output logic [8:0]  video_y,
+    output logic [10:0] video_y,
     output logic signed [15:0] audio_l, audio_r,
     output logic        power_led,
     input  logic        key_valid, key_up,
@@ -50,7 +52,7 @@ module a500_sim_top
     output logic        dbg_rga_we,
     output logic [15:0] dbg_cdb
 );
-    logic [15:0] ram [1 << 19] /* verilator public_flat_rw */;
+    logic [15:0] ram [5 << 18] /* verilator public_flat_rw */;
     logic [15:0] rom [1 << 19] /* verilator public_flat_rw */;
 
     logic        clk_en_p, clk_en_n, reset_in_n, halt_in_n, reset_out;
@@ -61,7 +63,7 @@ module a500_sim_top
 
     logic        ram_req, ram_we, rom_req;
     logic [1:0]  ram_be;
-    logic [19:1] ram_addr;
+    logic [21:1] ram_addr;
     logic [19:1] rom_addr;
     logic [15:0] ram_wdata, ram_rdata, rom_rdata;
 
@@ -87,6 +89,7 @@ module a500_sim_top
     // and the model has little to do between clock edges. The floppy image's
     // answers don't: a late ack would be taken for the next request's.
     struct packed {
+        logic [1:0] agnus_type, denise_type, chip_mask;
         logic rst, ntsc, slow_ram, ext_rom, fd_disk_in, fd_protect, key_valid, key_up, ser_rxd;
         logic [7:0] par_i;
         logic [6:0] key_code;
@@ -94,7 +97,7 @@ module a500_sim_top
         logic [1:0] fire0_n, fire1_n, mid_n;
     } q;
     always_ff @(posedge clk)
-        q <= {rst, ntsc, slow_ram, ext_rom, fd_disk_in, fd_protect, key_valid, key_up, ser_rxd, par_i,
+        q <= {agnus_type, denise_type, chip_mask, rst, ntsc, slow_ram, ext_rom, fd_disk_in, fd_protect, key_valid, key_up, ser_rxd, par_i,
               key_code, joy0_n, joy1_n, fire0_n, fire1_n, mid_n};
 
     logic [18:0] fda [2];
@@ -104,7 +107,8 @@ module a500_sim_top
     always_comb for (int i = 0; i < 4; i++) pots[i] = 8'hFF;
     assign {fd_addr, fd_wdata} = {fda[0], fdw[0]};
     assign {fd_req, fd_we, fd_led} = {fdr[0], fdwe[0], fdl[0]};
-    a500_machine #(.DRIVES(2)) machine (.clk, .rst(q.rst), .ntsc(q.ntsc), .slow_ram(q.slow_ram),
+    a500_machine #(.DRIVES(2)) machine (.clk, .rst(q.rst), .ntsc(q.ntsc), .agnus_type(chipset_t'(q.agnus_type)),
+        .denise_type(chipset_t'(q.denise_type)), .chip_mask(q.chip_mask), .slow_ram(q.slow_ram),
         .ext_rom(q.ext_rom), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
         .cpu_reset_in_n(reset_in_n), .cpu_halt_in_n(halt_in_n), .cpu_reset_out(reset_out), .cpu_addr(addr),
         .cpu_as_n(as_n), .cpu_uds_n(uds_n), .cpu_lds_n(lds_n), .cpu_rw(rw), .cpu_fc(fc), .cpu_dout(dout),

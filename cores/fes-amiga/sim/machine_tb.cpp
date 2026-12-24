@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boots a ROM on the whole A500 with the FES 68000.
-//   machine_tb --rom FILE [--ext FILE] [--adf FILE] [--ntsc] [--no-slow-ram] [--seed N]
+//   machine_tb --rom FILE [--ext FILE] [--adf FILE] [--ntsc] [--ecs] [--chip-ram KB] [--no-slow-ram] [--seed N]
 //              [--frames N] [--every N] [--picture FILE.ppm] [--expect CRC]
 // A ROM is a binary of 256 or 512 KB, or $readmemh text such as the diagnostic
-// ROM in ../diagnostic. --ext is a second ROM at E00000, as AROS needs.
+// ROM in ../diagnostic. --ext is a second ROM at E00000, as AROS needs. --ecs fits
+// the chips of an A500+; --chip-ram is 512, 1024 or 2048.
 // Without --frames the bench expects the diagnostic: it waits for the report in
 // chip RAM, moves the controls, and fails if a test failed or if the CRC of the
 // last picture is not the expected one. --every saves a picture every N frames.
@@ -81,6 +82,8 @@ int main(int argc, char **argv) {
         else if (a == "--seed") Amiga::seed = atoi(next());
         else if (a == "--ntsc") ntsc = true;
         else if (a == "--no-slow-ram") slow = false;
+        else if (a == "--ecs") Amiga::agnus = Amiga::denise = 1;
+        else if (a == "--chip-ram") Amiga::chip_mask = atoi(next()) / 512 - 1;
         else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
     }
     if (rom.empty()) { fprintf(stderr, "--rom is missing\n"); return 2; }

@@ -22,7 +22,7 @@ struct Bench {
     Vmemory_top t;
     std::mt19937 random{1};
     uint64_t clocks = 0;
-    std::vector<uint8_t> ram = std::vector<uint8_t>(MiB), rom = ram, disk = ram;
+    std::vector<uint8_t> ram = std::vector<uint8_t>(5 * MiB / 2), rom = std::vector<uint8_t>(MiB), disk = rom;
 
     // What the machine side waits for.
     bool ram_due = false, rom_due = false, rom_known = false, rom_last = false;
@@ -70,12 +70,12 @@ struct Bench {
 
     void machine() {
         t.ram_req = t.rom_req = 0;
-        t.ram_we = pick(2); t.ram_be = pick(4); t.ram_addr = random() & 0x7ffff; t.ram_wdata = random();
+        t.ram_we = pick(2); t.ram_be = pick(4); t.ram_addr = random() & 0x1fffff; t.ram_wdata = random();
         t.rom_addr = random() & 0x7ffff;
         if (t.phase == 1) {
             ram_due = false;
             if (chance(ram_rate)) {
-                const size_t a = t.ram_addr = place(MiB / 2);
+                const size_t a = t.ram_addr = place(ram.size() / 2);
                 t.ram_req = 1;
                 if (t.ram_we) {
                     t.ram_be = 1 + pick(3);

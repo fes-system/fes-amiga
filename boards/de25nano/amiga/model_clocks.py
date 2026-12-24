@@ -29,3 +29,6 @@ MODEL_CLOCKS = {
                   "pll_ip_sha256": "3c802461b6fe9d1dfc319b17692375470598f0a16bd5d64acaf1a664614c5d1c",
                   "parent_sha256": None},
 }
+# An A500+ has the clocks of an A500, and the same PLL.
+MODEL_CLOCKS.update({plus: dict(MODEL_CLOCKS[plain]) for plus, plain in
+                     (("a500plus-pal", "a500-pal"), ("a500plus-ntsc", "a500-ntsc"))})

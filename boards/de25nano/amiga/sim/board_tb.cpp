@@ -2,13 +2,13 @@
 // The whole board as its host sees it: a mailbox to command it, and memory in
 // which its picture and sound arrive.
 //
-//   board_tb --rom FILE.hex --font FILE [--ntsc] [--disk] [--seed N]
+//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus] [--disk] [--seed N]
 //
 // The diagnostic ROM goes in through the mailbox and tests the machine from the
 // inside. The bench reads the results off the Amiga's screen, moves the
 // controls, and looks for them there too. All the while it compares every
 // picture and every block of sound in the host's memory with what the machine
-// sent. --disk is for a model built with FLOPPY=1.
+// sent. --disk is for a model built with FLOPPY=1, --plus for an A500+.
 #include "Vboard_top.h"
 #include "verilated.h"
 #include <array>
@@ -54,7 +54,7 @@ constexpr uint32_t BASE = 0x80000000, SPAN = 0x10000000, MiB = 1 << 20;
 constexpr uint32_t PICTURES = 10 * MiB, SLOT = 2 * MiB, STRIDE = 1600, SOUND = 0x1005000, SOUND_HEAD = SOUND + 0x10000;
 
 // In the SDRAM, in bytes; amiga_board_pkg has the same in halfwords.
-constexpr uint32_t RAM = 0, ROM = 0x100000, DISK = 0x200000;
+constexpr uint32_t RAM = 0, ROM = 0x300000, DISK = 0x400000;
 
 class Board {
 public:
@@ -333,11 +333,12 @@ private:
 
 int main(int argc, char **argv) {
     std::string rom_path, font;
-    bool ntsc = false, disk = false;
+    bool ntsc = false, plus = false, disk = false;
     int seed = 1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--ntsc") ntsc = true;
+        else if (a == "--plus") plus = true;
         else if (a == "--disk") disk = true;
         else if (a == "--rom" && i + 1 < argc) rom_path = argv[++i];
         else if (a == "--font" && i + 1 < argc) font = argv[++i];
@@ -360,13 +361,14 @@ int main(int argc, char **argv) {
     printf("Capabilities %04x\n", capabilities);
     // Video, keyboard, pads and sound; mouse; memory window and session display. The disk's two are borrowed.
     require(capabilities == (disk ? 0x338f : 0x310f), "the capabilities are wrong");
-    require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == 4 && b.ask(ROM_INFO, 2) == 0, "it should want 256 KB of ROM");
+    require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == (plus ? 8 : 4) && b.ask(ROM_INFO, 2) == 0, "it should want another size of ROM");
     b.refuses(BAD_STATE, EXECUTION, 0, 1, "to start without a ROM");
     b.refuses(BAD_STATE, MENU_CONTROL, 1, 1, "the screen to the CPU while the display is quiet");
     b.refuses(BAD_ARGUMENT, MENU_CONTROL, 1, 9, "an unknown screen mode");
 
     // The ROM, in byte pairs with the first in the low half. The 68000 is big-endian.
-    const auto rom = load_hex(rom_path);
+    auto rom = load_hex(rom_path);
+    if (plus) rom.insert(rom.end(), rom.begin(), rom.begin() + 256 * 1024);     // twice in 512 KB
     auto header = [&](int opcode, uint32_t size, uint32_t crc) {
         b.ask(opcode, 0, size & 0xffff); b.ask(opcode, 1, size >> 16);
         b.ask(opcode, 2, crc & 0xffff); b.ask(opcode, 3, crc >> 16);
@@ -379,7 +381,7 @@ int main(int argc, char **argv) {
     require(b.ask(ROM_INFO, 2) == 2, "the ROM is not accepted");
     for (size_t i = 0; i < rom.size(); i += 2)
         require(b.peek(ROM + i) == (rom[i] << 8 | rom[i + 1]), "the ROM differs in SDRAM at " + std::to_string(i));
-    printf("ROM: 256 KB in %.0f ms\n", (b.clocks - from) * 35.2e-6);
+    printf("ROM: %zu KB in %.0f ms\n", rom.size() / 1024, (b.clocks - from) * 35.2e-6);
 
     // A disk in AmigaDOS format, with noise in its sectors.
     std::vector<uint8_t> adf(disk ? 901120 : 0);

@@ -18,12 +18,14 @@ CORE_ID = "fes.amiga"
 COMPONENT = "fes_de25_amiga_standard"
 SDC = LOCAL + "amiga-clocks.sdc"
 # Each television standard has a clock of its own (model_clocks.py) and so a bitstream of its own.
-MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC"}
+MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC",
+          "a500plus-pal": "FES_AMIGA_500PLUS", "a500plus-ntsc": "FES_AMIGA_500PLUS_NTSC"}
 WINDOW = True
 MINIMAL_SCANOUT = True
 STEREO_AUDIO = True
-# The Kickstart image that the upload endpoint takes: 1.2 or 1.3, or the core's own diagnostic.
-FIRMWARE_BYTES = {model: 262144 for model in MODELS}
+# The Kickstart image that the upload endpoint takes: 1.2 or 1.3, or the core's own diagnostic, and
+# 2.04 or 3.1 for the A500+.
+FIRMWARE_BYTES = {model: 524288 if "plus" in model else 262144 for model in MODELS}
 # The reset register of the whole machine: without copies its fan-out trips the sign-off's Design
 # Assistant rule TMC-20602, as the Atari ST's did.
 ASSIGNMENTS = (("MAX_FANOUT", "256", "core|machine_reset"),)

@@ -8,13 +8,13 @@ module memory_top (
     output logic        ready,
     input  logic        ram_req, ram_we,
     input  logic [1:0]  ram_be,
-    input  logic [19:1] ram_addr,
+    input  logic [21:1] ram_addr,
     input  logic [15:0] ram_wdata,
     output logic [15:0] ram_rdata,
     input  logic        rom_req,
     input  logic [19:1] rom_addr,
     output logic [15:0] rom_rdata,
-    input  logic [17:0] firmware_addr,
+    input  logic [18:0] firmware_addr,
     input  logic [15:0] firmware_data,
     input  logic [1:0]  firmware_enable,
     output logic        firmware_ready,
@@ -43,7 +43,7 @@ module memory_top (
     logic [12:0] a;
     amiga_store store (.*, .req(io_req), .we(io_we), .be(io_be), .addr(io_addr), .wdata(io_wdata),
         .ack(io_ack), .rdata(io_rdata));
-    amiga_sdram sdram (.*, .ram_addr(RAM_BASE + {6'd0, ram_addr}), .rom_addr(ROM_BASE + {6'd0, rom_addr}));
+    amiga_sdram sdram (.*, .ram_addr(RAM_BASE + {4'd0, ram_addr}), .rom_addr(ROM_BASE + {6'd0, rom_addr}));
 
     // Two chips that differ in the order they want for the refreshes at power-up.
     logic [31:0] count [2];
