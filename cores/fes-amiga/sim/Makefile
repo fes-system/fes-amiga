@@ -4,7 +4,12 @@
 #   lint       Verilator lint of the machine
 #   chips      each chip against software models, as a PAL and an NTSC machine (chips_tb.cpp)
 #   machine    the diagnostic ROM on the whole machine with the FES 68000 (machine_tb.cpp)
+#   vats       the test disks of vAmigaTS against the vAmiga emulator's pictures (vats.py):
+#              make vats VATS=<a clone of vAmigaTS> [PATTERNS='Copper/ bltint']
+#              Takes half an hour, and also needs Python and a 68000 assembler
 VERILATOR ?= verilator
+CROSS ?= m68k-linux-gnu-
+PYTHON ?= python3
 BUILD ?= build
 JOBS ?= $(shell nproc)
 BLITS ?= 1500
@@ -21,7 +26,7 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
-.PHONY: test lint chips machine clean
+.PHONY: test lint chips machine vats clean
 test: lint chips machine
 
 lint:
@@ -49,6 +54,18 @@ $(BUILD)/machine/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv machine_tb.cpp b
 machine: $(BUILD)/machine/Va500_sim_top
 	@for run in '--expect 48f04905' '--ntsc --expect 49bf0ae5'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
 		| xargs -P $(JOBS) -L 1 $<
+
+$(BUILD)/vats/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv vats_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(SIMFLAGS) -DCPU_M68000 --Mdir $(BUILD)/vats $(CHIPS) $(CPU) a500_sim_top.sv \
+		$(abspath vats_tb.cpp) > $(BUILD)/vats.log || { tail -40 $(BUILD)/vats.log; exit 1; }
+$(BUILD)/vats_boot.bin: vats_boot.S
+	@mkdir -p $(BUILD)
+	$(CROSS)as -m68000 -o $(BUILD)/vats_boot.o $<
+	$(CROSS)objcopy -O binary $(BUILD)/vats_boot.o $@
+vats: $(BUILD)/vats/Va500_sim_top $(BUILD)/vats_boot.bin
+	@test -n "$(VATS)" || { echo "VATS= must name a clone of https://github.com/dirkwhoffmann/vAmigaTS"; exit 2; }
+	$(PYTHON) vats.py --tests "$(VATS)" --sim $< --boot $(BUILD)/vats_boot.bin --jobs $(JOBS) $(PATTERNS)
 
 clean:
 	rm -rf $(BUILD)

@@ -1,8 +1,8 @@
 | SPDX-License-Identifier: GPL-3.0-or-later
-| Boot shim for bare-metal test programs. It puts the machine in the state a
-| boot block finds it in (interrupts on, display off, user mode) and jumps to
-| a program the bench has already placed in chip RAM. It stands in for
-| Kickstart, contains none of it, and offers no system calls.
+| Starts a vAmigaTS test. It puts the machine in the state in which a boot block
+| finds it (interrupts on, display off, user mode) and jumps to the program that
+| vats_tb.cpp has put in chip RAM. It stands in for Kickstart, contains none of
+| it, and offers no system calls.
         .text
         .org    0
         .long   0x0006e000              | initial SSP
@@ -41,7 +41,7 @@ start:  lea     0x00bfe001,%a0
         move.w  #0x0fff,0x180(%a5)
         move.w  #0x4489,0x7e(%a5)
         move.w  #0x7f00,0x9e(%a5)
-        move.w  #0x9500,0x9e(%a5)
+        move.w  #0x9100,0x9e(%a5)
         move.l  #0x5555aaaa,0x70(%a5)   | what the system's boot screen leaves in
         move.w  #0xaaaa,0x74(%a5)       | BLTCDAT, BLTBDAT and BLTADAT
         | The system leaves its Copper list running, which points the sprites at
@@ -70,7 +70,7 @@ start:  lea     0x00bfe001,%a0
         lea     0x0006b000,%a1
         move.l  0x7f0.w,%a5             | entry point left by the bench
         move.l  4.w,%a6
-        move.w  0x7f4.w,%sr
+        move.w  #0x0010,%sr             | the system leaves X set
         jmp     (%a5)
 ack:    move.w  #0x3fff,0x00dff09c
 trap:   rte
