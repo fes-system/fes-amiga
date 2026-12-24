@@ -34,7 +34,7 @@ module board_top #(
     output logic         pixel,                    // rgb belongs to (x, y) now
     output logic [11:0]  rgb,
     output logic [9:0]   video_x,
-    output logic [8:0]   video_y,
+    output logic [10:0]  video_y,
     input  logic [24:0]  peek_address,             // halfwords, as amiga_board_pkg counts them
     output logic [15:0]  peek_data,
     output logic [31:0]  violations

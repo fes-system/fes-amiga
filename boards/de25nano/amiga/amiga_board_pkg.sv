@@ -2,8 +2,8 @@
 // Where things live in the first SDRAM chip, in halfwords, and in the window
 // of its memory that the host grants, in bytes.
 package amiga_board_pkg;
-    localparam logic [24:0] RAM_BASE  = 25'h000_0000;   // 512 KiB chip RAM, then 512 KiB slow RAM
-    localparam logic [24:0] ROM_BASE  = 25'h008_0000;   // F80000-FFFFFF, then E00000-E7FFFF
+    localparam logic [24:0] RAM_BASE  = 25'h000_0000;   // room for 2 MiB of chip RAM, then 512 KiB of slow RAM
+    localparam logic [24:0] ROM_BASE  = 25'h018_0000;   // F80000-FFFFFF, then E00000-E7FFFF
     localparam logic [24:0] FAST_BASE = 25'h040_0000;   // 8 MiB of fast RAM
 
     // The disks are units of the host's Disk operations: the hard disk is unit 0,

@@ -21,7 +21,9 @@ from boards.de25nano.producers import build_machine_package as shared
 ROOT = Path(__file__).resolve().parents[1]
 FES = ROOT / 'boards/de25nano'
 AMIGA = FES / 'amiga'
-MODELS = {'a500-pal': 'fes.amiga', 'a500-ntsc': 'fes.amiga-ntsc'}
+MODELS = {'a500-pal': 'fes.amiga', 'a500-ntsc': 'fes.amiga-ntsc',
+          'a500plus-pal': 'fes.amiga-500plus', 'a500plus-ntsc': 'fes.amiga-500plus-ntsc',
+          'a600-pal': 'fes.amiga-600', 'a600-ntsc': 'fes.amiga-600-ntsc'}
 
 
 def load(path):
@@ -97,8 +99,7 @@ class Component(unittest.TestCase):
 
 class Clocks(unittest.TestCase):
     # The colour carriers: 4.43361875 MHz * 32/5 and 315/88 MHz * 8.
-    AMIGA_HZ = {'a500-pal': Fraction(443361875, 100) * Fraction(32, 5), 'a500-ntsc': Fraction(315_000_000, 88) * 8}
-    PLL = {'a500-pal': 'machine_pll_pal.ip', 'a500-ntsc': 'machine_pll_ntsc.ip'}
+    AMIGA_HZ = {'pal': Fraction(443361875, 100) * Fraction(32, 5), 'ntsc': Fraction(315_000_000, 88) * 8}
 
     @classmethod
     def setUpClass(cls):
@@ -109,7 +110,7 @@ class Clocks(unittest.TestCase):
         self.assertEqual(set(self.clocks.MODEL_CLOCKS), set(self.build.MODELS))
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             vco = Fraction(self.clocks.REFERENCE_HZ * entry['m'], entry['n'])
-            self.assertLess(abs(vco / entry['c0'] / self.AMIGA_HZ[model] - 1), Fraction(10, 1_000_000), model)
+            self.assertLess(abs(vco / entry['c0'] / self.AMIGA_HZ[model.split('-')[1]] - 1), Fraction(10, 1_000_000), model)
             self.assertLess(abs(vco / entry['c1'] / 12_288_000 - 1), Fraction(400, 1_000_000), model)
             # Between the VCOs that FES's reviewed DE25 PLLs have.
             self.assertTrue(2_400_000_000 <= vco <= 4_300_000_000, model)
@@ -119,7 +120,7 @@ class Clocks(unittest.TestCase):
         shared_pll = (FES / 'machine/machine_pll.ip').read_text()
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             path = AMIGA / entry['pll_ip']
-            self.assertEqual(path.name, self.PLL[model])
+            self.assertEqual(path.name, 'machine_pll_%s.ip' % model.split('-')[1])
             self.assertEqual(sha256(path), entry['pll_ip_sha256'])
             clock = self.build.model_clock(model)
             parameters = self.build.board.machine_pll(self.build, display, path.read_bytes(), model)
@@ -208,24 +209,25 @@ class Package(unittest.TestCase):
         return producer.create_build_record(self.root, self.REPOSITORY, self.revision, tools,
                                             {'toolchain': 'quartus', 'fixture': True}, self.captured[model], model=model)
 
-    def test_each_standard_is_a_package_of_its_own(self):
+    def test_each_model_is_a_package_of_its_own(self):
         identities = set()
         for model, core_id in MODELS.items():
             record = self.record(model)
             identities.add(build_identity(record))
             parameters = json.loads(record)['parameters']
             self.assertEqual((parameters['core_id'], parameters['model']), (core_id, model))
-            self.assertEqual(parameters['firmware_bytes'], 262144)
+            firmware = 262144 if model.startswith('a500-') else 524288
+            self.assertEqual(parameters['firmware_bytes'], firmware)
             self.assertEqual(parameters['firmware_delivery'], 'gp-firmware-upload-v1')
             self.assertEqual(parameters['guest_memory'], 'hps-window')
-            self.assertEqual(parameters['machine_clock_hz'], {'a500-pal': 28375000, 'a500-ntsc': 28636364}[model])
+            self.assertEqual(parameters['machine_clock_hz'], {'pal': 28375000, 'ntsc': 28636364}[model.split('-')[1]])
             manifest = tomllib.loads(producer.manifest(record, self.payload, root=self.root).decode())
             self.assertEqual(manifest['core']['id'], core_id)
             self.assertEqual(manifest['abi'], {'id': 'fes.computer', 'major': 1, 'minor': 1})
             self.assertEqual({item['id'] for item in manifest['interfaces']}, self.INTERFACES)
             self.assertEqual(manifest['source']['license'], 'GPL-3.0-or-later')
-            self.assertEqual(json.loads(producer.MACHINE.rom_map(record, self.payload))['source_size'], 262144)
-        self.assertEqual(len(identities), 2)
+            self.assertEqual(json.loads(producer.MACHINE.rom_map(record, self.payload))['source_size'], firmware)
+        self.assertEqual(len(identities), len(MODELS))
         verify_record_source_at_revision(self.root, record)
         with self.assertRaisesRegex(shared.BuildError, 'no model'):
             producer.create_build_record(self.root, self.REPOSITORY, self.revision,

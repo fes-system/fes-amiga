@@ -9,6 +9,11 @@ module a500_sim_top
     import amiga_pkg::*;
 (
     input  logic        clk, rst, ntsc, slow_ram, ext_rom,
+    input  logic [1:0]  agnus_type, denise_type, // 0 OCS, 1 ECS
+    input  logic [1:0]  chip_mask,               // 0: 512 KiB, 1: 1 MiB, 3: 2 MiB of chip RAM
+    input  logic        gayle,                   // an A600
+    // A stand-in for a drive on the IDE port: sixteen words of memory, or nothing.
+    input  logic        ide_drive, ide_irq_i,
     output logic [2:0]  phase,
     // Bench-driven 68000 bus (CPU_NONE).
     input  logic [23:1] b_addr,
@@ -44,7 +49,7 @@ module a500_sim_top
     output logic [11:0] rgb,
     output logic        hsync_n, vsync_n, csync_n, hblank, vblank, long_field,
     output logic [9:0]  video_x,
-    output logic [8:0]  video_y,
+    output logic [10:0] video_y,
     output logic signed [15:0] audio_l, audio_r,
     output logic        power_led,
     input  logic        key_valid, key_up,
@@ -62,7 +67,7 @@ module a500_sim_top
     output logic        dbg_rga_we,
     output logic [15:0] dbg_cdb
 );
-    logic [15:0] ram [1 << 19] /* verilator public_flat_rw */;
+    logic [15:0] ram [5 << 18] /* verilator public_flat_rw */;
     logic [15:0] rom [1 << 19] /* verilator public_flat_rw */;
 
     logic        clk_en_p, clk_en_n, reset_in_n, halt_in_n, reset_out;
@@ -73,7 +78,7 @@ module a500_sim_top
 
     logic        ram_req, ram_we, rom_req;
     logic [1:0]  ram_be;
-    logic [19:1] ram_addr;
+    logic [21:1] ram_addr;
     logic [19:1] rom_addr;
     logic [15:0] ram_wdata, ram_rdata, rom_rdata;
 
@@ -112,6 +117,8 @@ module a500_sim_top
     // and the model has little to do between clock edges. The floppy image's
     // answers don't: a late ack would be taken for the next request's.
     struct packed {
+        logic [1:0] agnus_type, denise_type, chip_mask;
+        logic gayle, ide_drive, ide_irq;
         logic rst, ntsc, slow_ram, ext_rom, fd_disk_in, fd_protect, fd_second, key_valid, key_up, ser_rxd;
         logic hd_present;
         logic [1:0] fast_ram;
@@ -121,8 +128,9 @@ module a500_sim_top
         logic [1:0] fire0_n, fire1_n, mid_n;
     } q;
     always_ff @(posedge clk)
-        q <= {rst, ntsc, slow_ram, ext_rom, fd_disk_in, fd_protect, fd_second, key_valid, key_up, ser_rxd, hd_present, fast_ram,
-              par_i, key_code, joy0_n, joy1_n, fire0_n, fire1_n, mid_n};
+        q <= {agnus_type, denise_type, chip_mask, gayle, ide_drive, ide_irq_i, rst, ntsc, slow_ram, ext_rom,
+              fd_disk_in, fd_protect, fd_second, key_valid, key_up, ser_rxd, hd_present, fast_ram, par_i, key_code,
+              joy0_n, joy1_n, fire0_n, fire1_n, mid_n};
 
     logic [18:0] fda [2];
     logic [15:0] fdw [2];
@@ -131,14 +139,41 @@ module a500_sim_top
     always_comb for (int i = 0; i < 4; i++) pots[i] = 8'hFF;
     assign {fd_addr, fd_wdata} = {fda[0], fdw[0]};
     assign {fd_req, fd_we, fd_led} = {fdr[0], fdwe[0], fdl[0]};
-    a500_machine #(.DRIVES(2)) machine (.clk, .rst(q.rst), .ntsc(q.ntsc), .slow_ram(q.slow_ram),
-        .ext_rom(q.ext_rom), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
+
+    // The drive is on the A600's port or on the controller's.
+    typedef struct packed {
+        logic [1:0]  cs_n;
+        logic [2:0]  addr;
+        logic        rd, wr;
+        logic [15:0] wdata;
+    } ide_t;
+    ide_t        gayle_ide, board_ide;
+    logic        drive_irq;
+    logic [15:0] drive_rdata;
+    assign {ide_cs_n, ide_addr, ide_rd, ide_wr, ide_wdata} = q.gayle ? gayle_ide : board_ide;
+
+    // The port's contract to the clock: a write is taken at the rise, and a read's
+    // data is garbage in the first clock.
+    logic [15:0] ide_mem [16];
+    logic        ide_rd_q, ide_wr_q;
+    always_ff @(posedge clk) begin
+        {ide_rd_q, ide_wr_q} <= {ide_rd, ide_wr};
+        if (ide_wr && !ide_wr_q) ide_mem[{ide_cs_n[0], ide_addr}] <= ide_wdata;
+    end
+    assign ide_irq   = drive_irq || q.ide_irq;
+    assign ide_rdata = !q.ide_drive ? drive_rdata : ide_rd_q ? ide_mem[{ide_cs_n[0], ide_addr}] : noise;
+
+    a500_machine #(.DRIVES(2)) machine (.clk, .rst(q.rst), .ntsc(q.ntsc), .agnus_type(chipset_t'(q.agnus_type)),
+        .denise_type(chipset_t'(q.denise_type)), .chip_mask(q.chip_mask), .slow_ram(q.slow_ram),
+        .gayle_fitted(q.gayle), .ext_rom(q.ext_rom), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
         .cpu_reset_in_n(reset_in_n), .cpu_halt_in_n(halt_in_n), .cpu_reset_out(reset_out), .cpu_addr(addr),
         .cpu_as_n(as_n), .cpu_uds_n(uds_n), .cpu_lds_n(lds_n), .cpu_rw(rw), .cpu_fc(fc), .cpu_dout(dout),
         .cpu_din(din), .cpu_dtack_n(dtack_n), .cpu_berr_n(berr_n), .cpu_vpa_n(vpa_n), .cpu_vma_n(vma_n),
         .cpu_e(e), .cpu_ipl_n(ipl_n), .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata,
         .rom_req, .rom_addr, .rom_rdata, .exp_sel, .exp_ready, .exp_rdata,
-        .exp_int2_n, .exp_int6_n(1'b1), .fd_connected({q.fd_second, 1'b1}), .fd_disk_in({1'b0, q.fd_disk_in}), .fd_protect({1'b0, q.fd_protect}),
+        .exp_int2_n, .exp_int6_n(1'b1), .ide_cs_n(gayle_ide.cs_n), .ide_addr(gayle_ide.addr), .ide_rd(gayle_ide.rd),
+        .ide_wr(gayle_ide.wr), .ide_wdata(gayle_ide.wdata), .ide_rdata, .ide_wait(1'b0), .ide_irq,
+        .fd_connected({q.fd_second, 1'b1}), .fd_disk_in({1'b0, q.fd_disk_in}), .fd_protect({1'b0, q.fd_protect}),
         .fd_req(fdr), .fd_we(fdwe), .fd_addr(fda), .fd_wdata(fdw), .fd_ack({1'b0, fd_ack}), .fd_rdata,
         .fd_writing(), .fd_led(fdl), .rgb, .hsync_n, .vsync_n, .csync_n, .hblank, .vblank, .long_field,
         .video_x, .video_y, .audio_l, .audio_r, .power_led, .key_valid(q.key_valid), .key_code(q.key_code),
@@ -148,12 +183,13 @@ module a500_sim_top
         .par_oe, .par_strobe_n(), .par_ack_n(1'b1), .par_busy(1'b1), .par_pout(1'b1), .par_sel(1'b1),
         .par_busy_o(), .par_pout_o(), .par_sel_o(), .dbg_owner, .dbg_hpos, .dbg_rga, .dbg_rga_we, .dbg_cdb);
 
-    zorro expansion (.clk, .rst(q.rst || !reset_in_n || reset_out), .phase, .fast_ram(q.fast_ram), .disk(q.hd_present),
+    zorro expansion (.clk, .rst(q.rst || !reset_in_n || reset_out), .phase, .fast_ram(q.fast_ram), .disk(q.hd_present && !q.gayle),
         .cpu_addr(addr), .cpu_as_n(as_n), .cpu_uds_n(uds_n), .cpu_lds_n(lds_n), .cpu_rw(rw), .cpu_dout(dout),
         .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n, .fast_req, .fast_we, .fast_be, .fast_addr, .fast_wdata,
-        .fast_rdata, .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata, .ide_irq);
+        .fast_rdata, .ide_cs_n(board_ide.cs_n), .ide_addr(board_ide.addr), .ide_rd(board_ide.rd), .ide_wr(board_ide.wr),
+        .ide_wdata(board_ide.wdata), .ide_rdata, .ide_irq);
     ata_drive drive (.clk, .rst(q.rst || !reset_in_n || reset_out), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr,
-        .ide_wdata, .ide_rdata, .ide_irq, .led(), .present(q.hd_present), .sectors(hd_sectors),
+        .ide_wdata, .ide_rdata(drive_rdata), .ide_irq(drive_irq), .led(), .present(q.hd_present), .sectors(hd_sectors),
         .cylinders(hd_sectors[24:9]), .heads(5'd16), .spt(6'd32), .disk_req(hd_req), .disk_we(hd_we),
         .disk_lba(hd_lba), .disk_done(hd_done), .disk_error(1'b0), .buf_addr(hd_buf_addr), .buf_we(hd_buf_we),
         .buf_wdata(hd_buf_wdata), .buf_rdata(hd_buf_rdata), .frozen(1'b0), .fenced());

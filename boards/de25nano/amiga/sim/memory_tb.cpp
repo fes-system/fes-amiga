@@ -11,7 +11,7 @@
 
 namespace {
 constexpr size_t MiB = 1 << 20;
-constexpr uint32_t ROM_BASE = 0x080000, FAST_BASE = 0x400000;     // amiga_board_pkg, in halfwords
+constexpr uint32_t ROM_BASE = 0x180000, FAST_BASE = 0x400000;     // amiga_board_pkg, in halfwords
 int failures = 0;
 
 void check(bool ok, const char *what, uint64_t at) {
@@ -22,7 +22,7 @@ struct Bench {
     Vmemory_top t;
     std::mt19937 random{1};
     uint64_t clocks = 0;
-    std::vector<uint8_t> ram = std::vector<uint8_t>(MiB), rom = ram, fast = std::vector<uint8_t>(8 * MiB);
+    std::vector<uint8_t> ram = std::vector<uint8_t>(5 * MiB / 2), rom = std::vector<uint8_t>(MiB), fast = std::vector<uint8_t>(8 * MiB);
 
     // What the machine side waits for.
     bool ram_due = false, cpu_due = false, cpu_known = false, cpu_last = false;
@@ -64,12 +64,12 @@ struct Bench {
 
     void machine() {
         t.ram_req = t.cpu_req = 0;
-        t.ram_we = pick(2); t.ram_be = pick(4); t.ram_addr = random() & 0x7ffff; t.ram_wdata = random();
+        t.ram_we = pick(2); t.ram_be = pick(4); t.ram_addr = random() & 0x1fffff; t.ram_wdata = random();
         t.cpu_we = pick(2); t.cpu_be = pick(4); t.cpu_addr = random() & 0x1ffffff; t.cpu_wdata = random();
         if (t.phase == 1) {
             ram_due = false;
             if (chance(ram_rate)) {
-                const size_t a = t.ram_addr = place(MiB / 2);
+                const size_t a = t.ram_addr = place(ram.size() / 2);
                 t.ram_req = 1;
                 if (t.ram_we) { t.ram_be = 1 + pick(3); store(ram, a, t.ram_wdata, t.ram_be); }
                 else { ram_due = true; ram_want = word(ram, a); }
@@ -124,7 +124,7 @@ int main(int argc, char **argv) {
     check(b.t.ready, "the chip never became ready", b.clocks);
     printf("Power-up: %.0f us\n", (b.clocks - start) * 0.03492);
 
-    for (auto &v : b.firmware = std::vector<uint8_t>(MiB / 4)) v = b.random();
+    for (auto &v : b.firmware = std::vector<uint8_t>(MiB / 2)) v = b.random();
     struct { const char *name; double ram, cpu; int clocks; } loads[] = {
         {"firmware, held", 0, 0, 0}, {"everything at once", 1, 1, 2000000}, {"light", 0.5, 0.3, 1000000}};
     for (auto &l : loads) {
@@ -135,14 +135,14 @@ int main(int argc, char **argv) {
         const double us = (b.clocks - from) * 0.03492;
         printf("%-18s %6u ROM reads, %6u fast reads, %6u fast writes; a refresh every %.2f us\n", l.name, b.rom_reads,
                b.fast_reads, b.fast_writes, us / (b.t.refreshes - refreshed));
-        if (!l.clocks) printf("Firmware: 256 KB in %.0f ms, the longest wait %llu clocks\n", us / 1000,
+        if (!l.clocks) printf("Firmware: 512 KB in %.0f ms, the longest wait %llu clocks\n", us / 1000,
                               (unsigned long long)b.longest);
     }
     check(b.upload == b.firmware.size(), "the firmware never arrived", b.clocks);
     // Once more with the machine busy.
     b.ram_rate = b.cpu_rate = 1; b.upload = 0;
     for (auto &v : b.firmware) v = b.random();
-    for (int i = 0; i < 6000000 && b.upload < b.firmware.size(); i++) b.clock();
+    for (int i = 0; i < 12000000 && b.upload < b.firmware.size(); i++) b.clock();
     check(b.upload == b.firmware.size(), "the firmware never arrived beside a busy machine", b.clocks);
     for (int i = 0; i < 300000; i++) b.clock();
     check(b.t.violations[0] == 0 && b.t.violations[1] == 0, "the chip saw broken timing rules", b.clocks);

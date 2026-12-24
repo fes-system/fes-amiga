@@ -28,7 +28,7 @@ foreach file {fes_de25_computer_transport.v fes_gp_crossing.v
 foreach file {fes_firmware_upload.v fes_computer_mailbox.v fes_de25_min_session_display.v fes_menu_control.v
     m68000_pkg.sv m68000_ucode.sv m68000_decode.sv m68000_alu.sv m68000_muldiv.sv m68000_bus.sv m68000.sv
     amiga_pkg.sv agnus_beam.sv agnus_copper.sv agnus_blitter.sv agnus.sv denise.sv
-    paula_audio.sv paula_disk.sv paula.sv cia8520.sv gary.sv a500_keyboard.sv floppy_drive.sv
+    paula_audio.sv paula_disk.sv paula.sv cia8520.sv gary.sv gayle.sv a500_keyboard.sv floppy_drive.sv
     a500_audio.sv a500_machine.sv ata_drive.sv disk_rom.sv zorro.sv
     amiga_board_pkg.sv amiga_sdram.sv amiga_firmware.sv amiga_picture.sv amiga_input.sv amiga_disks.sv
     amiga_disk_link.sv amiga_window.sv fes_amiga_core.sv} {

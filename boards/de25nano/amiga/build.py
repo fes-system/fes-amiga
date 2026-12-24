@@ -18,12 +18,15 @@ CORE_ID = "fes.amiga"
 COMPONENT = "fes_de25_amiga_standard"
 SDC = LOCAL + "amiga-clocks.sdc"
 # Each television standard has a clock of its own (model_clocks.py) and so a bitstream of its own.
-MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC"}
+MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC",
+          "a500plus-pal": "FES_AMIGA_500PLUS", "a500plus-ntsc": "FES_AMIGA_500PLUS_NTSC",
+          "a600-pal": "FES_AMIGA_600", "a600-ntsc": "FES_AMIGA_600_NTSC"}
 WINDOW = True
 MINIMAL_SCANOUT = True
 STEREO_AUDIO = True
-# The Kickstart image that the upload endpoint takes: 1.2 or 1.3, or the core's own diagnostic.
-FIRMWARE_BYTES = {model: 262144 for model in MODELS}
+# The Kickstart image that the upload endpoint takes: 1.2 or 1.3, or the core's own diagnostic, and
+# 2.04, 2.05 or 3.1 for the A500+ and the A600.
+FIRMWARE_BYTES = {model: 262144 if model.startswith("a500-") else 524288 for model in MODELS}
 # The reset register of the whole machine: without copies its fan-out trips the sign-off's Design
 # Assistant rule TMC-20602, as the Atari ST's did.
 ASSIGNMENTS = (("MAX_FANOUT", "256", "core|machine_reset"),)
@@ -33,7 +36,7 @@ CORE_FILES = ("cpu68000/m68000_pkg.sv", "cpu68000/m68000_ucode.sv", "cpu68000/m6
               "cpu68000/m68000_alu.sv", "cpu68000/m68000_muldiv.sv", "cpu68000/m68000_bus.sv",
               "cpu68000/m68000.sv", "amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
-              "gary.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",
+              "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",
               "ata_drive.sv", "disk_rom.sv", "zorro.sv")
 BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "amiga_firmware.sv", "amiga_picture.sv",
                "amiga_input.sv", "amiga_disks.sv", "amiga_disk_link.sv", "amiga_window.sv", "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",

@@ -35,11 +35,15 @@ public:
     std::function<void()> on_clock;                       // sees the outputs before each edge
 
     static inline int seed = 1;                           // for registers that have no reset
+    // The next machine's chips, 0 for OCS and 1 for ECS, and its chip RAM: 0 for 512 KiB, 1 for 1 MiB, 3 for 2 MiB.
+    static inline int agnus = 0, denise = 0, chip_mask = 0;
+    static inline bool gayle = false;                     // an A600
 
     explicit Amiga(bool ntsc = false, bool slow_ram = true)
         : t((ctx_.randReset(2), ctx_.randSeed(seed), new Va500_sim_top{&ctx_})) {
         // Every input, because Verilator starts them with random values too.
-        t->clk = 0; t->ntsc = ntsc; t->slow_ram = slow_ram; t->ext_rom = 0;
+        t->clk = 0; t->agnus_type = agnus; t->denise_type = denise; t->chip_mask = chip_mask;
+        t->gayle = gayle; t->ide_drive = t->ide_irq_i = 0; t->ntsc = ntsc; t->slow_ram = slow_ram; t->ext_rom = 0;
         t->b_as_n = t->b_uds_n = t->b_lds_n = t->b_rw = t->b_vma_n = 1;
         t->b_addr = 0; t->b_dout = 0; t->b_fc = 5; t->b_e = 0; t->b_reset_out = 0;
         t->fd_disk_in = 0; t->fd_protect = 0; t->fd_second = 1; t->fd_ack = 0; t->fd_rdata = 0;
@@ -48,7 +52,7 @@ public:
         t->ser_rxd = 1; t->par_i = 0xff;
         t->fast_ram = 0; t->hd_present = 0; t->hd_sectors = 0; t->hd_done = 0; t->hd_buf_we = 0; t->hd_buf_addr = 0;
         t->hd_buf_wdata = 0;
-        for (int i = 0; i < 1 << 19; i++) ram()[i] = 0;
+        for (int i = 0; i < 5 << 18; i++) ram()[i] = 0;
         for (int i = 0; i < 1 << 19; i++) rom()[i] = i;   // each word names its address
         reset();
     }
@@ -69,6 +73,7 @@ public:
         reset();
     }
 
+    // Chip RAM fills the first 2 MiB, slow RAM comes after them.
     uint16_t *ram() { return &t->rootp->a500_sim_top__DOT__ram[0]; }
     uint16_t *rom() { return &t->rootp->a500_sim_top__DOT__rom[0]; }
     uint64_t cck() const { return clocks / 8; }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build the standard DE25 Amiga 500, PAL or NTSC; retain candidates and never program hardware.
+"""Build the standard DE25 Amiga 500, 500 Plus or 600, PAL or NTSC; retain candidates and never program hardware.
 
 The machine and its gates are in build_machine_package.py. The user's Kickstart is not part of the
 package: it is uploaded at launch.
@@ -27,7 +27,9 @@ SOURCE_NOTICE = SourceNotice(
     ))
 MACHINE = Machine(
     recipe=RECIPE, directory='amiga', core_id='fes.amiga', rom_id='amiga-kickstart',
-    model_core_ids={'a500-ntsc': 'fes.amiga-ntsc'},
+    model_core_ids={'a500-ntsc': 'fes.amiga-ntsc', 'a500plus-pal': 'fes.amiga-500plus',
+                    'a500plus-ntsc': 'fes.amiga-500plus-ntsc', 'a600-pal': 'fes.amiga-600',
+                    'a600-ntsc': 'fes.amiga-600-ntsc'},
     name='Amiga 500', version='0.1.0',
     descriptions={
         'a500-pal': 'Standard DE25 Amiga 500, PAL, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and '
@@ -35,7 +37,17 @@ MACHINE = Machine(
                     'and a relative mouse',
         'a500-ntsc': 'Standard DE25 Amiga 500, NTSC, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and '
                      '512 KiB of slow RAM in the board SDRAM, a writable hard disk with 8 MiB of fast RAM beside it, '
-                     'and a relative mouse'},
+                     'and a relative mouse',
+        'a500plus-pal': 'Standard DE25 Amiga 500 Plus, PAL, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of '
+                        'chip RAM in the board SDRAM, a writable hard disk with 8 MiB of fast RAM beside it, and a '
+                        'relative mouse',
+        'a500plus-ntsc': 'Standard DE25 Amiga 500 Plus, NTSC, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of '
+                         'chip RAM in the board SDRAM, a writable hard disk with 8 MiB of fast RAM beside it, and a '
+                         'relative mouse',
+        'a600-pal': 'Standard DE25 Amiga 600, PAL, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of chip RAM '
+                    'in the board SDRAM, a writable hard disk on its IDE port, and a relative mouse',
+        'a600-ntsc': 'Standard DE25 Amiga 600, NTSC, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of chip RAM '
+                     'in the board SDRAM, a writable hard disk on its IDE port, and a relative mouse'},
     interfaces=(('fes.mouse.relative', 1, 0), ('fes.memory.hps-ddr', 1, 0),
                 ('fes.media.ata-disk', 1, 0), ('fes.fabric.de25-ata-paged', 1, 0),
                 ('fes.capture.de25-native', 1, 0, False)),

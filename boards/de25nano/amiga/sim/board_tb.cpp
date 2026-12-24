@@ -2,14 +2,15 @@
 // The whole board as its host sees it: a mailbox to command it, and memory in
 // which its picture and sound arrive.
 //
-//   board_tb --rom FILE.hex --font FILE [--ntsc] [--floppy] [--seed N]
+//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600] [--floppy] [--seed N]
 //
 // The diagnostic ROM goes in through the mailbox and tests the machine from the
 // inside. The bench reads the results off the Amiga's screen, moves the
 // controls, and looks for them there too. All the while it compares every
 // picture and every block of sound in the host's memory with what the machine
 // sent. The hard disk is served from a sector page, as fes's runtime does it.
-// --floppy is for a model built with FLOPPY=1.
+// --floppy is for a model built with FLOPPY=1, --plus for an A500+.
+// An A600 has no slow RAM either, and its hard disk is behind Gayle.
 #include "Vboard_top.h"
 #include "verilated.h"
 #include <array>
@@ -57,7 +58,7 @@ constexpr uint32_t PICTURES = 10 * MiB, SLOT = 2 * MiB, STRIDE = 1600, SOUND = 0
                    FLOPPY = 24 * MiB, PAGE = 128 * MiB, SECTOR = PAGE + 0x1000;
 
 // In the SDRAM, in bytes; amiga_board_pkg has the same in halfwords.
-constexpr uint32_t RAM = 0, ROM = 0x100000;
+constexpr uint32_t RAM = 0, ROM = 0x300000;
 
 class Board {
 public:
@@ -372,11 +373,13 @@ private:
 
 int main(int argc, char **argv) {
     std::string rom_path, font;
-    bool ntsc = false, floppy = false;
+    bool ntsc = false, plus = false, a600 = false, floppy = false;
     int seed = 1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--ntsc") ntsc = true;
+        else if (a == "--plus") plus = true;
+        else if (a == "--a600") plus = a600 = true;
         else if (a == "--floppy") floppy = true;
         else if (a == "--rom" && i + 1 < argc) rom_path = argv[++i];
         else if (a == "--font" && i + 1 < argc) font = argv[++i];
@@ -399,13 +402,14 @@ int main(int argc, char **argv) {
     printf("Capabilities %04x\n", capabilities);
     // Video, keyboard, pads and sound; mouse; memory window and session display. The hard disk is in the next word.
     require(capabilities == 0x310f && b.ask(IDENTITY, 16) == 1, "the capabilities are wrong");
-    require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == 4 && b.ask(ROM_INFO, 2) == 0, "it should want 256 KB of ROM");
+    require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == (plus ? 8 : 4) && b.ask(ROM_INFO, 2) == 0, "it should want another size of ROM");
     b.refuses(BAD_STATE, EXECUTION, 0, 1, "to start without a ROM");
     b.refuses(BAD_STATE, MENU_CONTROL, 1, 1, "the screen to the CPU while the display is quiet");
     b.refuses(BAD_ARGUMENT, MENU_CONTROL, 1, 9, "an unknown screen mode");
 
     // The ROM, in byte pairs with the first in the low half. The 68000 is big-endian.
-    const auto rom = load_hex(rom_path);
+    auto rom = load_hex(rom_path);
+    if (plus) rom.insert(rom.end(), rom.begin(), rom.begin() + 256 * 1024);     // twice in 512 KB
     auto header = [&](int opcode, uint32_t size, uint32_t crc) {
         b.ask(opcode, 0, size & 0xffff); b.ask(opcode, 1, size >> 16);
         b.ask(opcode, 2, crc & 0xffff); b.ask(opcode, 3, crc >> 16);
@@ -418,7 +422,7 @@ int main(int argc, char **argv) {
     require(b.ask(ROM_INFO, 2) == 2, "the ROM is not accepted");
     for (size_t i = 0; i < rom.size(); i += 2)
         require(b.peek(ROM + i) == (rom[i] << 8 | rom[i + 1]), "the ROM differs in SDRAM at " + std::to_string(i));
-    printf("ROM: 256 KB in %.0f ms\n", (b.clocks - from) * 35.2e-6);
+    printf("ROM: %zu KB in %.0f ms\n", rom.size() / 1024, (b.clocks - from) * 35.2e-6);
 
     // A hard disk of 4 MB and a floppy, with noise in their sectors.
     auto noise = [&](size_t n) { std::vector<uint8_t> v(n); for (auto &x : v) x = b.random(); return v; };
@@ -453,7 +457,8 @@ int main(int argc, char **argv) {
     require(report(4) == 18 && report(6) == 0, "tests failed");
     for (int i = 0; i < 18; i++) {
         const int result = b.peek(RAM + 0x408 + i) >> (i & 1 ? 0 : 8) & 0xff;
-        require(result == (i == 15 && !floppy ? 2 : 1), "result of test " + std::to_string(i));
+        const bool absent = (i == 15 && !floppy) || (i == 2 && plus) || (i == 16 && a600);  // floppy, slow RAM, fast RAM
+        require(result == (absent ? 2 : 1), "result of test " + std::to_string(i));
     }
 
     // The controls: Esc, the mouse with its left button, and both pads. The mouse

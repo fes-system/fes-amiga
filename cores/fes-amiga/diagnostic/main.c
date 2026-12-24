@@ -361,20 +361,35 @@ static u16 test_chip_ram(void) {
     return !chip_bad;
 }
 
+// Without slow RAM the custom registers repeat above C00000, so an interrupt can be
+// switched off at the place of INTENA there. An A600 has nothing in their place.
+static u16 registers_at(u32 base) {
+    irq_off();
+    REG(INTENA) = SET | SOFT;
+    *(volatile u16 *)(base + INTENA) = SOFT;
+    const u16 repeat = !(REG(INTENAR) & SOFT);
+    REG(INTENA) = SOFT;
+    irq_on();
+    return repeat;
+}
+
+// Gayle, the A600's address decoder, has an ID that is read bit by bit. It starts with 1101.
+#define GAYLE_ID (*(volatile u8 *)0xde1000)
+static u8 gayle;
+static void find_gayle(void) {
+    u16 id = 0;
+    if (registers_at(0xde1000)) return;
+    GAYLE_ID = 0;
+    for (u16 i = 0; i < 4; i++) id = id << 1 | GAYLE_ID >> 7;
+    gayle = id == 13;
+}
+
 static u16 test_slow_ram(void) {
     static const u32 pattern[26] = {
         0x00000000, 0xffffffff, 0x5555aaaa, 0x01020408, 0x33cc33cc, 0x0f0ff0f0, 0x80402010, 0x12345678, 0x9abcdef0,
         0x00ff00ff, 0xc3a5695a, 0x7fff8000, 0xe1d2c3b4, 0xffffffff, 0x00000000, 0xaaaa5555, 0xfefdfbf7, 0xcc33cc33,
         0xf0f00f0f, 0x7fbfdfef, 0xedcba987, 0x6543210f, 0xff00ff00, 0x3c5a96a5, 0x80007fff, 0x1e2d3c4b};
-    // Without the RAM the custom registers repeat here, so try to switch
-    // an interrupt off at the place of INTENA.
-    irq_off();
-    REG(INTENA) = SET | SOFT;
-    *(volatile u16 *)0xc0009a = SOFT;
-    const u16 registers = !(REG(INTENAR) & SOFT);
-    REG(INTENA) = SOFT;
-    irq_on();
-    if (registers) { add("none"); return ABSENT; }
+    if (gayle || registers_at(0xc00000)) { add("none"); return ABSENT; }
     u32 bad = slow_ram(pattern);
     if (!bad) bad = slow_ram(pattern + 13);
     if (bad) { add("bad at "); add_hex(bad, 6); } else add("512 KB");
@@ -814,10 +829,14 @@ static u16 test_fast_ram(void) {
 }
 
 // The drive's registers are bytes at even addresses; the sectors' bytes come in
-// the order that they have on the disk.
-#define ATA(offset) (*(volatile u8 *)(0xe98000 + (offset)))
-#define ATA_DATA (*(volatile u16 *)0xe98000)
-#define ATA_IRQ (*(volatile u16 *)0xe9c000)
+// the order that they have on the disk. An A600 has them at DA0000, and its Gayle
+// keeps the interrupt in DA9000 until it is told to forget it.
+static u32 ata_base;
+#define ATA(offset) (*(volatile u8 *)(ata_base + (offset)))
+#define ATA_DATA (*(volatile u16 *)ata_base)
+#define ATA_IRQ (*(volatile u16 *)(gayle ? 0xda8000 : 0xe9c000))
+#define ATA_ENABLE (*(volatile u16 *)(gayle ? 0xdaa000 : 0xe9c000))
+#define GAYLE_CHANGE (*(volatile u8 *)0xda9000)
 enum { ATA_COUNT = 0x08, ATA_LBA = 0x0c, ATA_DEVICE = 0x18, ATA_COMMAND = 0x1c, ATA_STATUS = 0x1c, ATA_CONTROL = 0x1018 };
 // Waits until the drive is done, and for its interrupt. Returns 0 if that never comes or the drive reports an error.
 static u16 ata_step(u8 expected) {
@@ -826,6 +845,7 @@ static u16 ata_step(u8 expected) {
     REG(INTREQ) = PORTS;                            // the interrupt stays until the status is read
     const u16 asked = REG(INTREQR) & PORTS;
     const u8 status = ATA(ATA_STATUS);
+    if (gayle) { if (!(GAYLE_CHANGE & 0x80)) return 0; GAYLE_CHANGE = 0x7c; }
     return asked && !(ATA_IRQ & 0x8000) && (status & 0x89) == expected;
 }
 static void ata_command(u32 sector, u8 command) {
@@ -842,9 +862,12 @@ static u16 ata_read(u32 sector, u8 command, u16 *to) {
 // Writes only what it has just read, so the disk stays as it was.
 static u16 test_hard_disk(void) {
     u16 *const first = (u16 *)WORK, *const again = (u16 *)(WORK + 0x200), ok = 0;
+    ata_base = gayle ? 0xda0000 : 0xe98000;
+    // An empty port of Gayle's has no register that remembers.
+    if (gayle) { ATA(ATA_LBA) = 0x5a; controller = ATA(ATA_LBA) == 0x5a; }
     if (!controller) { add("none"); return ABSENT; }
     irq_off();
-    ATA(ATA_CONTROL) = 0; ATA_IRQ = 0x8000;
+    ATA(ATA_CONTROL) = 0; ATA_ENABLE = 0x8000;
     if (ata_read(0, 0xec, first)) {                 // IDENTIFY DEVICE, in the PC's byte order
         const u16 low = first[60] << 8 | first[60] >> 8, high = first[61] << 8 | first[61] >> 8;
         const u32 sectors = (u32)high << 16 | low, last = sectors - 1;
@@ -857,7 +880,7 @@ static u16 test_hard_disk(void) {
             ok = ata_step(0x00) && ata_read(last, 0x20, again) && same(first, again, 256);
         }
     }
-    ATA_IRQ = 0; REG(INTREQ) = PORTS;
+    ATA_ENABLE = 0; REG(INTREQ) = PORTS;
     irq_on();
     return ok;
 }
@@ -938,6 +961,7 @@ int main(void) {
     REG(INTREQ) = 0x7fff; REG(INTENA) = 0xc000 | VERTB | PORTS | EXTER;
     irq_on();
     measure_lags();
+    find_gayle();
     configure_boards();
 
     show(1, 0, WHITE, "Cycle-accurate Amiga 500 with a 68000 and the original chip set");

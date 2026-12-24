@@ -9,6 +9,10 @@
 // the SDRAM included, so memory slots and chip bus slots stand still against
 // each other.
 //
+// ECS fits the chips of an A500+, GAYLE makes that an A600. CHIP_MASK is Agnus's: 0 for
+// 512 KiB of chip RAM, 1 for 1 MiB and 3 for 2 MiB. FIRMWARE_BYTES is the size of the
+// Kickstart that the host uploads, 256 or 512 KiB.
+//
 // The hard disk is fes.media.ata-disk, served by fes.fabric.de25-ata-paged.
 // FLOPPY = 1 adds DF0 and DF1 for ADF images, as units 1 and 2 of the same Disk
 // operations. fes.computer has no interface that names them yet, so the host
@@ -18,6 +22,11 @@ module fes_amiga_core
 #(
     parameter [127:0] BUILD_ID = 128'd0,
     parameter bit NTSC = 1'b0,
+    parameter bit ECS = 1'b0,
+    parameter bit GAYLE = 1'b0,
+    parameter logic [1:0] CHIP_MASK = 2'b00,
+    parameter bit SLOW_RAM = 1'b1,
+    parameter int FIRMWARE_BYTES = 262144,
     parameter bit FLOPPY = 1'b0
 ) (
     input  logic         clk,
@@ -60,15 +69,14 @@ module fes_amiga_core
     output logic         sdram_dq_oe,
     input  logic [15:0]  sdram_dq_i
 );
-    localparam logic [31:0] FIRMWARE_BYTES = 32'd262144;     // Kickstart 1.2 and 1.3
 
     // Host. ------------------------------------------------------------------------
     logic [31:0] mailbox_gpo, mailbox_gpi;
-    logic [17:0] firmware_addr;
+    logic [18:0] firmware_addr;
     logic [15:0] firmware_data;
     logic [1:0]  firmware_enable;
     logic        firmware_ready;
-    fes_firmware_upload #(.AW(18), .BYTES(FIRMWARE_BYTES)) firmware (
+    fes_firmware_upload #(.AW(19), .BYTES(FIRMWARE_BYTES)) firmware (
         .clk, .gpo, .gpi, .mailbox_gpo, .mailbox_gpi, .exec_reset, .ready(),
         .write_addr(firmware_addr), .write_data(firmware_data), .write_enable(firmware_enable),
         .write_ready(firmware_ready));
@@ -124,7 +132,8 @@ module fes_amiga_core
     logic [15:0] cpu_din, cpu_dout;
     logic        ram_req, ram_we, rom_req;
     logic [1:0]  ram_be;
-    logic [19:1] ram_addr, rom_addr;
+    logic [21:1] ram_addr;
+    logic [19:1] rom_addr;
     logic [15:0] ram_wdata, ram_rdata, cpu_memory;           // cpu_memory: ROM and fast RAM
     logic        exp_sel, exp_ready, exp_int2_n, fast_req, fast_we;
     logic [15:0] exp_rdata, fast_wdata;
@@ -133,6 +142,15 @@ module fes_amiga_core
     logic [1:0]  drive_in, drive_protect, drive_req, drive_we, drive_ack, drive_writing;
     logic [18:0] drive_addr [2];
     logic [15:0] drive_wdata [2], drive_rdata;
+    typedef struct packed {
+        logic [1:0]  cs_n;
+        logic [2:0]  addr;
+        logic        rd, wr;
+        logic [15:0] wdata;
+    } ide_t;
+    ide_t        gayle_ide, board_ide;
+    logic        ide_irq;
+    logic [15:0] ide_rdata;
     // DF1 is connected only when it has a disk as the machine starts. Kickstart
     // 1.3 polls an empty DF1 by stepping its head, without waiting for its turn at
     // the drives. When that meets a read of DF0, AmigaDOS asks for DF0's disk back.
@@ -140,21 +158,26 @@ module fes_amiga_core
     always_ff @(posedge clk) if (machine_reset) second_drive <= drive_in[1];
     logic [11:0] rgb;
     logic [9:0]  video_x;
-    logic [8:0]  video_y;
+    logic [10:0] video_y;
     logic        key_valid, key_up, key_ready;
     logic [6:0]  key_code;
     logic [3:0]  joy0_n, joy1_n;
     logic [1:0]  fire0_n, fire1_n;
     logic [7:0]  no_paddles [4];
     always_comb for (int i = 0; i < 4; i++) no_paddles[i] = 8'hFF;
+    localparam amiga_pkg::chipset_t CHIPS = ECS ? amiga_pkg::ECS : amiga_pkg::OCS;
     a500_machine #(.DRIVES(2)) machine (
-        .clk, .rst(machine_reset), .ntsc(NTSC), .slow_ram(1'b1), .ext_rom(1'b0), .phase,
+        .clk, .rst(machine_reset), .ntsc(NTSC), .agnus_type(CHIPS), .denise_type(CHIPS), .chip_mask(CHIP_MASK),
+        .slow_ram(SLOW_RAM), .gayle_fitted(GAYLE), .ext_rom(1'b0), .phase,
         .cpu_clk_en_p, .cpu_clk_en_n, .cpu_reset_in_n, .cpu_halt_in_n, .cpu_reset_out, .cpu_addr, .cpu_as_n,
         .cpu_uds_n, .cpu_lds_n, .cpu_rw, .cpu_fc, .cpu_dout, .cpu_din, .cpu_dtack_n, .cpu_berr_n, .cpu_vpa_n,
         .cpu_vma_n, .cpu_e, .cpu_ipl_n,
         .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr,
         .rom_rdata(cpu_memory), .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n, .exp_int6_n(1'b1),
-        .fd_connected({second_drive, 1'b1}), .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req), .fd_we(drive_we),
+        .ide_cs_n(gayle_ide.cs_n), .ide_addr(gayle_ide.addr), .ide_rd(gayle_ide.rd), .ide_wr(gayle_ide.wr),
+        .ide_wdata(gayle_ide.wdata), .ide_rdata, .ide_wait(1'b0), .ide_irq,
+        .fd_connected({second_drive, 1'b1}), .fd_disk_in(drive_in), .fd_protect(drive_protect),
+        .fd_req(drive_req), .fd_we(drive_we),
         .fd_addr(drive_addr), .fd_wdata(drive_wdata), .fd_ack(drive_ack), .fd_rdata(drive_rdata),
         .fd_writing(drive_writing), .fd_led(),
         .rgb, .hsync_n(), .vsync_n(), .csync_n(), .hblank(), .vblank(), .long_field(), .video_x, .video_y,
@@ -175,18 +198,19 @@ module fes_amiga_core
         .clk, .rst(machine_reset), .keys(keyboard), .pads, .mouse_valid, .mouse_dx, .mouse_dy, .mouse_buttons,
         .key_valid, .key_up, .key_code, .key_ready, .joy0_n, .joy1_n, .fire0_n, .fire1_n);
     amiga_picture #(.NTSC(NTSC)) picture (
-        .clk, .rst(machine_reset), .pixel_ce(phase[0]), .rgb, .video_x, .video_y,
+        .clk, .rst(machine_reset), .phase0(phase[0]), .rgb, .video_x, .video_y,
         .line_we(cap_line_we), .line_y(cap_line_y), .line_beat(cap_line_beat), .line_data(cap_line_data),
         .frame_done(cap_frame_done), .frame_width(cap_frame_width), .frame_height(cap_frame_height),
         .frame_beats(cap_frame_beats));
 
-    // Expansion: a hard disk, if the host has one, on a controller of its own. The
+    // Expansion: a hard disk, if the host has one, on the A600's IDE port or on a
+    // controller of its own. The
     // machine then gets 8 MiB of fast RAM too, for what starts from it; without a
     // disk it is a plain A500, as games on floppies expect.
-    logic        ide_rd, ide_wr, ide_irq, hard_req, hard_we, hard_done, hard_error, hard_fenced, hard_busy, hard_written;
+    logic        ide_rd, ide_wr, hard_req, hard_we, hard_done, hard_error, hard_fenced, hard_busy, hard_written;
     logic [1:0]  ide_cs_n;
     logic [2:0]  ide_addr;
-    logic [15:0] ide_wdata, ide_rdata;
+    logic [15:0] ide_wdata;
     logic [27:0] hard_lba;
     logic [7:0]  sector_addr;
     logic        sector_we;
@@ -200,10 +224,12 @@ module fes_amiga_core
     logic [1:0]  protect;
     wire expansion_reset = machine_reset || !cpu_reset_in_n || cpu_reset_out;
     zorro expansion (
-        .clk, .rst(expansion_reset), .phase, .fast_ram({2{present[0]}}), .disk(present[0]), .cpu_addr, .cpu_as_n,
+        .clk, .rst(expansion_reset), .phase, .fast_ram({2{present[0] && !GAYLE}}), .disk(present[0] && !GAYLE), .cpu_addr, .cpu_as_n,
         .cpu_uds_n, .cpu_lds_n, .cpu_rw, .cpu_dout, .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n,
         .fast_req, .fast_we, .fast_be, .fast_addr, .fast_wdata, .fast_rdata(cpu_memory),
-        .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata, .ide_irq);
+        .ide_cs_n(board_ide.cs_n), .ide_addr(board_ide.addr), .ide_rd(board_ide.rd), .ide_wr(board_ide.wr),
+        .ide_wdata(board_ide.wdata), .ide_rdata, .ide_irq);
+    assign {ide_cs_n, ide_addr, ide_rd, ide_wr, ide_wdata} = GAYLE ? gayle_ide : board_ide;
     ata_drive hard_disk (
         .clk, .rst(expansion_reset), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata, .ide_irq, .led(),
         .present(present[0]), .sectors, .cylinders, .heads, .spt, .disk_req(hard_req), .disk_we(hard_we),
@@ -241,13 +267,13 @@ module fes_amiga_core
     // the ROM or for fast RAM, never for both.
     amiga_sdram memory (
         .clk, .rst(!memory_reset_n), .phase, .ready(memory_ready),
-        .ram_req, .ram_we, .ram_be, .ram_addr(RAM_BASE + {6'd0, ram_addr}), .ram_wdata, .ram_rdata,
+        .ram_req, .ram_we, .ram_be, .ram_addr(RAM_BASE + {4'd0, ram_addr}), .ram_wdata, .ram_rdata,
         .cpu_req(rom_req || fast_req), .cpu_we(fast_req && fast_we), .cpu_be(fast_req ? fast_be : 2'b11),
-        .cpu_addr(fast_req ? FAST_BASE + 25'(fast_addr) : ROM_BASE + {6'd0, rom_addr[19], 1'b0, rom_addr[17:1]}),
+        .cpu_addr(fast_req ? FAST_BASE + 25'(fast_addr) : ROM_BASE + {6'd0, rom_addr[19],
+            rom_addr[18] && FIRMWARE_BYTES > 262144, rom_addr[17:1]}),
         .cpu_wdata(fast_wdata), .cpu_rdata(cpu_memory), .io_req, .io_be, .io_addr, .io_wdata, .io_ack,
         .cs_n(sdram_cs_n), .ras_n(sdram_ras_n), .cas_n(sdram_cas_n), .we_n(sdram_we_n), .ba(sdram_ba),
         .dqm(sdram_dqm), .a(sdram_a), .dq_o(sdram_dq_o), .dq_oe(sdram_dq_oe), .dq_i(sdram_dq_i));
     assign sdram_clk = ~clk;
     assign sdram_cke = 1'b1;
-    wire unused = &{1'b0, rom_addr[18]};
 endmodule

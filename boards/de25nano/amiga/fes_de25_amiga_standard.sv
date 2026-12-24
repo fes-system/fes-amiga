@@ -81,6 +81,32 @@ module fes_de25_amiga_standard #(
     output logic         dram_dq_oe,
     output logic         ui_active, display_faulted, display_quiesced
 );
+    // A model is one define: the television standard, and an A500, an A500+ or an A600.
+`ifdef FES_AMIGA_600_NTSC
+  `define FES_AMIGA_600
+  `define FES_AMIGA_500PLUS_NTSC
+`endif
+`ifdef FES_AMIGA_600
+  `define FES_AMIGA_500PLUS
+    localparam bit GAYLE = 1'b1;                                      // Kickstart 2.05
+`else
+    localparam bit GAYLE = 1'b0;
+`endif
+`ifdef FES_AMIGA_500PLUS_NTSC
+  `define FES_AMIGA_500PLUS
+  `define FES_AMIGA_NTSC
+`endif
+`ifdef FES_AMIGA_500PLUS
+    // Two ECS chips, 1 MiB of chip RAM and Kickstart 2.04.
+    localparam bit ECS = 1'b1, SLOW_RAM = 1'b0;
+    localparam logic [1:0] CHIP_MASK = 2'b01;
+    localparam int FIRMWARE_BYTES = 524288;
+`else
+    // Kickstart 1.2 or 1.3.
+    localparam bit ECS = 1'b0, SLOW_RAM = 1'b1;
+    localparam logic [1:0] CHIP_MASK = 2'b00;
+    localparam int FIRMWARE_BYTES = 262144;
+`endif
     // The two standards are two bitstreams, each with a PLL of its own. The sound
     // goes to the host at 48 kHz: machine clock * INC / MOD.
 `ifdef FES_AMIGA_NTSC
@@ -217,7 +243,8 @@ module fes_de25_amiga_standard #(
     logic [27:4]  disk_addr;
     logic [15:0]  disk_be;
     logic [127:0] disk_wdata, disk_rdata;
-    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .FLOPPY(FLOPPY)) core (
+    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .ECS(ECS), .GAYLE(GAYLE),
+        .CHIP_MASK(CHIP_MASK), .SLOW_RAM(SLOW_RAM), .FIRMWARE_BYTES(FIRMWARE_BYTES), .FLOPPY(FLOPPY)) core (
         .clk(machine_clk), .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
         .gpo(machine_gpo), .gpi(machine_gpi), .exec_reset(mailbox_exec_reset), .machine_held(exec_reset),
         .cap_line_we(line_we), .cap_line_y(line_y), .cap_line_beat(line_beat), .cap_line_data(line_data),
