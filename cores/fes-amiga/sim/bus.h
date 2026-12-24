@@ -67,6 +67,8 @@ public:
     void wr(uint32_t a, uint16_t v) { cycle(a, true, true, true, v); }
     uint8_t rb(uint32_t a) { const uint16_t v = cycle(a, false, !(a & 1), a & 1, 0); return a & 1 ? v : v >> 8; }
     void wb(uint32_t a, uint8_t v) { cycle(a, true, !(a & 1), a & 1, v * 0x101); }
+    // TAS reads and writes in one address strobe.
+    uint8_t tas(uint32_t a) { lock_ = true; cycle(a, false, !(a & 1), a & 1, 0); return a & 1 ? read_ : read_ >> 8; }
 
     uint16_t reg(int offset) { return rd(CUSTOM + offset); }
     void reg(int offset, uint16_t v) { wr(CUSTOM + offset, v); }
@@ -108,10 +110,11 @@ private:
     int last_y_ = 0;
 
     // The 68000's bus states: S0, S2, S4 and S6 start with a rising CPU clock.
+    // TAS has S8 to S11 between its halves.
     int state_ = 0, e_ = 0;
-    bool busy_ = false, write_ = false, uds_ = false, lds_ = false, vpa_ = false;
+    bool busy_ = false, write_ = false, uds_ = false, lds_ = false, vpa_ = false, lock_ = false;
     uint32_t addr_ = 0;
-    uint16_t data_ = 0;
+    uint16_t data_ = 0, read_ = 0;
 
     uint16_t cycle(uint32_t a, bool write, bool uds, bool lds, uint16_t v) {
         addr_ = a; write_ = write; uds_ = uds; lds_ = lds; data_ = v; busy_ = true;
@@ -134,16 +137,23 @@ private:
                     vpa_ |= vpa;
                     break;
                 case 6:
-                    if (!write_) data_ = din;
-                    t->b_as_n = 1; strobes(false); state_ = 7;
+                    if (!write_) data_ = read_ = din;
+                    if (!lock_) t->b_as_n = 1;
+                    strobes(false); state_ = 7;
                     break;
+                case 8: state_ = 9; break;
+                case 10: state_ = 11; break;
                 }
             else
                 switch (state_) {
                 case 1: t->b_as_n = 0; if (write_) t->b_rw = 0; else strobes(true); state_ = 2; break;
                 case 3: if (write_) strobes(true); state_ = 4; break;
                 case 5: state_ = 6; break;
-                case 7: t->b_rw = 1; t->b_vma_n = 1; state_ = 0; busy_ = false; break;
+                case 7:
+                    t->b_rw = 1; t->b_vma_n = 1; busy_ = lock_; state_ = lock_ ? 8 : 0;
+                    break;
+                case 9: state_ = 10; break;
+                case 11: lock_ = false; write_ = true; data_ |= 0x8080; state_ = 0; break;
                 }
         }
         if (!rising) { e_ = e_ == 9 ? 0 : e_ + 1; t->b_e = e_ >= 6; }     // six clocks low, four high

@@ -111,7 +111,7 @@ module a500_machine
     logic ovl, chip_req, chip_is_reg, chip_grant;
     logic sel_rom, sel_ciaa, sel_ciab, sel_none;
     logic [19:1] chip_addr;
-    gary gary_i (.clk, .rst(chip_rst), .phase, .addr(cpu_addr), .as_n(cpu_as_n),
+    gary gary_i (.clk, .rst(chip_rst), .phase, .addr(cpu_addr), .as_n(cpu_as_n), .rw(cpu_rw),
         .dtack_n(cpu_dtack_n), .vpa_n(cpu_vpa_n), .berr_n(cpu_berr_n), .ovl, .slow_ram, .chip_req,
         .chip_is_reg, .chip_addr, .chip_grant, .sel_rom, .sel_ciaa, .sel_ciab, .sel_none);
 

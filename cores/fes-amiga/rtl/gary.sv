@@ -14,6 +14,11 @@
 // cycles wait for a free slot on the chip bus. Every other access, including
 // one to an empty address, ends without wait states.
 //
+// TAS reads and writes in one address strobe. Its write half still has DTACK
+// from the read, so it cannot wait: it gets the chip bus if no DMA wants the
+// slot, and is lost if one does. That is why Commodore told programmers never
+// to use TAS.
+//
 // Gary does not see the function codes, so an interrupt acknowledge is an
 // ordinary read of FFFFF1 + 2 * level. The last 16 bytes of every Kickstart
 // hold the vector numbers 18 to 1F, and that is where the 68000 gets them: the
@@ -24,7 +29,7 @@ module gary
     input  logic [2:0]  phase,
     // 68000 bus.
     input  logic [23:1] addr,
-    input  logic        as_n,
+    input  logic        as_n, rw,
     output logic        dtack_n, vpa_n, berr_n,
     // Configuration and overlay.
     input  logic        ovl,
@@ -55,13 +60,14 @@ module gary
 
     // A cycle is offered to Agnus once per bus cycle; the request is sampled
     // at the end of a slot and competes for the next one.
-    logic done;
+    logic done, was_read;
+    wire  tas_write = was_read && !rw;
     always_ff @(posedge clk)
-        if (rst) begin chip_req <= 1'b0; done <= 1'b0; end
+        if (rst) begin chip_req <= 1'b0; done <= 1'b0; was_read <= 1'b0; end
         else begin
-            if (phase == 3'd7) chip_req <= start && on_chip_bus && !done && !chip_grant;
-            if (as_n) done <= 1'b0;
-            else if (chip_grant) done <= 1'b1;
+            if (phase == 3'd7) chip_req <= start && on_chip_bus && (tas_write || !done && !chip_grant);
+            if (as_n) begin done <= 1'b0; was_read <= 1'b0; end
+            else if (chip_grant) begin done <= 1'b1; was_read <= rw; end
         end
     assign chip_is_reg = custom;
     assign chip_addr   = {slow, addr[18:1]};

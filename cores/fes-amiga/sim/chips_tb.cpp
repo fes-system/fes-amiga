@@ -599,6 +599,48 @@ static void contention() {
     CHECK(alone - six >= 20 * 38 && alone - six <= 20 * 42, "six lores planes cost %d reads", alone - six);
     CHECK(alone - hires2 <= 25, "two hires planes cost %d reads", alone - hires2);
     CHECK(alone - hires4 >= 20 * 78 && alone - hires4 <= 20 * 84, "four hires planes cost %d reads", alone - hires4);
+
+    // The Copper switches sprite DMA off next to sprite 0's slots, 15 and 17
+    // hex. The switch works three slots after the write, and there the sprite
+    // still keeps its slot, but fetches nothing.
+    enum { FREE = 0, SPR = 5, CPU = 8, BLOCK = 9 };                 // the owners of agnus.sv
+    std::vector<int> owners(Amiga::HEIGHT * 256);
+    a.on_clock = [&] { if (a.t->phase == 5) owners[a.t->video_y * 256 + a.t->dbg_hpos] = a.t->dbg_owner; };
+    std::vector<uint16_t> list = {SPR0PT, 0, SPR0PT + 2, 0x4000};
+    for (int i = 0; i < 5; i++)
+        for (uint16_t w : {(80 + 2 * i) << 8 | 0x0f + 2 * i, 0xfffe, +DMACON, 0x0020, (80 + 2 * i) << 8 | 0xc1, 0xfffe, +DMACON, 0x8020})
+            list.push_back(w);
+    list.push_back(0xffff); list.push_back(0xfffe);
+    for (size_t i = 0; i < list.size(); i++) a.ram()[0x1000 + i] = list[i];
+    a.ram()[0x2000] = 60 << 8 | 0x80; a.ram()[0x2001] = 200 << 8;   // lines 60 to 199
+    for (int i = 1; i < 8; i++) a.ptr(SPR0PT + 4 * i, 0x6000);      // zeros: never switched on
+    a.reg(DMACON, 0x07ff); a.ptr(COP1LC, 0x2000); a.reg(DMACON, 0x82a0);
+    a.next_frame(); a.next_frame(); a.next_frame();
+    static const int expected[5][2] = {{FREE, FREE}, {BLOCK, FREE}, {SPR, BLOCK}, {SPR, SPR}, {SPR, SPR}};
+    for (int i = 0; i < 5; i++) {
+        const int *off = &owners[(80 + 2 * i) * 256], *on = off + 256;
+        CHECK(off[0x15] == expected[i][0] && off[0x17] == expected[i][1] && on[0x15] == SPR && on[0x17] == SPR,
+              "sprite DMA off in slot %x: slots 15 and 17 went to %d and %d, and to %d and %d a line later",
+              0x10 + 2 * i, off[0x15], off[0x17], on[0x15], on[0x17]);
+    }
+
+    // The write half of TAS has the slot three after its read, or none if that
+    // one is taken. TAS never takes longer.
+    reads(6, false, 0x100);
+    int landed = 0, lost = 0, wrong = 0, late = 0; uint64_t start = 0, read_at = 0; bool written = false;
+    a.on_clock = [&] {
+        if (a.t->phase != 5 || a.t->dbg_owner != CPU || a.clocks < start) return;
+        if (!read_at) read_at = a.cck(); else written = a.cck() == read_at + 3;
+    };
+    for (int i = 0; i < 3000; i++) {
+        a.wr(0x3000, 0x1234); start = a.clocks; read_at = 0; written = false;
+        const bool odd = i & 1; const uint8_t got = a.tas(0x3000 + odd);
+        late += a.cck() > read_at + 4;
+        const uint16_t now = a.ram()[0x1800], want = !written ? 0x1234 : odd ? 0x12b4 : 0x9234;
+        wrong += got != (odd ? 0x34 : 0x12) || now != want; (written ? landed : lost)++;
+    }
+    CHECK(!wrong && !late, "TAS: %d wrong, %d late", wrong, late);
+    CHECK(landed > 1000 && lost > 100, "TAS: %d writes landed, %d were lost", landed, lost);
 }
 
 int main(int argc, char **argv) {
