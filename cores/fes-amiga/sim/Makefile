@@ -75,8 +75,8 @@ $(BUILD)/machine/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv machine_tb.cpp b
 		$(abspath machine_tb.cpp) > $(BUILD)/machine.log || { tail -40 $(BUILD)/machine.log; exit 1; }
 
 machine: $(BUILD)/machine/Va500_sim_top
-	@for run in '--expect 85013a7a' '--ntsc --fast 8 --hdf noise --expect d40e12d9' \
-			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect 6d7fc734'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
+	@for run in '--expect 3c5cd8ba' '--ntsc --fast 8 --hdf noise --expect 6cc703cf' \
+			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect a3519e6a'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
 		| xargs -P $(JOBS) -L 1 $<
 
 # The A1200. Lisa alone against a model and beside Denise, then random scenes with

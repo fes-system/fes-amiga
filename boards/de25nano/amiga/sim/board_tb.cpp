@@ -466,10 +466,10 @@ int main(int argc, char **argv) {
     screen.print();
     require(done(), "the diagnostic doesn't come to its end");
     printf("The tests took %.2f s of the machine's time\n", (b.clocks - from) * 35.2e-9);
-    require(report(4) == 18 && report(6) == 0, "tests failed");
-    for (int i = 0; i < 18; i++) {
+    require(report(4) == 19 && report(6) == 0, "tests failed");
+    for (int i = 0; i < 19; i++) {
         const int result = b.peek(RAM + 0x408 + i) >> (i & 1 ? 0 : 8) & 0xff;
-        const bool absent = (i == 2 && plus) || (i == 16 && a600 && !a1200);  // slow RAM, fast RAM
+        const bool absent = (i == 2 && plus) || (i == 16 && a600 && !a1200) || (i == 18 && !plus);  // slow RAM, fast RAM, ECS
         require(result == (absent ? 2 : 1), "result of test " + std::to_string(i));
     }
 
