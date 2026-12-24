@@ -32,8 +32,8 @@ WARNINGS := -Wall -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-D
 # Newer versions warn about a register with a power-up value; older ones don't know the warning.
 WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && echo -Wno-PROCASSINIT)
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
-ntsc_model := -DFES_AMIGA_NTSC "-GFLOPPY=1'b1"
-ntsc_run := --ntsc --floppy
+ntsc_model := -DFES_AMIGA_NTSC
+ntsc_run := --ntsc
 
 .PHONY: test lint lint-pal lint-ntsc memory disks input pal ntsc clean
 test: lint memory disks input pal ntsc

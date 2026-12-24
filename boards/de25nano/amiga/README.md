@@ -56,13 +56,12 @@ and 8 MiB of fast RAM, for what starts from it. Without one it is a plain A500, 
 games on floppies expect. The disk goes in while the machine is held. It needs
 Kickstart 1.3 or later.
 
-**Floppy.** DF0 and DF1 read and write their ADF in the host's memory. DF1 is
+**Floppy.** DF0 and DF1 are `fes.media.pc-floppy`'s drives with
+`fes.media.pc-floppy-adf` beside it, which makes them take ADF images of 901,120
+bytes. They read and write the image in the host's memory. DF1 is
 connected only when it holds a disk as the machine starts, because Kickstart 1.3's
 poll of an empty DF1 can spoil a read of DF0: it steps the head without waiting for
-its turn at the drives, and AmigaDOS then asks for DF0's disk back. FES has
-no media interface that fits an ADF: the Atari ST's ends at 839,680 bytes and an
-ADF has 901,120. So packages are built with `FLOPPY = 0`, without the drives'
-units. The NTSC simulation runs with `FLOPPY = 1`.
+its turn at the drives, and AmigaDOS then asks for DF0's disk back.
 
 ## Run
 
@@ -85,7 +84,7 @@ the whole component. That last bench plays the
 host: it uploads the open diagnostic ROM through the mailbox, releases the
 machine, and compares every picture and every sound sample that arrives in the
 host's memory with what the machine sent. It serves a hard disk, which the
-diagnostic reads and writes, and in the NTSC run a floppy as well.
+diagnostic reads and writes, and a floppy.
 
 ## Open
 
@@ -102,5 +101,4 @@ diagnostic reads and writes, and in the NTSC run a floppy as well.
   Amiga has to be held against them.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,
   17 ns, on either side of the read capture. That is unproven on the board.
-- **Floppy interface, runtime and catalogue.** An Amiga disk interface, the
-  admission of the two ids and their catalogue rows belong in fes.
+- **Catalogue.** The rows of the two ids belong in fes.

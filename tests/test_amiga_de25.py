@@ -75,11 +75,6 @@ class Component(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.build.transport(changed)
 
-    def test_a_package_has_no_floppies_that_its_host_cannot_know(self):
-        # Until fes.computer has an interface for ADFs, FLOPPY is for simulation alone.
-        self.assertIn('parameter bit     FLOPPY = 1\'b0', self.wrapper)
-        self.assertNotIn('FLOPPY', self.tcl)
-
     def test_the_constraints_name_registers_and_instances_that_exist(self):
         sdc = (AMIGA / 'amiga-clocks.sdc').read_text()
         tables = re.findall(r'foreach \{label[^}]*\} \{\n(.*?)\n\} \{', sdc[:sdc.index('# Coherent PCM')], re.S)
@@ -168,8 +163,8 @@ class Package(unittest.TestCase):
     INTERFACES = {
         'fes.video.fixed-720p60', 'fes.keyboard.hid', 'fes.gamepad.ports', 'fes.audio.pcm-s16-stereo-48k',
         'fes.video.session-display', 'fes.fabric.video.display-plane', 'fes.mouse.relative', 'fes.memory.hps-ddr',
-        'fes.media.ata-disk', 'fes.fabric.de25-ata-paged', 'fes.capture.de25-native', 'fes.fabric.firmware-upload',
-        'fes.fabric.de25-hps-window', 'fes.fabric.de25-scanout'}
+        'fes.media.ata-disk', 'fes.fabric.de25-ata-paged', 'fes.media.pc-floppy', 'fes.media.pc-floppy-adf',
+        'fes.capture.de25-native', 'fes.fabric.firmware-upload', 'fes.fabric.de25-hps-window', 'fes.fabric.de25-scanout'}
 
     @classmethod
     def setUpClass(cls):

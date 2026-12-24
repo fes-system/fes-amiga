@@ -9,16 +9,14 @@
 // the SDRAM included, so memory slots and chip bus slots stand still against
 // each other.
 //
-// The hard disk is fes.media.ata-disk, served by fes.fabric.de25-ata-paged.
-// FLOPPY = 1 adds DF0 and DF1 for ADF images, as units 1 and 2 of the same Disk
-// operations. fes.computer has no interface that names them yet, so the host
-// can't know of them and this is for simulation only.
+// The hard disk is fes.media.ata-disk, served by fes.fabric.de25-ata-paged. DF0
+// and DF1 are the drives of fes.media.pc-floppy, units 1 and 2, and the package's
+// fes.media.pc-floppy-adf says that they take ADF images.
 module fes_amiga_core
     import amiga_board_pkg::*;
 #(
     parameter [127:0] BUILD_ID = 128'd0,
-    parameter bit NTSC = 1'b0,
-    parameter bit FLOPPY = 1'b0
+    parameter bit NTSC = 1'b0
 ) (
     input  logic         clk,
     // cold_reset sets the SDRAM up again; reset_hold holds the machine.
@@ -84,7 +82,7 @@ module fes_amiga_core
     logic [15:0]  storage_argument, storage_response_data;
     fes_computer_mailbox_core #(
         .ENABLE_KEYBOARD(1), .ENABLE_PORTS(1), .ENABLE_AUDIO(1), .ENABLE_MOUSE(1),
-        .ENABLE_ATA_DISK(1), .ENABLE_SESSION_DISPLAY(1), .ENABLE_HPS_DDR_WINDOW(1)
+        .ENABLE_ATA_DISK(1), .ENABLE_PC_FLOPPY(1), .ENABLE_SESSION_DISPLAY(1), .ENABLE_HPS_DDR_WINDOW(1)
     ) gp_mailbox (
         .clk, .gpo(mailbox_gpo), .build_id(BUILD_ID), .gpi(mailbox_gpi), .exec_reset,
         .keyboard_rows(keyboard), .controller_buttons(pads),
@@ -212,9 +210,9 @@ module fes_amiga_core
         .fenced(hard_fenced));
 
     // Disks. -----------------------------------------------------------------------
-    assign drive_in      = FLOPPY ? present[2:1] : 2'b00;
+    assign drive_in      = present[2:1];
     assign drive_protect = protect | frozen[2:1];
-    amiga_disks #(.FLOPPY(FLOPPY)) disks (
+    amiga_disks disks (
         .clk, .rst(!memory_reset_n), .request(storage_request), .opcode(storage_opcode), .index(storage_index),
         .argument(storage_argument), .response_valid(storage_response_valid),
         .response_error(storage_response_error), .response_data(storage_response_data), .held(exec_reset),

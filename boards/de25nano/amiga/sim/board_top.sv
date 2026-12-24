@@ -3,9 +3,7 @@
 // checks every command against the data sheet's times. Beside the host's buses
 // the bench sees the chip's contents, and the machine's own picture to compare
 // the host's with.
-module board_top #(
-    parameter bit FLOPPY = 1'b0
-) (
+module board_top (
     input  logic         clk_sys, machine_clk, pixel_clk, reset_n,
     // The two register blocks on the host's bus.
     input  logic [4:0]   computer_address,
@@ -49,7 +47,7 @@ module board_top #(
     logic [1:0]   dram_ba, dram_cs_n, dram_dqm;
     logic [15:0]  dram_dq_i, dram_dq_o;
     // The scanout's side of the host stays idle, and HDMI is ready.
-    fes_de25_amiga_standard #(.BUILD_ID(128'h00112233_44556677_8899aabb_ccddeeff), .FLOPPY(FLOPPY)) board (
+    fes_de25_amiga_standard #(.BUILD_ID(128'h00112233_44556677_8899aabb_ccddeeff)) board (
         .clk_sys, .machine_clk, .pixel_clk, .reset_n, .scanout_reset_n(reset_n), .pixel_reset_n(reset_n),
         .machine_reset_n(reset_n), .video_ready(1'b1), .stream_ready(1'b1), .clock_fault(1'b0),
         .computer_address, .computer_read, .computer_write, .computer_byteenable(4'hF), .computer_writedata,
