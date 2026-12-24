@@ -133,6 +133,11 @@ module fes_amiga_core
     logic [1:0]  drive_in, drive_protect, drive_req, drive_we, drive_ack, drive_writing;
     logic [18:0] drive_addr [2];
     logic [15:0] drive_wdata [2], drive_rdata;
+    // DF1 is connected only when it has a disk as the machine starts. Kickstart
+    // 1.3 polls an empty DF1 by stepping its head, without waiting for its turn at
+    // the drives. When that meets a read of DF0, AmigaDOS asks for DF0's disk back.
+    logic        second_drive;
+    always_ff @(posedge clk) if (machine_reset) second_drive <= drive_in[1];
     logic [11:0] rgb;
     logic [9:0]  video_x;
     logic [8:0]  video_y;
@@ -149,7 +154,7 @@ module fes_amiga_core
         .cpu_vma_n, .cpu_e, .cpu_ipl_n,
         .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr,
         .rom_rdata(cpu_memory), .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n, .exp_int6_n(1'b1),
-        .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req), .fd_we(drive_we),
+        .fd_connected({second_drive, 1'b1}), .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req), .fd_we(drive_we),
         .fd_addr(drive_addr), .fd_wdata(drive_wdata), .fd_ack(drive_ack), .fd_rdata(drive_rdata),
         .fd_writing(drive_writing), .fd_led(),
         .rgb, .hsync_n(), .vsync_n(), .csync_n(), .hblank(), .vblank(), .long_field(), .video_x, .video_y,

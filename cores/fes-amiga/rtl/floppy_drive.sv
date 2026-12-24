@@ -14,7 +14,8 @@ module floppy_drive #(
 ) (
     input  logic        clk, rst,
     input  logic        cck_end,
-    // Drive connector.
+    // Drive connector. A drive that isn't connected answers nothing.
+    input  logic        connected,
     input  logic        sel_n, mtr_n, step_n, dir, side_n,
     output logic        chng_n, wpro_n, tk0_n, rdy_n, index_n,
     output logic        rd_n,            // flux transitions
@@ -41,7 +42,7 @@ module floppy_drive #(
     logic [20:0] spin;
     logic [7:0]  step_gap;
     wire         ready = motor && spin == SPIN_UP;
-    wire         sel   = !sel_n;
+    wire         sel   = !sel_n && connected;
     wire         side  = !side_n;
     always_ff @(posedge clk)
         if (rst) begin
@@ -50,7 +51,7 @@ module floppy_drive #(
         end else begin
             sel_q <= sel_n; step_q <= step_n;
             // The motor line is latched when the drive is selected.
-            if (sel_q && !sel_n) motor <= !mtr_n;
+            if (sel_q && !sel_n) motor <= !mtr_n && connected;
             if (!motor) spin <= '0;
             else if (cck_end && spin != SPIN_UP) spin <= spin + 21'd1;
             if (cck_end && step_gap != 0) step_gap <= step_gap - 8'd1;

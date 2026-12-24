@@ -21,8 +21,9 @@ module a500_sim_top
     output logic [15:0] o_din, o_dout,
     output logic [2:0]  o_fc, o_ipl_n,
     output logic        o_clk_en_p, o_clk_en_n,
-    // Floppy image of DF0: a bench memory. DF1 is there too, without a disk.
-    input  logic        fd_disk_in, fd_protect,
+    // Floppy image of DF0: a bench memory. DF1 has no disk, and is there
+    // with fd_second.
+    input  logic        fd_disk_in, fd_protect, fd_second,
     output logic        fd_req, fd_we,
     output logic [18:0] fd_addr,
     output logic [15:0] fd_wdata,
@@ -111,7 +112,7 @@ module a500_sim_top
     // and the model has little to do between clock edges. The floppy image's
     // answers don't: a late ack would be taken for the next request's.
     struct packed {
-        logic rst, ntsc, slow_ram, ext_rom, fd_disk_in, fd_protect, key_valid, key_up, ser_rxd;
+        logic rst, ntsc, slow_ram, ext_rom, fd_disk_in, fd_protect, fd_second, key_valid, key_up, ser_rxd;
         logic hd_present;
         logic [1:0] fast_ram;
         logic [7:0] par_i;
@@ -120,8 +121,8 @@ module a500_sim_top
         logic [1:0] fire0_n, fire1_n, mid_n;
     } q;
     always_ff @(posedge clk)
-        q <= {rst, ntsc, slow_ram, ext_rom, fd_disk_in, fd_protect, key_valid, key_up, ser_rxd, hd_present, fast_ram, par_i,
-              key_code, joy0_n, joy1_n, fire0_n, fire1_n, mid_n};
+        q <= {rst, ntsc, slow_ram, ext_rom, fd_disk_in, fd_protect, fd_second, key_valid, key_up, ser_rxd, hd_present, fast_ram,
+              par_i, key_code, joy0_n, joy1_n, fire0_n, fire1_n, mid_n};
 
     logic [18:0] fda [2];
     logic [15:0] fdw [2];
@@ -137,7 +138,7 @@ module a500_sim_top
         .cpu_din(din), .cpu_dtack_n(dtack_n), .cpu_berr_n(berr_n), .cpu_vpa_n(vpa_n), .cpu_vma_n(vma_n),
         .cpu_e(e), .cpu_ipl_n(ipl_n), .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata,
         .rom_req, .rom_addr, .rom_rdata, .exp_sel, .exp_ready, .exp_rdata,
-        .exp_int2_n, .exp_int6_n(1'b1), .fd_disk_in({1'b0, q.fd_disk_in}), .fd_protect({1'b0, q.fd_protect}),
+        .exp_int2_n, .exp_int6_n(1'b1), .fd_connected({q.fd_second, 1'b1}), .fd_disk_in({1'b0, q.fd_disk_in}), .fd_protect({1'b0, q.fd_protect}),
         .fd_req(fdr), .fd_we(fdwe), .fd_addr(fda), .fd_wdata(fdw), .fd_ack({1'b0, fd_ack}), .fd_rdata,
         .fd_writing(), .fd_led(fdl), .rgb, .hsync_n, .vsync_n, .csync_n, .hblank, .vblank, .long_field,
         .video_x, .video_y, .audio_l, .audio_r, .power_led, .key_valid(q.key_valid), .key_code(q.key_code),

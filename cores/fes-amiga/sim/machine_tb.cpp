@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boots a ROM on the whole A500 with the FES 68000.
-//   machine_tb --rom FILE [--ext FILE] [--adf FILE] [--ntsc] [--no-slow-ram] [--seed N]
+//   machine_tb --rom FILE [--ext FILE] [--adf FILE] [--ntsc] [--no-slow-ram] [--one-drive] [--seed N]
 //              [--hdf FILE [--hdf-out FILE]] [--fast 2|4|8]
 //              [--frames N] [--every N] [--picture FILE.ppm] [--expect CRC]
 // A ROM is a binary of 256 or 512 KB, or $readmemh text such as the diagnostic
@@ -70,7 +70,7 @@ static uint32_t crop(const std::vector<uint16_t> &frame, const std::string &path
 
 int main(int argc, char **argv) {
     std::string rom, ext, adf, hdf, hdf_out, picture;
-    int fast = 0, frames = 0, every = 0; bool ntsc = false, slow = true, check = false; uint32_t expect = 0;
+    int fast = 0, frames = 0, every = 0; bool ntsc = false, slow = true, second = true, check = false; uint32_t expect = 0;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         auto next = [&] { if (++i == argc) { fprintf(stderr, "%s needs a value\n", a.c_str()); exit(2); } return argv[i]; };
@@ -87,12 +87,14 @@ int main(int argc, char **argv) {
         else if (a == "--seed") Amiga::seed = atoi(next());
         else if (a == "--ntsc") ntsc = true;
         else if (a == "--no-slow-ram") slow = false;
+        else if (a == "--one-drive") second = false;
         else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
     }
     if (rom.empty()) { fprintf(stderr, "--rom is missing\n"); return 2; }
 
     const char *name = ntsc ? "NTSC" : "PAL ";
     Amiga a(ntsc, slow);
+    a.t->fd_second = second;
     load_rom(a.rom(), rom);
     if (!ext.empty()) { load_rom(a.rom() + (1 << 18), ext); a.t->ext_rom = 1; }
     if (hdf == "noise") {
