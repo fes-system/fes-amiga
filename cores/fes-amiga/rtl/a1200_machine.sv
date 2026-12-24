@@ -253,7 +253,7 @@ module a1200_machine
     assign video_x = video_half[10:1];
 
     // Paula. -------------------------------------------------------------------------
-    logic dsk_rd_n, dsk_wd, dsk_wg, int2_n, int6_n;
+    logic dsk_rd_n, dsk_wd, dsk_wg, int2_n, int6_n, gayle_int2_n;
     logic signed [14:0] pa_l, pa_r;
     paula paula_i (.clk, .rst(chip_rst), .phase, .rga, .rga_we, .rga_dma, .cpu_read(cpu_reg_read), .cdb,
         .reg_dout(paula_dout), .dmaen, .dmacon_low, .dmal, .dsk_take, .dsk_word, .int_vertb, .int_blit,
@@ -343,7 +343,6 @@ module a1200_machine
     wire        io_strobe = start && is_gayle && io_time >= 3'd2;
     wire        io_upper  = io_strobe && !cpu_addr[0];
     logic [7:0] gayle_reg;
-    logic       gayle_int2_n;
     gayle #(.ID(8'hD1)) gayle_i (.clk, .rst(chip_rst), .sel_reg(!is_ide && !is_id), .sel_id(is_id), .addr(cpu_addr[13:12]),
         .rd(io_upper && !is_ide && cpu_rw), .wr(io_upper && !is_ide && !cpu_rw), .wdata(cpu_dout[31:24]), .rdata(gayle_reg),
         .ide_irq, .int2_n(gayle_int2_n));
