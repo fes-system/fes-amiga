@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boots a ROM on the whole A500 with the FES 68000.
-//   machine_tb --rom FILE [--ext FILE] [--adf FILE] [--ntsc] [--no-slow-ram] [--seed N]
+//   machine_tb --rom FILE [--ext FILE] [--adf FILE] [--ntsc] [--no-slow-ram] [--one-drive] [--seed N]
+//              [--hdf FILE [--hdf-out FILE]] [--fast 2|4|8]
 //              [--frames N] [--every N] [--picture FILE.ppm] [--expect CRC]
 // A ROM is a binary of 256 or 512 KB, or $readmemh text such as the diagnostic
-// ROM in ../diagnostic. --ext is a second ROM at E00000, as AROS needs.
+// ROM in ../diagnostic. --ext is a second ROM at E00000, as AROS needs. --hdf
+// fits the disk controller with a disk ("noise" is one of 4 MB), --fast megabytes
+// of fast RAM; the disk as it is at the end goes to --hdf-out.
 // Without --frames the bench expects the diagnostic: it waits for the report in
 // chip RAM, moves the controls, and fails if a test failed or if the CRC of the
 // last picture is not the expected one. --every saves a picture every N frames.
@@ -66,14 +69,17 @@ static uint32_t crop(const std::vector<uint16_t> &frame, const std::string &path
 }
 
 int main(int argc, char **argv) {
-    std::string rom, ext, adf, picture;
-    int frames = 0, every = 0; bool ntsc = false, slow = true, check = false; uint32_t expect = 0;
+    std::string rom, ext, adf, hdf, hdf_out, picture;
+    int fast = 0, frames = 0, every = 0; bool ntsc = false, slow = true, second = true, check = false; uint32_t expect = 0;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         auto next = [&] { if (++i == argc) { fprintf(stderr, "%s needs a value\n", a.c_str()); exit(2); } return argv[i]; };
         if (a == "--rom") rom = next();
         else if (a == "--ext") ext = next();
         else if (a == "--adf") adf = next();
+        else if (a == "--hdf") hdf = next();
+        else if (a == "--hdf-out") hdf_out = next();
+        else if (a == "--fast") fast = atoi(next());
         else if (a == "--picture") picture = next();
         else if (a == "--frames") frames = atoi(next());
         else if (a == "--every") every = atoi(next());
@@ -81,15 +87,24 @@ int main(int argc, char **argv) {
         else if (a == "--seed") Amiga::seed = atoi(next());
         else if (a == "--ntsc") ntsc = true;
         else if (a == "--no-slow-ram") slow = false;
+        else if (a == "--one-drive") second = false;
         else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
     }
     if (rom.empty()) { fprintf(stderr, "--rom is missing\n"); return 2; }
 
     const char *name = ntsc ? "NTSC" : "PAL ";
     Amiga a(ntsc, slow);
+    a.t->fd_second = second;
     load_rom(a.rom(), rom);
     if (!ext.empty()) { load_rom(a.rom() + (1 << 18), ext); a.t->ext_rom = 1; }
-    if (!adf.empty()) a.disk = load(adf);
+    if (hdf == "noise") {
+        Random r(2);
+        for (int i = 0; i < 4 << 20; i++) a.hard_disk.push_back(r.next());
+    } else if (!hdf.empty()) a.hard_disk = load(hdf);
+    const auto before = a.hard_disk;
+    a.fit_boards(fast);
+    if (adf == "none");
+    else if (!adf.empty()) a.disk = load(adf);
     else {                                              // a disk full of noise
         Random r(1);
         for (int i = 0; i < 901120; i++) a.disk.push_back(r.next());
@@ -132,6 +147,7 @@ int main(int argc, char **argv) {
         while (!done() && !trapped() && a.frames < 600) a.next_frame();
         if (!done()) { printf("%s the diagnostic %s\n", name, trapped() ? "hit an exception" : "never ends"); bad = 1; }
         else if (report(6)) bad = 1;
+        else if (a.hard_disk != before || !a.sectors_written != before.empty()) { printf("%s the disk should be written, and stay the same\n", name); bad = 1; }
         else {                                          // mouse right and down, joystick up with fire, a key
             for (int i = 0; i < 40; i++) {
                 static const uint8_t quadrature[4] = {0, 1, 3, 2};
@@ -146,6 +162,11 @@ int main(int argc, char **argv) {
     }
     const uint32_t crc = crop(a.last_frame, picture);
     printf("%s %4d  picture %08x\n", name, a.frames, crc);
+    if (!hdf.empty()) printf("%s %4d  hard disk: %d sectors read, %d written\n", name, a.frames, a.sectors_read, a.sectors_written);
+    if (!hdf_out.empty()) {
+        FILE *f = fopen(hdf_out.c_str(), "wb");
+        if (!f || fwrite(a.hard_disk.data(), 1, a.hard_disk.size(), f) != a.hard_disk.size() || fclose(f)) bad = 1;
+    }
     if (check && crc != expect) { printf("%s the picture should be %08x\n", name, expect); bad = 1; }
     return bad;
 }

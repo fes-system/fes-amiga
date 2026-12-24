@@ -395,6 +395,11 @@ static void disk() {
     Random r(seed);
     a.disk.resize(901120);
     for (auto &b : a.disk) b = r.next();
+    // DF1: empty, with its ID on RDY while the motor is off, or not there.
+    a.wb(B8520 + PRB, 0xff); a.wb(B8520 + DDRB, 0xff); a.wb(B8520 + PRB, 0xef);
+    CHECK((a.rb(A8520) & 0x3c) == 0, "DF1 answers %02x", a.rb(A8520) & 0x3c);
+    a.t->fd_second = 0; a.idle(10);
+    CHECK((a.rb(A8520) & 0x3c) == 0x3c, "a missing DF1 answers %02x", a.rb(A8520) & 0x3c);
     motor_on(a);
     CHECK(!(a.rb(A8520) & 0x10), "the head is not on track 0");
     const int cylinder = 3, side = 1, track = cylinder * 2 + side;

@@ -7,7 +7,7 @@ what had to be guessed.
 
 The core has only run in simulation. It has not been compared side by side with
 an A500: the evidence below is material that others have published. It has booted
-AROS, but no Commodore Kickstart yet, because there was none to test with.
+AROS, and Kickstart 1.3 from a hard disk.
 
 ## The evidence
 
@@ -114,6 +114,8 @@ These have no evidence at all, or only the emulator's pictures.
 - An audio volume is a product, not the original's pulse-width modulation.
 - Write precompensation and MSBSYNC: these bits of ADKCON do nothing.
 - The serrations in the composite sync, and the external sync and light pen inputs.
-- Fast RAM, Zorro boards and the A501's real-time clock.
+- The A501's real-time clock.
+- Autoconfiguration answers in the Zorro II way, but the boards' cycles are always
+  the shortest: no wait states, and no bus errors for boards that collide.
 - A floppy revolution is a fixed number of slots: 300 rpm PAL, 302 rpm NTSC. Real
   drives keep their speed.

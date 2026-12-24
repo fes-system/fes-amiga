@@ -31,12 +31,15 @@ MACHINE = Machine(
     name='Amiga 500', version='0.1.0',
     descriptions={
         'a500-pal': 'Standard DE25 Amiga 500, PAL, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and '
-                    '512 KiB of slow RAM in the board SDRAM, and a relative mouse',
+                    '512 KiB of slow RAM in the board SDRAM, a writable hard disk with 8 MiB of fast RAM beside it, '
+                    'and a relative mouse',
         'a500-ntsc': 'Standard DE25 Amiga 500, NTSC, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and '
-                     '512 KiB of slow RAM in the board SDRAM, and a relative mouse'},
+                     '512 KiB of slow RAM in the board SDRAM, a writable hard disk with 8 MiB of fast RAM beside it, '
+                     'and a relative mouse'},
     interfaces=(('fes.mouse.relative', 1, 0), ('fes.memory.hps-ddr', 1, 0),
+                ('fes.media.ata-disk', 1, 0), ('fes.fabric.de25-ata-paged', 1, 0),
                 ('fes.capture.de25-native', 1, 0, False)),
-    source_notice=SOURCE_NOTICE)
+    abi_minor=1, source_notice=SOURCE_NOTICE)
 
 
 def _require_clean_source(root, *, identity_version=2, pinned_inputs=(RECIPE, ABI)):

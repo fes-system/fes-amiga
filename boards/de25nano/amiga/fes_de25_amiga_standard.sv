@@ -8,7 +8,8 @@
 //
 // The host's CPU draws the picture: finished frames and 48 kHz sound go to a
 // window in its memory that it has granted, and it scales them for HDMI. HDMI
-// itself comes from the scanout, which reads what the host has drawn.
+// itself comes from the scanout, which reads what the host has drawn. The disks
+// are in the window too.
 //
 // The shell follows FES's other machines on this board, the Atari ST's
 // (fes_de25_atari_st_standard.v) most of all. amiga-clocks.sdc names the
@@ -45,8 +46,8 @@ module fes_de25_amiga_standard #(
     input  logic [127:0] avm_readdata,
     input  logic         avm_readdatavalid,
     input  logic [1:0]   avm_response,
-    // The capture window (fes.fabric.de25-hps-window): its registers on clk_sys
-    // and its write-only master on machine_clk.
+    // The window in the host's memory (fes.fabric.de25-hps-window): its registers
+    // on clk_sys and its master on machine_clk.
     input  logic [5:0]   window_address,
     input  logic         window_read, window_write,
     input  logic [3:0]   window_byteenable,
@@ -212,6 +213,10 @@ module fes_de25_amiga_standard #(
     logic [9:0]   line_y, frame_width, frame_height;
     logic [6:0]   line_beat, frame_beats;
     logic [127:0] line_data;
+    logic         disk_req, disk_we, disk_done, disk_idle;
+    logic [27:4]  disk_addr;
+    logic [15:0]  disk_be;
+    logic [127:0] disk_wdata, disk_rdata;
     fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .FLOPPY(FLOPPY)) core (
         .clk(machine_clk), .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
         .gpo(machine_gpo), .gpi(machine_gpi), .exec_reset(mailbox_exec_reset), .machine_held(exec_reset),
@@ -222,6 +227,8 @@ module fes_de25_amiga_standard #(
         .display_response_valid(cpu_hdmi ? cpu_hdmi_valid : response_valid),
         .display_response_error(cpu_hdmi ? cpu_hdmi_error : response_error),
         .display_response_data(cpu_hdmi ? cpu_hdmi_data : response_data), .display_quiesced,
+        .window_req(disk_req), .window_we(disk_we), .window_addr(disk_addr), .window_be(disk_be),
+        .window_wdata(disk_wdata), .window_done(disk_done), .window_rdata(disk_rdata),
         .sdram_clk(dram_clk), .sdram_cke(dram_cke), .sdram_cs_n(dram_cs_n[0]), .sdram_ras_n(dram_ras_n),
         .sdram_cas_n(dram_cas_n), .sdram_we_n(dram_we_n), .sdram_ba(dram_ba), .sdram_dqm(dram_dqm),
         .sdram_a(dram_addr), .sdram_dq_o(dram_dq_o), .sdram_dq_oe(dram_dq_oe), .sdram_dq_i(dram_dq_i));
@@ -236,6 +243,11 @@ module fes_de25_amiga_standard #(
     logic         raw_write, raw_waitrequest, p0_write, p0_waitrequest;
     logic [127:0] raw_writedata, p0_writedata;
     logic [15:0]  raw_byteenable, p0_byteenable;
+    logic [31:0]  cap_address;
+    logic [7:0]   cap_burstcount;
+    logic         cap_write, cap_waitrequest, cap_writeresponsevalid;
+    logic [127:0] cap_writedata;
+    logic [15:0]  cap_byteenable;
     // Three slots of 2 MiB from 10 MiB, lines 1600 bytes apart, RGB565 ("FV56").
     fes_de25_raw_capture_dyn #(
         .CAPTURE_BASE(28'h000_A0000), .SLOT_WORDS(28'h000_20000), .STRIDE_WORDS(16'd100), .PALETTE_WORDS(7'd0),
@@ -257,14 +269,21 @@ module fes_de25_amiga_standard #(
     fes_de25_hps_window_capture window (
         .reset_n(machine_reset_n), .hold(window_hold), .grant_valid, .grant_base, .fault_clear, .fault_port,
         .fault_no_grant, .fault_outside, .p0_clk(machine_clk), .p0_reset, .p0_drained, .p0_address, .p0_burstcount,
-        .p0_waitrequest, .p0_write, .p0_writedata, .p0_byteenable, .win_address, .win_burstcount, .win_read,
-        .win_write, .win_writedata, .win_byteenable, .win_waitrequest, .win_writeresponsevalid, .window_idle);
+        .p0_waitrequest, .p0_write, .p0_writedata, .p0_byteenable, .win_address(cap_address), .win_burstcount(cap_burstcount),
+        .win_read(), .win_write(cap_write), .win_writedata(cap_writedata), .win_byteenable(cap_byteenable),
+        .win_waitrequest(cap_waitrequest), .win_writeresponsevalid(cap_writeresponsevalid), .window_idle);
+    amiga_window window_master (
+        .clk(machine_clk), .reset_n(machine_reset_n), .grant_valid, .grant_base, .cap_address, .cap_burstcount,
+        .cap_write, .cap_writedata, .cap_byteenable, .cap_waitrequest, .cap_writeresponsevalid,
+        .req(disk_req), .we(disk_we), .addr(disk_addr), .be(disk_be), .wdata(disk_wdata), .done(disk_done),
+        .rdata(disk_rdata), .idle(disk_idle), .win_address, .win_burstcount, .win_read, .win_write, .win_writedata,
+        .win_byteenable, .win_waitrequest, .win_readdata, .win_readdatavalid, .win_writeresponsevalid);
     fes_de25_hps_window_control window_control (
         .clk_sys, .reset_n, .address(window_address), .read(window_read), .write(window_write),
         .byteenable(window_byteenable), .writedata(window_writedata), .readdata(window_readdata),
         .readdatavalid(window_readdatavalid), .writeresponsevalid(window_writeresponsevalid),
         .response(window_response), .waitrequest(window_waitrequest), .machine_clk, .machine_reset_n, .grant_valid,
-        .grant_base, .fault_clear, .machine_drained(window_idle && p0_drained), .machine_held(window_hold),
+        .grant_base, .fault_clear, .machine_drained(window_idle && p0_drained && disk_idle), .machine_held(window_hold),
         .fault_port, .fault_no_grant, .fault_outside);
 
     // HDMI: 4:3 in the middle of 1280 x 720. -----------------------------------------
@@ -284,5 +303,5 @@ module fes_de25_amiga_standard #(
         .waitrequest(scanout_waitrequest), .avm_address, .avm_burstcount, .avm_read, .avm_byteenable,
         .avm_waitrequest, .avm_readdata, .avm_readdatavalid, .avm_response);
 
-    wire unused = &{1'b0, win_response, win_readdatavalid, win_readdata};
+    wire unused = &{1'b0, win_response};
 endmodule

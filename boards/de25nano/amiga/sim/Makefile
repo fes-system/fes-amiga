@@ -4,10 +4,11 @@
 #   test       everything; needs only Verilator, a C++ compiler and Python
 #   lint       Verilator lint of the whole component, with the files Quartus gets
 #   memory     the memory controller and image storage on FES's SDRAM chip model
+#   disks      hard disk and floppies between the host's operations and its memory
 #   input      keyboard, mouse and pads
 #   pal, ntsc  the whole board: takes the diagnostic ROM from the host, boots it
 #              from SDRAM and compares every picture and sound sample that
-#              reaches the host's memory; ntsc also has a disk (board_tb.cpp)
+#              reaches the host's memory; ntsc also has a floppy (board_tb.cpp)
 VERILATOR ?= verilator
 PYTHON ?= python3
 BUILD ?= build
@@ -32,10 +33,10 @@ WARNINGS := -Wall -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-D
 WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && echo -Wno-PROCASSINIT)
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 ntsc_model := -DFES_AMIGA_NTSC "-GFLOPPY=1'b1"
-ntsc_run := --ntsc --disk
+ntsc_run := --ntsc --floppy
 
-.PHONY: test lint lint-pal lint-ntsc memory input pal ntsc clean
-test: lint memory input pal ntsc
+.PHONY: test lint lint-pal lint-ntsc memory disks input pal ntsc clean
+test: lint memory disks input pal ntsc
 
 # The files are written again only where they differ, so their ages stay right.
 $(STAGE)/sources.f: stage.py ../build.py ../fes_de25_amiga_standard_hw.tcl $(RTL)
@@ -51,10 +52,18 @@ lint-pal lint-ntsc: lint-%: $(STAGE)/sources.f
 
 memory: $(BUILD)/memory/Vmemory_top
 	$<
-$(BUILD)/memory/Vmemory_top: ../amiga_board_pkg.sv ../amiga_store.sv ../amiga_sdram.sv memory_top.sv memory_tb.cpp
+$(BUILD)/memory/Vmemory_top: ../amiga_board_pkg.sv ../amiga_firmware.sv ../amiga_sdram.sv memory_top.sv memory_tb.cpp
 	@mkdir -p $(BUILD)
 	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) -Wno-BLKSEQ --x-initial fast --top-module memory_top \
 		--Mdir $(@D) $(filter %.sv, $^) -v $(CHIP) $(HERE)/memory_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+disks: $(BUILD)/disks/Vdisks_top
+	@for seed in 1 2 3 4; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
+$(BUILD)/disks/Vdisks_top: ../amiga_board_pkg.sv ../amiga_disks.sv ../amiga_disk_link.sv ../amiga_window.sv disks_top.sv disks_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) --x-assign unique --x-initial unique -I$(MISTEROSS)/cores/fes-common/generated \
+		-I$(FES)/pc386/generated --top-module disks_top --Mdir $(@D) $(filter %.sv, $^) $(HERE)/disks_tb.cpp \
+		> $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 input: $(BUILD)/input/Vamiga_input
 	$<

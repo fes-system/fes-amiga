@@ -75,8 +75,8 @@ class Component(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.build.transport(changed)
 
-    def test_a_package_holds_no_borrowed_disk_interface(self):
-        # Until fes.computer has an Amiga disk, FLOPPY is for simulation alone.
+    def test_a_package_has_no_floppies_that_its_host_cannot_know(self):
+        # Until fes.computer has an interface for ADFs, FLOPPY is for simulation alone.
         self.assertIn('parameter bit     FLOPPY = 1\'b0', self.wrapper)
         self.assertNotIn('FLOPPY', self.tcl)
 
@@ -168,8 +168,8 @@ class Package(unittest.TestCase):
     INTERFACES = {
         'fes.video.fixed-720p60', 'fes.keyboard.hid', 'fes.gamepad.ports', 'fes.audio.pcm-s16-stereo-48k',
         'fes.video.session-display', 'fes.fabric.video.display-plane', 'fes.mouse.relative', 'fes.memory.hps-ddr',
-        'fes.capture.de25-native', 'fes.fabric.firmware-upload', 'fes.fabric.de25-hps-window',
-        'fes.fabric.de25-scanout'}
+        'fes.media.ata-disk', 'fes.fabric.de25-ata-paged', 'fes.capture.de25-native', 'fes.fabric.firmware-upload',
+        'fes.fabric.de25-hps-window', 'fes.fabric.de25-scanout'}
 
     @classmethod
     def setUpClass(cls):
@@ -221,6 +221,7 @@ class Package(unittest.TestCase):
             self.assertEqual(parameters['machine_clock_hz'], {'a500-pal': 28375000, 'a500-ntsc': 28636364}[model])
             manifest = tomllib.loads(producer.manifest(record, self.payload, root=self.root).decode())
             self.assertEqual(manifest['core']['id'], core_id)
+            self.assertEqual(manifest['abi'], {'id': 'fes.computer', 'major': 1, 'minor': 1})
             self.assertEqual({item['id'] for item in manifest['interfaces']}, self.INTERFACES)
             self.assertEqual(manifest['source']['license'], 'GPL-3.0-or-later')
             self.assertEqual(json.loads(producer.MACHINE.rom_map(record, self.payload))['source_size'], 262144)

@@ -25,6 +25,8 @@ public:
 
     Va500_sim_top *t;
     std::vector<uint8_t> disk;                            // the ADF in DF0
+    std::vector<uint8_t> hard_disk;                       // fit_boards() connects it
+    int sectors_read = 0, sectors_written = 0;            // of the hard disk
     std::vector<uint16_t> frame = std::vector<uint16_t>(WIDTH * HEIGHT);
     std::vector<uint16_t> last_frame;
     uint64_t clocks = 0;                                  // since the end of reset
@@ -40,10 +42,12 @@ public:
         t->clk = 0; t->ntsc = ntsc; t->slow_ram = slow_ram; t->ext_rom = 0;
         t->b_as_n = t->b_uds_n = t->b_lds_n = t->b_rw = t->b_vma_n = 1;
         t->b_addr = 0; t->b_dout = 0; t->b_fc = 5; t->b_e = 0; t->b_reset_out = 0;
-        t->fd_disk_in = 0; t->fd_protect = 0; t->fd_ack = 0; t->fd_rdata = 0;
+        t->fd_disk_in = 0; t->fd_protect = 0; t->fd_second = 1; t->fd_ack = 0; t->fd_rdata = 0;
         t->key_valid = 0; t->key_up = 0; t->key_code = 0;
         t->joy0_n = t->joy1_n = 0xf; t->fire0_n = t->fire1_n = t->mid_n = 3;
         t->ser_rxd = 1; t->par_i = 0xff;
+        t->fast_ram = 0; t->hd_present = 0; t->hd_sectors = 0; t->hd_done = 0; t->hd_buf_we = 0; t->hd_buf_addr = 0;
+        t->hd_buf_wdata = 0;
         for (int i = 0; i < 1 << 19; i++) ram()[i] = 0;
         for (int i = 0; i < 1 << 19; i++) rom()[i] = i;   // each word names its address
         reset();
@@ -56,6 +60,13 @@ public:
         t->rst = 0;
         for (int i = 0; i < 64; i++) step();
         clocks = 0; frames = 0;
+    }
+
+    // Expansion boards: 0, 2, 4 or 8 MB of fast RAM, and a controller if there is a hard disk.
+    void fit_boards(int megabytes) {
+        t->fast_ram = megabytes == 8 ? 3 : megabytes / 2;
+        t->hd_present = !hard_disk.empty(); t->hd_sectors = hard_disk.size() / 512;
+        reset();
     }
 
     uint16_t *ram() { return &t->rootp->a500_sim_top__DOT__ram[0]; }
@@ -93,11 +104,15 @@ public:
         const size_t at = size_t(t->fd_addr) * 2;
         const bool fd_we = t->fd_we;
         const uint16_t fd_w = t->fd_wdata, fd_r = fd && at + 1 < disk.size() ? disk[at] << 8 | disk[at + 1] : 0;
-        const bool txd = t->ser_txd;
+        const bool txd = t->ser_txd, hd = t->hd_req && !t->hd_done, hd_we = t->hd_we;
+        const size_t sector = size_t(t->hd_lba) * 512;
+        const uint16_t hd_q = t->hd_buf_rdata;
         t->clk = 1; t->eval();
         if (p || n) cpu(p, ack, vpa, din);
         if (fd && fd_we && at + 1 < disk.size()) { disk[at] = fd_w >> 8; disk[at + 1] = fd_w; }
         t->fd_ack = fd; t->fd_rdata = fd_r; t->fd_disk_in = !disk.empty();
+        t->hd_done = t->hd_buf_we = 0;
+        if (hd) hard_disk_step(sector, hd_we, hd_q);
         if (serial_delay) {
             wire_.push_back(txd);
             if (int(wire_.size()) > serial_delay) { t->ser_rxd = wire_.front(); wire_.pop_front(); }
@@ -106,6 +121,19 @@ public:
     }
 
 private:
+    // One word of a sector per clock, after a pause. A word that the drive gives comes a clock after its address.
+    int hd_at_ = -2000;
+    void hard_disk_step(size_t sector, bool write, uint16_t q) {
+        const int i = hd_at_++;
+        if (i < 0) return;
+        if (!write && i < 256) {
+            t->hd_buf_we = 1; t->hd_buf_addr = i;
+            t->hd_buf_wdata = hard_disk[sector + i * 2] << 8 | hard_disk[sector + i * 2 + 1];
+        }
+        if (write && i < 256) t->hd_buf_addr = i;
+        if (write && i >= 2) { hard_disk[sector + i * 2 - 4] = q >> 8; hard_disk[sector + i * 2 - 3] = q; }
+        if (i == (write ? 257 : 256)) { t->hd_done = 1; hd_at_ = -2000; (write ? sectors_written : sectors_read)++; }
+    }
     std::deque<bool> wire_;
     int last_y_ = 0;
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// amiga_store and amiga_sdram on FES's model of the chip, which checks every
+// amiga_firmware and amiga_sdram on FES's model of the chip, which checks every
 // command against the data sheet's times. The clock is the NTSC machine's,
 // the faster one.
 module memory_top (
@@ -11,39 +11,27 @@ module memory_top (
     input  logic [19:1] ram_addr,
     input  logic [15:0] ram_wdata,
     output logic [15:0] ram_rdata,
-    input  logic        rom_req,
-    input  logic [19:1] rom_addr,
-    output logic [15:0] rom_rdata,
+    input  logic        cpu_req, cpu_we,
+    input  logic [1:0]  cpu_be,
+    input  logic [24:0] cpu_addr,
+    input  logic [15:0] cpu_wdata,
+    output logic [15:0] cpu_rdata,
     input  logic [17:0] firmware_addr,
     input  logic [15:0] firmware_data,
     input  logic [1:0]  firmware_enable,
     output logic        firmware_ready,
-    input  logic [19:0] media_addr,
-    input  logic [15:0] media_data,
-    input  logic [1:0]  media_enable,
-    output logic        media_ready,
-    input  logic        copy_req,
-    input  logic [19:0] copy_addr,
-    output logic        copy_ready,
-    output logic [7:0]  copy_data,
-    input  logic        drive_req, drive_we,
-    input  logic [18:0] drive_addr,
-    input  logic [15:0] drive_wdata,
-    output logic        drive_ack,
-    output logic [15:0] drive_rdata,
     output logic [31:0] violations [2], refreshes
 );
     import amiga_board_pkg::*;
     always_ff @(posedge clk) phase <= rst ? 3'd0 : phase + 3'd1;
 
-    logic        io_req, io_we, io_ack, cs_n, ras_n, cas_n, we_n, dq_oe;
+    logic        io_req, io_ack, cs_n, ras_n, cas_n, we_n, dq_oe;
     logic [1:0]  io_be, ba, dqm;
     logic [24:0] io_addr;
-    logic [15:0] io_wdata, io_rdata, dq_o, dq_i, chip_q [2];
+    logic [15:0] io_wdata, dq_o, dq_i, chip_q [2];
     logic [12:0] a;
-    amiga_store store (.*, .req(io_req), .we(io_we), .be(io_be), .addr(io_addr), .wdata(io_wdata),
-        .ack(io_ack), .rdata(io_rdata));
-    amiga_sdram sdram (.*, .ram_addr(RAM_BASE + {6'd0, ram_addr}), .rom_addr(ROM_BASE + {6'd0, rom_addr}));
+    amiga_firmware kickstart (.*, .req(io_req), .be(io_be), .addr(io_addr), .wdata(io_wdata), .ack(io_ack));
+    amiga_sdram sdram (.*, .ram_addr(RAM_BASE + {6'd0, ram_addr}));
 
     // Two chips that differ in the order they want for the refreshes at power-up.
     logic [31:0] count [2];
