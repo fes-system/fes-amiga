@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build the standard DE25 Amiga 500, 500 Plus or 600, PAL or NTSC; retain candidates and never program hardware.
+"""Build the standard DE25 Amiga 500, 500 Plus, 600 or 1200, PAL or NTSC; retain candidates and never program hardware.
 
 The machine and its gates are in build_machine_package.py. The user's Kickstart is not part of the
 package: it is uploaded at launch.
@@ -31,7 +31,7 @@ MACHINE = Machine(
                     'a500plus-ntsc': 'fes.amiga-500plus-ntsc', 'a600-pal': 'fes.amiga-600',
                     'a600-ntsc': 'fes.amiga-600-ntsc', 'a1200-pal': 'fes.amiga-1200',
                     'a1200-ntsc': 'fes.amiga-1200-ntsc'},
-    name='Amiga 500', version='0.1.0',
+    name='Amiga', version='0.1.0',
     descriptions={
         'a500-pal': 'Standard DE25 Amiga 500, PAL, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and 512 '
                     'KiB of slow RAM in the board SDRAM, two floppy drives, a writable hard disk with 8 MiB of fast '
