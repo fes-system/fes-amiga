@@ -30,15 +30,16 @@ module a500_machine
     output logic [2:0]  cpu_ipl_n,
 
     // Chip and slow RAM: 1 MiB, bit 19 selects slow RAM. A request lasts one
-    // clock, in phase 1; read data must be stable from phase 5 to phase 7.
+    // clock, in phase 1. The clock edges that end phases 5, 6 and 7 use the data
+    // of a read.
     output logic        ram_req, ram_we,
     output logic [1:0]  ram_be,
     output logic [19:1] ram_addr,
     output logic [15:0] ram_wdata,
     input  logic [15:0] ram_rdata,
     // Kickstart: 512 KiB, and the extension ROM in the 512 KiB above it. A
-    // request lasts one clock, in phase 5; data must be stable from the next
-    // phase 1 until the next request.
+    // request lasts one clock, in phase 5. Its data is used from the clock edge
+    // that ends the next phase 1 until the next request.
     output logic        rom_req,
     output logic [19:1] rom_addr,
     input  logic [15:0] rom_rdata,

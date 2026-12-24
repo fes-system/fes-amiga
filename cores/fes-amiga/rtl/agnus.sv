@@ -84,11 +84,12 @@ module agnus
     assign int_vertb   = frame_start;
 
     // Writes on their way into Agnus. In slot s + n, wr_*[n] is the write that
-    // was on the bus in slot s. Several registers take their value late.
-    parameter int BPLEN_DELAY = 4;
-    parameter int MOD_DELAY = 2;
-    parameter int DIW_DELAY = 5;
-    localparam int BPLCON0_DELAY = 4;
+    // was on the bus in slot s. Several registers take their value late, by this
+    // many slots.
+    localparam int BPLEN_DELAY   = 4;      // DMACON's switch for bitplane DMA
+    localparam int BPLCON0_DELAY = 4;      // resolution and number of planes
+    localparam int DIW_DELAY     = 5;      // DIWSTRT and DIWSTOP, vertically
+    localparam int MOD_DELAY     = 2;      // BPL1MOD and BPL2MOD
     rga_t        wr_rga  [0:4];
     logic [15:0] wr_data [0:4];
     logic [4:0]  wr_en;
@@ -223,8 +224,12 @@ module agnus
     wire       spr_ctl  = vblank_last || (spr_stop && !spr_late);
     // Bitplane DMA locks the sprites out as soon as its first unit is one slot
     // away, also from the slots that it leaves idle (photos: vAmigaTS blocked4).
-    wire spr = spr_slot && (&spr_en[2:1]) && !ddf_run_next &&
-               (!vblank || vblank_last) && (vblank_last || spr_stop || spr_on_now[spr_n]);
+    wire       spr_turn = spr_slot && !ddf_run_next && (!vblank || vblank_last) &&
+                          (vblank_last || spr_stop || spr_on_now[spr_n]);
+    wire       spr      = spr_turn && (&spr_en[2:1]);
+    // Three slots after sprite DMA was switched off a sprite still keeps its
+    // slot, but nothing is fetched (photos: vAmigaTS sprdiscop1, sprdiscop2).
+    wire       spr_lost = spr_turn && spr_en[2] && !spr_en[1];
 
     // Copper and blitter. -----------------------------------------------------
     logic cop_active, cop_fetch, cop_no_wait, cop_busy, blt_run, blt_need_slot, blt_need_bus, blt_mem_we;
@@ -261,7 +266,7 @@ module agnus
     // matter who took the three slots, but the count only runs while BLTPRI
     // is clear.
     logic [1:0] cpu_denied;
-    wire fixed_dma = refresh | disk | audio | bpl | spr;
+    wire fixed_dma = refresh | disk | audio | bpl | spr | spr_lost;
     assign cop_step = cop_active && (cop_no_wait ? cop_turn || cop_e0 : cop_turn && !fixed_dma);
     wire blt_yield = cpu_req && cpu_denied == 2'd3;
     always_comb begin
@@ -271,6 +276,7 @@ module agnus
         else if (audio)   owner = O_AUDIO;
         else if (bpl)     owner = O_BPL;
         else if (spr)     owner = O_SPR;
+        else if (spr_lost) owner = O_BLOCK;
         else if (cop_step && cop_fetch) owner = O_COP;     // no fixed DMA here
         else if (cop_active && cop_fetch && cop_e0) owner = O_BLOCK;
         else if (blt_run && blt_need_bus && !blt_yield) begin owner = O_BLT; blt_step = 1'b1; end
