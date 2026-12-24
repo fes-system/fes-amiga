@@ -1,7 +1,8 @@
-# FES Amiga 500
+# FES Amiga 500, 500 Plus and 600
 
-A cycle-accurate Amiga 500 with the original chip set, PAL and NTSC, written for
-this repository. It contains no RTL from another core.
+A cycle-accurate Amiga 500 with the original chip set, and the A500+ and A600 with
+the Enhanced Chip Set (ECS), PAL and NTSC, written for this repository. It contains
+no RTL from another core.
 
 It has only run in simulation. It has not been through Quartus and has not been
 on a board.
@@ -9,11 +10,12 @@ on a board.
 | Part | What is there |
 | --- | --- |
 | Processor | [FES 68000](rtl/cpu68000/README.md) on the standard bus, 7.09 MHz PAL or 7.16 MHz NTSC. Any other CPU with a 68000 bus can take its place |
-| Agnus | OCS 8371 (PAL) or 8370 (NTSC): beam, DMA slots, Copper, blitter, sprites, bitplanes |
-| Denise | OCS 8362: up to 6 planes, hires, hold-and-modify, extra half-brite, dual playfield, 8 sprites, collisions |
+| Agnus | OCS 8371 (PAL) or 8370 (NTSC): beam, DMA slots, Copper, blitter, sprites, bitplanes. ECS 8372A or 8375: up to 2 MiB of chip RAM, blits of up to 32768 by 32768, a beam that programs can set up |
+| Denise | OCS 8362: up to 6 planes, hires, hold-and-modify, extra half-brite, dual playfield, 8 sprites, collisions. ECS 8373: super high resolution, a blank border, DIWHIGH |
 | Paula | 8364: 4 audio channels, disk controller, serial port, pots, interrupts |
 | CIAs, Gary | Two 8520s; address decoding, DTACK and VPA |
-| Memory | 512 KiB of chip RAM, 512 KiB of slow RAM at C00000 if wanted, Kickstart at F80000, an extension ROM at E00000 if wanted |
+| Gayle | The A600's address map, IDE port with its interrupt, and ID. The PCMCIA slot is empty |
+| Memory | 512 KiB to 2 MiB of chip RAM, 512 KiB of slow RAM at C00000 if wanted, Kickstart at F80000, an extension ROM at E00000 if wanted |
 | Expansion | Two boards beside the machine, if wanted: 2, 4 or 8 MiB of fast RAM, and a hard disk controller that Kickstart 1.3 and later start from |
 | Around it | Keyboard controller with its handshake, 1 to 4 floppy drives that read and write ADF images, the analogue audio filters |
 
@@ -30,7 +32,11 @@ commented there; these are the ones that need more than a line.
   and `phase` counts them. The machine gives the CPU its clock as two enables.
 - **CPU bus.** The pins of a 68000. Everything the CPU sends has to come from
   registers on `clk`.
-- **Chip and slow RAM.** One port of 1 MiB, 16 bits wide, with at most one
+- **Model.** Agnus, Denise, the chip RAM's size, slow RAM and Gayle are inputs that stand
+  still while the machine runs. An A500 has OCS chips, or an ECS Agnus in later ones. An
+  A500+ has two ECS chips, 1 MiB of chip RAM and no slow RAM; an A600 is the same with
+  Gayle.
+- **Chip and slow RAM.** One port of 2.5 MiB, slow RAM last, 16 bits wide, with at most one
   access per slot. `ram_req` lasts one clock, in phase 1, and the data of a read
   has to be there from the end of phase 5 to the end of phase 7. That leaves an
   SDRAM on the same clock four cycles, and phases 0, 6 and 7 for something else.
@@ -45,9 +51,10 @@ commented there; these are the ones that need more than a line.
   and `exp_ready` ends it. `rtl/zorro.sv` goes there, with `rtl/ata_drive.sv`
   behind it. The drive asks for one sector at a time and passes it through a
   buffer of 256 words, in the order in which the bytes lie in the image.
+- **IDE port.** `ide_cs_n` to `ide_irq` are the A600's. An `ata_drive` fits there as it is.
 - **Picture.** `rgb` holds one 14 MHz pixel for two clocks. Take it while bit 0 of
-  `phase` is set; `video_x` and `video_y` are its place. The blanking and sync
-  signals belong to the same pixel.
+  `phase` is set; `video_x` and `video_y` are its place. In super high resolution the two
+  clocks have different pixels. The blanking and sync signals belong to the same pixel.
 - **Sound.** `audio_l` and `audio_r` are signed 16-bit samples behind the A500's
   two filters, new every eight slots, so about 443,000 times a second.
 - **Keyboard.** Raw Amiga key codes with `key_up`, taken when `key_ready` is set.
@@ -63,7 +70,7 @@ register.
 | File | Contents |
 | --- | --- |
 | `a500_machine.sv` | Top level: data bus, ports, ROM, reset |
-| `gary.sv` | Address decoding and bus cycles |
+| `gary.sv`, `gayle.sv` | Address decoding and bus cycles, the A600's too; Gayle's registers |
 | `agnus.sv` | DMA slots, arbitration, addresses, bitplane and sprite control |
 | `agnus_beam.sv`, `agnus_copper.sv`, `agnus_blitter.sv` | Beam counters and sync, Copper, blitter |
 | `denise.sv` | Bitplane shifters, sprites, priorities, collisions, colours, mouse counters |
@@ -78,7 +85,8 @@ explain.
 
 ## Hard disk
 
-An A500 has no port for one, so the disk is on a Zorro II controller of our own.
+An A600 has it on its IDE port, where Kickstart 2.05 and later find it. An A500 or A500+
+has no such port, so there the disk is on a Zorro II controller of our own.
 Its ROM holds `fesdisk.device`, written for it in [`diskrom/`](diskrom/).
 Kickstart 1.3 and later find it, mount what the disk's Rigid Disk Block describes
 and start from it, file system included. An image that begins with `DOS`, as
@@ -112,7 +120,8 @@ well, but nobody has tried: `make -C cores/fes-amiga/diagnostic rom` makes a
 256 KiB image for an EPROM.
 
 `vats.py` runs the test disks of [vAmigaTS](https://github.com/dirkwhoffmann/vAmigaTS)
-and compares the pictures pixel by pixel. `vats.txt` lists what is known to differ.
+and compares the pictures pixel by pixel, for an A500, for one with an ECS Agnus and for
+an A500+. `vats.txt`, `vats-ecs.txt` and `vats-plus.txt` list what is known to differ.
 
 To run a Kickstart of your own, build with `make machine` and start the bench by
 hand. It saves pictures as PPM files.
@@ -120,6 +129,7 @@ hand. It saves pictures as PPM files.
 ```sh
 build/machine/Va500_sim_top --rom kick13.rom --adf disk.adf --frames 600 --every 50 --picture boot.ppm
 build/machine/Va500_sim_top --rom kick13.rom --adf none --hdf disk.hdf --fast 8 --frames 1200 --every 100 --picture hd.ppm
+build/machine/Va500_sim_top --rom kick205.rom --ecs --gayle --chip-ram 1024 --no-slow-ram --frames 460 --every 60 --picture a600.ppm
 ```
 
 Never commit a Kickstart or Workbench image.

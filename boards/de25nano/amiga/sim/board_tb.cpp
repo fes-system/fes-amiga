@@ -457,7 +457,7 @@ int main(int argc, char **argv) {
     require(report(4) == 18 && report(6) == 0, "tests failed");
     for (int i = 0; i < 18; i++) {
         const int result = b.peek(RAM + 0x408 + i) >> (i & 1 ? 0 : 8) & 0xff;
-        const bool absent = (i == 15 && !floppy) || (i == 2 && plus);                 // no disk, no slow RAM
+        const bool absent = (i == 15 && !floppy) || (i == 2 && plus) || (i == 16 && a600);  // floppy, slow RAM, fast RAM
         require(result == (absent ? 2 : 1), "result of test " + std::to_string(i));
     }
 
