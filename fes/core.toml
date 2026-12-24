@@ -1,0 +1,65 @@
+# The Amiga family for FES (docs/native-core-repos.md in fes-system/fes).
+version = 1
+family = "amiga"
+cores = ["fes.amiga", "fes.amiga-ntsc"]
+fes_ref = "96c085fce60d199adb79111f0b4ac3b569ac0d91"
+
+[de25]
+producer = "boards/de25nano/producers/build_amiga_package.py"
+input_profile = "computer"
+signoff_bases = "boards/de25nano/amiga/signoff_bases.py"
+
+# Each target takes a few minutes, so there is no smaller set for pull requests.
+[simulations.amiga]
+full = [
+    "sim-fes-amiga-cpu68000",
+    "sim-fes-amiga-chips",
+    "sim-fes-amiga-machine",
+    "sim-fes-amiga-de25",
+]
+
+[[recipes]]
+core_id = "fes.amiga"
+board = "de25-nano"
+toolchain = "quartus"
+front_end = "quartus-pro"
+identity_version = 2
+producer_script = "boards/de25nano/producers/build_amiga_package.py"
+producer_module = "boards.de25nano.producers.build_amiga_package"
+authenticate = "_authenticate_tools"
+lock_path = "boards/de25nano/quartus.lock"
+selection_filename = "fes-amiga.package-selection.toml"
+package_dir_env = "FES_AMIGA_PACKAGE_DIR"
+package_selection_env = "FES_AMIGA_PACKAGE_SELECTION"
+quartus_role = "DE25 SDRAM PAL Amiga 500 package producer"
+
+[recipes.quartus]
+version = "26.3.0"
+edition = "pro"
+device_family = "agilex5"
+seeds = [1]
+threads = 2
+
+[[recipes]]
+core_id = "fes.amiga-ntsc"
+board = "de25-nano"
+toolchain = "quartus"
+front_end = "quartus-pro"
+identity_version = 2
+producer_script = "boards/de25nano/producers/build_amiga_package.py"
+producer_module = "boards.de25nano.producers.build_amiga_package"
+producer_arguments = ["--model", "a500-ntsc"]
+producer_options = { model = "a500-ntsc" }
+authenticate = "_authenticate_tools"
+lock_path = "boards/de25nano/quartus.lock"
+selection_filename = "fes-amiga-ntsc.package-selection.toml"
+package_dir_env = "FES_AMIGA_NTSC_PACKAGE_DIR"
+package_selection_env = "FES_AMIGA_NTSC_PACKAGE_SELECTION"
+quartus_role = "DE25 SDRAM NTSC Amiga 500 package producer"
+
+[recipes.quartus]
+version = "26.3.0"
+edition = "pro"
+device_family = "agilex5"
+seeds = [1]
+threads = 2

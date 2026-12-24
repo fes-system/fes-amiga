@@ -1,0 +1,133 @@
+# The vAmigaTS tests whose picture is not the emulator's: how many pixels differ, and why.
+# For vAmigaTS commit 119af0ad. vats.py --write prints a new list. See ../docs/accuracy.md.
+#
+# photo      a photograph of a real A500 shows the difference and agrees with the core
+# rule       no photograph, but the same rule as in a test that has one
+# ecs        the emulator's picture was made with ECS chips
+# font       the test prints with Kickstart's font, which is not there
+# kickstart  the test needs Kickstart to load it, so it does not run
+# palette    the test shows colours that it never sets
+# undriven   it reads a register that no chip drives
+# division   an interrupt arrives during DIVS or DIVU
+# stop       an interrupt arrives during STOP
+# tas        TAS on chip RAM while DMA is busy
+Agnus/Blitter/irqtim/irqtim11l1 7852 photo
+Agnus/Blitter/irqtim/irqtim11l3 7112 photo
+Agnus/Blitter/irqtim/irqtim11l4 11252 photo
+Agnus/Blitter/irqtim/irqtim15l1 7852 photo
+Agnus/Blitter/irqtim/irqtim15l3 7112 photo
+Agnus/Blitter/irqtim/irqtim15l4 11252 photo
+Agnus/Blitter/irqtim/irqtim1l 6116 photo
+Agnus/Blitter/line/line12 1544 photo
+Agnus/Blitter/line/line13 4032 photo
+Agnus/Blitter/race/toggle1 1440 photo
+Agnus/Blitter/timing/timing11l1 4952 photo
+Agnus/Blitter/timing/timing11l3 4912 photo
+Agnus/Blitter/timing/timing11l4 9428 photo
+Agnus/Blitter/timing/timing15l1 7432 photo
+Agnus/Blitter/timing/timing15l3 6536 photo
+Agnus/Blitter/timing/timing15l4 12264 photo
+Agnus/Blitter/timing/timing1l 3624 photo
+Agnus/Copper/CopDma/dmatoggle1 1976 photo
+Agnus/Copper/Wait/waitblt3 60 photo
+Agnus/DDF/DDF/farright1 9 rule
+Agnus/DDF/DDF/lupo1 2 rule
+Agnus/DDF/DDF/single1 9 rule
+Agnus/DDF/DDF/single4 9 rule
+Agnus/DDF/DDF/single5 9 rule
+Agnus/DIW/DIWV/diwvmras unknown_boot_block kickstart
+Agnus/Registers/DMACON/bpoffbug1 10888 photo
+Agnus/Registers/DMACON/reenable2 7056 photo
+Agnus/Registers/DMACON/reenable3 13600 photo
+Agnus/Registers/DMACON/resmod1 23 photo
+Agnus/Registers/DMACON/resmod4 23 photo
+Agnus/Registers/DMACON/sprdiscpu1 690 photo
+Agnus/Registers/DMACON/sprdiscpu2 468 photo
+Agnus/Registers/DMACON/sprdiscpu3 56 photo
+Agnus/Registers/VPOS/ersy1 5486 font
+Agnus/Registers/VPOS/ersy2 6534 font
+Agnus/Registers/VPOS/probe1 5846 font
+Agnus/Registers/VPOS/probe10 394 font
+Agnus/Registers/VPOS/probe11 376 font
+Agnus/Registers/VPOS/probe12 380 font
+Agnus/Registers/VPOS/probe13 368 font
+Agnus/Registers/VPOS/probe2 5846 font
+Agnus/Registers/VPOS/probe3 5890 font
+Agnus/Registers/VPOS/probe4 5858 font
+Agnus/Registers/VPOS/probe5 5998 font
+Agnus/Registers/VPOS/probe6 5992 font
+Agnus/Registers/VPOS/probe7 5980 font
+Agnus/Registers/VPOS/probe8 340 font
+Agnus/Registers/VPOS/probe9 348 font
+Agnus/Registers/VPOS/vprobe1 6160 font
+Agnus/Registers/VPOS/vprobe2 6164 font
+Agnus/Registers/VPOS/vprobe3 6134 font
+Agnus/Registers/VPOS/vprobe4 6152 font
+CPU/CpuCol/cpucol 384 stop
+CPU/CpuCol/cpucol2 384 stop
+CPU/CpuCol/cpucol3 384 stop
+CPU/IPL/DIV/DIVS1 4264 division
+CPU/IPL/DIV/DIVS2 4244 division
+CPU/IPL/DIV/DIVU1 4264 division
+CPU/IPL/DIV/DIVU2 1816 division
+CPU/IPL/TAS/TAS1 48 tas
+CPU/IPL/TAS/TAS2 3848 tas
+Denise/Misc/Id/deniseid 34916 undriven
+Denise/Misc/ThirdParty/losso unknown_boot_block kickstart
+Denise/Registers/BPLCON0/hilo 144 photo
+Denise/Registers/BPLCON1/overscan1 5 photo
+Denise/Registers/BPLCON1/overscan1b 5 photo
+Denise/Registers/BPLCON1/overscan2 5 photo
+Denise/Registers/BPLCON1/overscan2b 5 photo
+Denise/Registers/BPLCON1/overscan3 5 photo
+Denise/Registers/BPLCON1/overscan3b 5 photo
+Denise/Registers/BPLCON1/overscan4 5 photo
+Denise/Registers/BPLCON1/overscan4b 5 photo
+Denise/Registers/BPLCON1/overscan5 5 photo
+Denise/Registers/BPLCON1/overscan5b 5 photo
+Denise/Registers/BPLCON1/overscan6 5 photo
+Denise/Registers/BPLCON1/overscan6b 5 photo
+Denise/Registers/BPLCON1/simple10 16572 ecs
+Denise/Registers/BPLCON1/simple14 16340 ecs
+Denise/Registers/BPLCON1/simple2 18160 ecs
+Denise/Registers/BPLCON1/simple6 17904 ecs
+Denise/Sprites/collision/sprcoll2 4988 photo
+Denise/Sprites/collision/sprcoll2d 4988 photo
+Denise/Sprites/collision/sprcoll3 4988 photo
+Denise/Sprites/collision/sprcoll3d 4988 photo
+Denise/Sprites/collision/sprcoll4 4988 photo
+Denise/Sprites/collision/sprcoll4d 4988 photo
+Denise/Sprites/collision/sprcoll5 4988 photo
+Denise/Sprites/collision/sprcoll5d 4988 photo
+Denise/Sprites/collision/sprcoll7 4988 photo
+Denise/Sprites/collision/sprcoll7d 4988 photo
+Denise/Sprites/collision/sprcoll8 4988 photo
+Denise/Sprites/collision/sprcoll8d 14968 photo
+Denise/Sprites/collision/sprcollbrd2 4988 rule
+Denise/Sprites/general/reenable1 42 photo
+Denise/Sprites/general/sprbpu1 3 photo
+Denise/Sprites/general/sprbpu2 39 photo
+Denise/Sprites/general/sprites1 42 photo
+Denise/Sprites/general/sprites2 40 photo
+Denise/Sprites/general/sprites3 42 photo
+Denise/Sprites/general/sprites4 40 photo
+Denise/Sprites/general/sprites5 28 photo
+Denise/Sprites/general/sprites6 28 photo
+Denise/Sprites/general/sprites7 28 photo
+Denise/Sprites/manual/manual6 160 palette
+Denise/Sprites/spritedma/sprdma1 42 photo
+Denise/Sprites/spritedma/sprdma2 42 photo
+Denise/Sprites/spritedma/sprdma3 42 photo
+Denise/Sprites/timing/sprxpos unknown_boot_block kickstart
+Misc/Init/Registers/showcia1 8244 font
+Misc/Init/Registers/showcia2 8046 font
+Misc/Init/Registers/showocs unknown_boot_block kickstart
+Paula/Audio/timing/audtim3 3736 photo
+Paula/Audio/timing/audtim4 5100 photo
+Paula/Audio/timing/dmalen0 176 photo
+Paula/Audio/timing/dmatim1 7112 photo
+Paula/Audio/timing/dmatim2 7952 photo
+Paula/Audio/timing/dmatim3 2256 photo
+Paula/Audio/timing/dmatim4 2872 photo
+Paula/Audio/timing/dmatim5 36 photo
+Paula/Audio/timing/dmatim6 364 photo

@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Integrate the standard Amiga 500 into the managed DE25 GHRD (see ../machine/board.py)."""
+
+QUARTUS_NEEDS_VENDOR = "de25"
+from fractions import Fraction
+from pathlib import Path
+import importlib.util
+import sys
+
+HERE = Path(__file__).resolve().parent
+BOARD = "sources/misteross/boards/de25nano/"
+LOCAL = BOARD + "amiga/"
+CORE = "sources/misteross/cores/fes-amiga/rtl/"
+NAME = "Amiga 500"
+DIRECTORY = "amiga"
+CORE_ID = "fes.amiga"
+COMPONENT = "fes_de25_amiga_standard"
+SDC = LOCAL + "amiga-clocks.sdc"
+# Each television standard has a clock of its own (model_clocks.py) and so a bitstream of its own.
+MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC"}
+WINDOW = True
+MINIMAL_SCANOUT = True
+STEREO_AUDIO = True
+# The Kickstart image that the upload endpoint takes: 1.2 or 1.3, or the core's own diagnostic.
+FIRMWARE_BYTES = {model: 262144 for model in MODELS}
+# The reset register of the whole machine: without copies its fan-out trips the sign-off's Design
+# Assistant rule TMC-20602, as the Atari ST's did.
+ASSIGNMENTS = (("MAX_FANOUT", "256", "core|machine_reset"),)
+
+# In the order they compile in: a package comes before the files that use it.
+CORE_FILES = ("cpu68000/m68000_pkg.sv", "cpu68000/m68000_ucode.sv", "cpu68000/m68000_decode.sv",
+              "cpu68000/m68000_alu.sv", "cpu68000/m68000_muldiv.sv", "cpu68000/m68000_bus.sv",
+              "cpu68000/m68000.sv", "amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
+              "agnus.sv", "denise.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
+              "gary.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv")
+BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "amiga_store.sv", "amiga_picture.sv",
+               "amiga_input.sv", "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
+               "fes_de25_amiga_standard_hw.tcl")
+SHARED_FILES = ("fes_de25_hps_window_capture.v", "fes_de25_hps_window_control.v",
+                "fes_de25_raw_capture_dyn.v", "fes_de25_pcm_capture.v",
+                "generated/fes_de25_hps_window.vh")
+WINDOW_GUARD = "sources/misteross/cores/fes-common/rtl/fes_hps_ddr_guard.v"
+COMPUTER = BOARD + "zx81-hps/fes_de25_computer.v"
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+CLOCKS = load(HERE / "model_clocks.py", "de25_amiga_model_clocks")
+board = load(HERE.parent / "machine/board.py", "de25_amiga_machine_board")
+SOURCES = ({LOCAL + name for name in (*BOARD_FILES, "amiga-clocks.sdc", "signoff_bases.py",
+                                      "model_clocks.py", "build.py")} |
+           {LOCAL + clock["pll_ip"] for clock in CLOCKS.MODEL_CLOCKS.values()} |
+           {CORE + name for name in CORE_FILES} |
+           {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {WINDOW_GUARD, COMPUTER})
+
+
+def model_clock(model=None):
+    """One model's machine clock, as machine/board.py's clocks() takes it."""
+    model = model or next(iter(MODELS))
+    if model not in MODELS or model not in CLOCKS.MODEL_CLOCKS:
+        raise ValueError("the Amiga has no model " + str(model))
+    entry = CLOCKS.MODEL_CLOCKS[model]
+    vco = Fraction(CLOCKS.REFERENCE_HZ * entry["m"], entry["n"])
+    machine, audio = vco / entry["c0"], vco / entry["c1"]
+    megahertz = lambda hz: f"{float(hz / 1_000_000):.6f}"
+    return {"hz": round(machine), "pll_ip": LOCAL + entry["pll_ip"],
+            "pll_parameters": {"gui_number_of_clocks": "2", "gui_output_clock_frequency0": megahertz(machine),
+                               "gui_output_clock_frequency1": megahertz(audio)},
+            "sdram_clocks": (),
+            "pll_comment": ("// One PLL on CLOCK1_50 in place of the stock audio PLL, whose pin can feed no\n"
+                            f"// second one: x {entry['m']}/{entry['n']}, then /{entry['c0']} for the {model}'s "
+                            f"{megahertz(machine)} MHz machine\n"
+                            f"// clock and /{entry['c1']} for the {megahertz(audio)} MHz audio master clock.\n"),
+            "parent_sha256": entry["parent_sha256"]}
+
+
+TRANSPORT = b"// Atomic register transport shared by the bring-up and standard-core wrappers.\n"
+TRANSPORT_INCLUDES = b'`include "fes_computer.vh"\n`include "generated/fes_de25_computer.vh"\n'
+
+
+def transport(source):
+    """fes_de25_computer_transport, the last module of zx81-hps/fes_de25_computer.v, as a file."""
+    if source.count(TRANSPORT) != 1:
+        raise ValueError("the computer slave's transport has moved")
+    result = TRANSPORT_INCLUDES + source[source.index(TRANSPORT):]
+    if result.count(b"\nmodule ") != 1 or b"\nmodule fes_de25_computer_transport " not in result:
+        raise ValueError("the computer slave's transport has changed")
+    return result, {"source_sha256": board.sha(source), "derived_sha256": board.sha(result),
+                    "selection": "fes_de25_computer_transport and its two includes"}
+
+
+def component_files(sources, model=None):
+    """The machine's own component files; the board adds the shared shell."""
+    files = {name: sources[LOCAL + name] for name in BOARD_FILES}
+    files.update({Path(name).name: sources[CORE + name] for name in CORE_FILES})
+    files.update({name: sources[BOARD + "shared-rtl/" + name] for name in SHARED_FILES})
+    files["fes_hps_ddr_guard.v"] = sources[WINDOW_GUARD]
+    files["fes_de25_computer_transport.v"], record = transport(sources[COMPUTER])
+    return files, {"fes_de25_computer_transport.v": record}
+
+
+def project_files(sources):
+    """No source reads a memory image."""
+    return {}
+
+
+if __name__ == "__main__":
+    board.main(sys.modules[__name__])

@@ -3,8 +3,21 @@
 A from-scratch Amiga core for [FES](https://github.com/fes-system/fes). It is
 not a fork or a port of an existing core.
 
-So far there is a cycle-accurate [68000](cores/fes-amiga/rtl/cpu68000/README.md).
-It has only run in simulation.
+It is a cycle-accurate [Amiga 500](cores/fes-amiga/README.md) with the original
+chip set, PAL and NTSC, and a new [68000](cores/fes-amiga/rtl/cpu68000/README.md).
+[How accurate it is](cores/fes-amiga/docs/accuracy.md) has a page of its own. The
+[DE25-Nano layer](boards/de25nano/amiga/README.md) puts it on the first board.
+
+All of it has only run in simulation. No bitstream has been built.
+
+| Directory | Contents |
+| --- | --- |
+| `cores/fes-amiga/rtl` | The machine; the 68000 is in `cpu68000/` |
+| `cores/fes-amiga/sim` | Its tests |
+| `cores/fes-amiga/diagnostic` | An open ROM that tests the machine from inside |
+| `boards/de25nano` | The DE25-Nano layer and its package producer |
+| `tests` | Tests of the build files |
+| `fes` | What fes needs to build and test this family |
 
 This is a native core family repository. Its layout, its `fes/core.toml`
 contract and how fes builds it are described in

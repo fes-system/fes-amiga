@@ -1,0 +1,8 @@
+`verilator_config
+// The chip tests look at Paula's output ahead of the analogue filters.
+public_flat_rd -module "a500_machine" -var "pa_l"
+public_flat_rd -module "a500_machine" -var "pa_r"
+// The disk port, and the end of a transfer.
+public_flat_rd -module "a500_machine" -var "dsk_wd"
+public_flat_rd -module "a500_machine" -var "dsk_wg"
+public_flat_rd -module "paula_disk" -var "int_blk"

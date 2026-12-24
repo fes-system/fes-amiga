@@ -14,10 +14,9 @@ it, the same as in fes. `lane:deano` keeps Lander off a PR.
 
 ## Merge gate here
 
-- **CI:** there is none yet: `core-ci.yml` needs `fes/core.toml`. Until it
-  exists, the PR lists its test commands and their results, and Lander runs
-  them on the exact head. All passing counts as green here, in place of the
-  shared gate's CI check.
+- **CI:** `.github/workflows/fes-core-ci.yml` calls fes's `core-ci.yml`, which
+  assembles this repository into fes and runs its Python tests and the
+  simulations that `fes/core.toml` names. The shared gate's CI check applies.
 - **HIL:** not owed on the PR. It is owed at the pin, where the nightly runs
   the core on a kit.
 
