@@ -14,10 +14,10 @@ on a board.
 | Paula | 8364: 4 audio channels, disk controller, serial port, pots, interrupts |
 | CIAs, Gary | Two 8520s; address decoding, DTACK and VPA |
 | Memory | 512 KiB of chip RAM, 512 KiB of slow RAM at C00000 if wanted, Kickstart at F80000, an extension ROM at E00000 if wanted |
+| Expansion | Two boards beside the machine, if wanted: 2, 4 or 8 MiB of fast RAM, and a hard disk controller that Kickstart 1.3 and later start from |
 | Around it | Keyboard controller with its handshake, 1 to 4 floppy drives that read and write ADF images, the analogue audio filters |
 
-Not there: fast RAM and Zorro boards, the real-time clock of the A501, the light
-pen and genlock. [docs/accuracy.md](docs/accuracy.md) says what the timing is
+Not there: the real-time clock of the A501, the light pen and genlock. [docs/accuracy.md](docs/accuracy.md) says what the timing is
 based on and where it is known to differ from a real A500.
 
 ## Using it
@@ -40,7 +40,11 @@ commented there; these are the ones that need more than a line.
 - **Floppy images.** Each drive asks for one word of its ADF at a time and holds
   the request until `fd_ack`. The 256 words of a sector have to arrive within
   25,000 clocks, while its header passes the head. What Paula writes goes back to
-  the image the same way, and `fd_written` marks the end of each sector.
+  the image the same way; `fd_writing` is set while a track is on its way in.
+- **Expansion.** `exp_sel` claims a CPU cycle for a board by its address alone,
+  and `exp_ready` ends it. `rtl/zorro.sv` goes there, with `rtl/ata_drive.sv`
+  behind it. The drive asks for one sector at a time and passes it through a
+  buffer of 256 words, in the order in which the bytes lie in the image.
 - **Picture.** `rgb` holds one 14 MHz pixel for two clocks. Take it while bit 0 of
   `phase` is set; `video_x` and `video_y` are its place. The blanking and sync
   signals belong to the same pixel.
@@ -65,18 +69,33 @@ register.
 | `denise.sv` | Bitplane shifters, sprites, priorities, collisions, colours, mouse counters |
 | `paula.sv`, `paula_audio.sv`, `paula_disk.sv` | Interrupts, serial, pots; one audio channel; disk |
 | `cia8520.sv` | One CIA |
+| `zorro.sv`, `disk_rom.sv` | Fast RAM and the disk controller, which configure themselves; the controller's boot ROM |
+| `ata_drive.sv` | An ATA hard disk, for that controller or an IDE port |
 | `a500_keyboard.sv`, `floppy_drive.sv`, `a500_audio.sv` | The parts around the chips |
 
 Notes on the timing are at the head of each file and next to the rule they
 explain.
+
+## Hard disk
+
+An A500 has no port for one, so the disk is on a Zorro II controller of our own.
+Its ROM holds `fesdisk.device`, written for it in [`diskrom/`](diskrom/).
+Kickstart 1.3 and later find it, mount what the disk's Rigid Disk Block describes
+and start from it, file system included. An image that begins with `DOS`, as
+emulators make them without a Rigid Disk Block, is one partition, DH0. Kickstart
+1.2 doesn't look into the ROMs of boards, so it only sees the fast RAM.
+
+`disk_rom.sv` is generated and committed. After a change to the driver, run
+`make -C cores/fes-amiga/diskrom rom`, which needs a 68000 compiler.
 
 ## Tests
 
 They need Verilator and a C++ compiler.
 
 ```sh
-make -C cores/fes-amiga/sim test      # lint, chips and machine
+make -C cores/fes-amiga/sim test      # lint, chips, ata and machine
 make -C cores/fes-amiga/sim chips     # each chip against a software model
+make -C cores/fes-amiga/sim ata       # the hard disk behind a driver's bus cycles
 make -C cores/fes-amiga/sim machine   # the diagnostic ROM on the whole machine
 make -C cores/fes-amiga/sim vats VATS=<a clone of vAmigaTS>   # needs a 68000 assembler and half an hour
 ```
@@ -100,6 +119,7 @@ hand. It saves pictures as PPM files.
 
 ```sh
 build/machine/Va500_sim_top --rom kick13.rom --adf disk.adf --frames 600 --every 50 --picture boot.ppm
+build/machine/Va500_sim_top --rom kick13.rom --adf none --hdf disk.hdf --fast 8 --frames 1200 --every 100 --picture hd.ppm
 ```
 
 Never commit a Kickstart or Workbench image.

@@ -20,13 +20,14 @@ module board_top #(
     output logic [31:0]  window_readdata,
     output logic         window_readdatavalid, window_writeresponsevalid, window_waitrequest,
     output logic [1:0]   window_response,
-    // The master that writes into the host's memory.
+    // The master in the host's memory.
     output logic [31:0]  win_address,
     output logic [7:0]   win_burstcount,
     output logic         win_read, win_write,
     output logic [127:0] win_writedata,
     output logic [15:0]  win_byteenable,
-    input  logic         win_waitrequest, win_writeresponsevalid,
+    input  logic         win_waitrequest, win_readdatavalid, win_writeresponsevalid,
+    input  logic [127:0] win_readdata,
     output logic signed [15:0] audio_left, audio_right,
     output logic         exec_reset, video_vs,
 
@@ -61,7 +62,7 @@ module board_top #(
         .window_address, .window_read, .window_write, .window_byteenable(4'hF), .window_writedata,
         .window_readdata, .window_readdatavalid, .window_writeresponsevalid, .window_waitrequest, .window_response,
         .win_address, .win_burstcount, .win_read, .win_write, .win_writedata, .win_byteenable, .win_waitrequest,
-        .win_readdata('0), .win_readdatavalid(1'b0), .win_writeresponsevalid, .win_response('0),
+        .win_readdata, .win_readdatavalid, .win_writeresponsevalid, .win_response('0),
         .video(), .video_rgb(), .video_de(), .video_hs(), .video_vs, .audio_left, .audio_right, .exec_reset,
         .dram_clk, .dram_cke, .dram_addr, .dram_ba, .dram_cs_n, .dram_dqm, .dram_ras_n, .dram_cas_n, .dram_we_n,
         .dram_dq_i, .dram_dq_o, .dram_dq_oe, .ui_active(), .display_faulted(), .display_quiesced());

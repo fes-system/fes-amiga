@@ -953,7 +953,7 @@ static void gayle() {
     CHECK(a.ram()[(2 << 19) + 0x800] == 0 && a.ram()[0x800] == 0, "something is at C01000");
 
     // The port: two blocks of eight registers, four bytes apart, sixteen bits wide.
-    CHECK(a.rd(0xda201c) == 0xffff, "an empty port reads %04x", a.rd(0xda201c));
+    CHECK(a.rd(0xda201c) == 0x7fff, "an empty port reads %04x", a.rd(0xda201c));
     a.t->ide_drive = 1;
     for (int i = 0; i < 16; i++) a.wr(0xda2000 + (i & 8) * 0x200 + (i & 7) * 4, 0x1357 * (i + 1));
     for (int i = 0; i < 16; i++) {
@@ -965,12 +965,12 @@ static void gayle() {
     // The interrupt: Gayle remembers it, and it goes out on level 2 when enabled.
     auto level2 = [&] { a.reg(INTREQ, 8); a.idle(20); return (a.reg(INTREQR) & 8) != 0; };
     a.wb(CHANGE, 0); a.wb(ENABLE, 0);
-    a.t->ide_irq = 1; a.idle(4);
+    a.t->ide_irq_i = 1; a.idle(4);
     CHECK(a.rb(STATUS) == 0x80 && a.rb(CHANGE) == 0x80, "a request shows as %02x %02x", a.rb(STATUS), a.rb(CHANGE));
     CHECK(!level2(), "an interrupt that is not enabled");
     a.wb(ENABLE, 0x80);
     CHECK(level2(), "no interrupt");
-    a.t->ide_irq = 0; a.idle(4);
+    a.t->ide_irq_i = 0; a.idle(4);
     CHECK(a.rb(STATUS) == 0 && a.rb(CHANGE) == 0x80 && level2(), "the interrupt goes with the request");
     a.wb(CHANGE, 0xff);
     CHECK(level2(), "writing a one clears it");

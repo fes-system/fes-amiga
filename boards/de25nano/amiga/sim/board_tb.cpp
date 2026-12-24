@@ -2,13 +2,15 @@
 // The whole board as its host sees it: a mailbox to command it, and memory in
 // which its picture and sound arrive.
 //
-//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus] [--disk] [--seed N]
+//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600] [--floppy] [--seed N]
 //
 // The diagnostic ROM goes in through the mailbox and tests the machine from the
 // inside. The bench reads the results off the Amiga's screen, moves the
 // controls, and looks for them there too. All the while it compares every
 // picture and every block of sound in the host's memory with what the machine
-// sent. --disk is for a model built with FLOPPY=1, --plus for an A500+.
+// sent. The hard disk is served from a sector page, as fes's runtime does it.
+// --floppy is for a model built with FLOPPY=1, --plus for an A500+.
+// An A600 has no slow RAM either, and its hard disk is behind Gayle.
 #include "Vboard_top.h"
 #include "verilated.h"
 #include <array>
@@ -40,21 +42,23 @@ uint32_t crc32(const uint8_t *p, size_t n) {
 }
 
 // Requests to the mailbox, and register offsets.
-enum { IDENTITY = 1, EXECUTION, KEYBOARD, PAD, MEDIA_INFO, MEDIA_BEGIN, MEDIA_CHUNK, MEDIA_DATA, MEDIA_COMMIT,
-       MOUSE = 11, SNAPSHOT_INFO, SNAPSHOT_CONTROL, SNAPSHOT_CHUNK, SNAPSHOT_DATA,
-       MENU_CONFIGURE = 0x13, MENU_CONTROL, ROM_INFO = 29, ROM_BEGIN, ROM_DATA, ROM_COMMIT };
+enum { IDENTITY = 1, EXECUTION, KEYBOARD, PAD, MOUSE = 11, DISK_INFO = 16, DISK_CONTROL, MENU_CONFIGURE = 0x13,
+       MENU_CONTROL, DISK_COMMIT = 22, ROM_INFO = 29, ROM_BEGIN, ROM_DATA, ROM_COMMIT };
+enum { DISK_PREPARE = 0, DISK_COMMIT_NOW, DISK_EJECT, DISK_FREEZE, DISK_RESUME, DISK_SAVED };
 enum { BAD_ARGUMENT = 3, BAD_STATE = 4 };
 enum { GPO = 0x0c, GPI = 0x10, TRANSPORT_FAULT = 0x14 };
 enum { W_STATUS = 0x08, W_COMMAND = 0x0c, W_BASE = 0x10, W_BASE_HI = 0x14, W_SPAN = 0x18, W_GENERATION = 0x1c,
        W_GENERATION_HI = 0x20, W_FAULT = 0x24 };
 
 // The host's memory from the granted base. Pictures go round three slots, sound
-// round 64.
+// round 64. The floppies' images and the hard disk's page are where fes keeps
+// them for its other machines.
 constexpr uint32_t BASE = 0x80000000, SPAN = 0x10000000, MiB = 1 << 20;
-constexpr uint32_t PICTURES = 10 * MiB, SLOT = 2 * MiB, STRIDE = 1600, SOUND = 0x1005000, SOUND_HEAD = SOUND + 0x10000;
+constexpr uint32_t PICTURES = 10 * MiB, SLOT = 2 * MiB, STRIDE = 1600, SOUND = 0x1005000, SOUND_HEAD = SOUND + 0x10000,
+                   FLOPPY = 24 * MiB, PAGE = 128 * MiB, SECTOR = PAGE + 0x1000;
 
 // In the SDRAM, in bytes; amiga_board_pkg has the same in halfwords.
-constexpr uint32_t RAM = 0, ROM = 0x300000, DISK = 0x400000;
+constexpr uint32_t RAM = 0, ROM = 0x300000;
 
 class Board {
 public:
@@ -63,13 +67,15 @@ public:
     const bool ntsc;
     uint64_t clocks = 0;                      // of the machine
     int pictures = 0, sounds = 0, loud = 0;   // compared so far
+    std::vector<uint8_t> hard_disk;           // the image behind the page
+    int sectors_read = 0, sectors_written = 0;
     bool all_clocks = true;                   // or only the machine's, and the bus's while it is in use
 
     Board(bool ntsc, int seed) : random(seed), ntsc(ntsc) {
         t.clk_sys = t.machine_clk = t.pixel_clk = t.reset_n = 0;
         t.computer_read = t.computer_write = t.window_read = t.window_write = 0;
         t.computer_address = t.window_address = 0; t.computer_writedata = t.window_writedata = 0;
-        t.win_waitrequest = t.win_writeresponsevalid = 0; t.peek_address = 0;
+        t.win_waitrequest = t.win_readdatavalid = t.win_writeresponsevalid = 0; t.peek_address = 0;
         t.eval();
         run(8);
         t.reset_n = 1;
@@ -119,6 +125,18 @@ public:
     // The Amiga's memory, in bytes.
     uint16_t peek(uint32_t address) { t.peek_address = address / 2; t.eval(); return t.peek_data; }
 
+    uint8_t *memory(uint32_t at) { return &memory_[at]; }
+
+    // Puts a disk into a unit; its image is where it belongs already.
+    void insert(int unit, const std::vector<uint16_t> &words) {
+        ask(DISK_CONTROL, unit, DISK_PREPARE);
+        if (unit == 0) { std::fill_n(memory(PAGE), 0x2000, 0); served_ = 0; }
+        for (int i = 0; i < 8; i++) ask(DISK_COMMIT, unit * 8 + i, words[i]);
+        ask(DISK_CONTROL, unit, DISK_COMMIT_NOW);
+        for (int i = 0; ask(DISK_INFO, unit * 8 + 5) == 4; i++) { require(i < 1000, "a disk is never verified"); run(20000); }
+        require(ask(DISK_INFO, unit * 8 + 5) == 3, "disk " + std::to_string(unit) + " is not accepted");
+    }
+
     // The machine is held: what comes next is a first picture again.
     void restart() { last_picture_ = last_sound_ = 0; }
 
@@ -129,10 +147,25 @@ private:
     uint64_t next_[3] = {0, 0, 0};            // the next edge of each clock, in ps
     uint8_t wait_[2] = {0, 0};
 
-    std::vector<uint8_t> memory_ = std::vector<uint8_t>(32 * MiB);
+    std::vector<uint8_t> memory_ = std::vector<uint8_t>(PAGE + 0x2000);
     uint32_t at_ = 0;                         // the burst that is coming in
     int beats_ = 0, stall_ = 0;
     std::deque<uint64_t> answers_;
+    std::deque<std::pair<uint64_t, uint32_t>> reads_;
+    uint32_t served_ = 0;                     // the last request for a sector
+
+    // The runtime's server for the hard disk; it takes its time to look.
+    void serve() {
+        if (hard_disk.empty() || clocks % 3000) return;
+        const uint32_t number = word(PAGE), what = word(PAGE + 4), at = (what >> 4) * 512;
+        if (!number || number == served_) return;
+        served_ = number;
+        const bool bad = at + 512 > hard_disk.size();
+        if (!bad && what & 1) { memcpy(&hard_disk[at], &memory_[SECTOR], 512); sectors_written++; }
+        else if (!bad) { memcpy(&memory_[SECTOR], &hard_disk[at], 512); sectors_read++; }
+        const uint32_t answer[2] = {number, bad ? 2u : 0u};
+        memcpy(&memory_[PAGE + 8], answer, 8);
+    }
 
     std::vector<uint16_t> sent_ = std::vector<uint16_t>(RING);      // the machine's pixels
     uint64_t pixels_ = 0, line_start_[512] = {};
@@ -196,11 +229,18 @@ private:
             at_ += 16;
             if (!--beats_) answers_.push_back(clocks + 4 + random() % 40);
         }
-        require(!t.win_read, "a read from the window");
+        if (t.reset_n && t.win_read && !t.win_waitrequest) {
+            require(!beats_ && t.win_burstcount == 1 && t.win_address >= BASE &&
+                    t.win_address - BASE + 16 <= memory_.size(), "a read outside the window");
+            reads_.push_back({clocks + 5 + random() % 60, t.win_address - BASE});
+        }
+        serve();
         t.machine_clk = 1; t.eval();
         clocks++;
         t.win_writeresponsevalid = !answers_.empty() && answers_.front() <= clocks;
         if (t.win_writeresponsevalid) answers_.pop_front();
+        t.win_readdatavalid = !reads_.empty() && reads_.front().first <= clocks;
+        if (t.win_readdatavalid) { memcpy(&t.win_readdata, &memory_[reads_.front().second], 16); reads_.pop_front(); }
         if (stall_) stall_--;
         else if (random() % 2000 == 0) stall_ = 300;
         t.win_waitrequest = stall_ || random() % 2;
@@ -333,13 +373,14 @@ private:
 
 int main(int argc, char **argv) {
     std::string rom_path, font;
-    bool ntsc = false, plus = false, disk = false;
+    bool ntsc = false, plus = false, a600 = false, floppy = false;
     int seed = 1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--ntsc") ntsc = true;
         else if (a == "--plus") plus = true;
-        else if (a == "--disk") disk = true;
+        else if (a == "--a600") plus = a600 = true;
+        else if (a == "--floppy") floppy = true;
         else if (a == "--rom" && i + 1 < argc) rom_path = argv[++i];
         else if (a == "--font" && i + 1 < argc) font = argv[++i];
         else if (a == "--seed" && i + 1 < argc) seed = atoi(argv[++i]);
@@ -359,8 +400,8 @@ int main(int argc, char **argv) {
         require(b.ask(IDENTITY, 8 + i) == 0x1100 + 0x2222 * i, "the build's identity is wrong");
     const int capabilities = b.ask(IDENTITY, 7);
     printf("Capabilities %04x\n", capabilities);
-    // Video, keyboard, pads and sound; mouse; memory window and session display. The disk's two are borrowed.
-    require(capabilities == (disk ? 0x338f : 0x310f), "the capabilities are wrong");
+    // Video, keyboard, pads and sound; mouse; memory window and session display. The hard disk is in the next word.
+    require(capabilities == 0x310f && b.ask(IDENTITY, 16) == 1, "the capabilities are wrong");
     require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == (plus ? 8 : 4) && b.ask(ROM_INFO, 2) == 0, "it should want another size of ROM");
     b.refuses(BAD_STATE, EXECUTION, 0, 1, "to start without a ROM");
     b.refuses(BAD_STATE, MENU_CONTROL, 1, 1, "the screen to the CPU while the display is quiet");
@@ -383,22 +424,18 @@ int main(int argc, char **argv) {
         require(b.peek(ROM + i) == (rom[i] << 8 | rom[i + 1]), "the ROM differs in SDRAM at " + std::to_string(i));
     printf("ROM: %zu KB in %.0f ms\n", rom.size() / 1024, (b.clocks - from) * 35.2e-6);
 
-    // A disk in AmigaDOS format, with noise in its sectors.
-    std::vector<uint8_t> adf(disk ? 901120 : 0);
-    if (disk) {
-        for (auto &v : adf) v = b.random();
+    // A hard disk of 4 MB and a floppy, with noise in their sectors.
+    auto noise = [&](size_t n) { std::vector<uint8_t> v(n); for (auto &x : v) x = b.random(); return v; };
+    const auto hard_disk = b.hard_disk = noise(4 * MiB);
+    b.insert(0, {8192, 0, 128, 2, 32, 0, 0, 0});
+    if (floppy) {
+        const auto adf = noise(901120);
+        const uint32_t crc = crc32(adf.data(), adf.size());
+        memcpy(b.memory(FLOPPY), adf.data(), adf.size());
         from = b.clocks;
-        header(MEDIA_BEGIN, adf.size(), crc32(adf.data(), adf.size()));
-        for (size_t at = 0; at < adf.size(); at += 512) {
-            b.ask(MEDIA_CHUNK, 0, at & 0xffff); b.ask(MEDIA_CHUNK, 1, at >> 16); b.ask(MEDIA_CHUNK, 2, 512);
-            for (int i = 0; i < 512; i += 2) b.ask(MEDIA_DATA, i / 2, adf[at + i] | adf[at + i + 1] << 8);
-        }
-        b.ask(MEDIA_COMMIT);
-        require(b.ask(MEDIA_INFO, 5) == 3, "the disk is not accepted");
-        for (size_t i = 0; i < adf.size(); i += 2)
-            require(b.peek(DISK + i) == (adf[i] << 8 | adf[i + 1]), "the disk differs in SDRAM at " + std::to_string(i));
-        printf("Disk: 880 KB in %.0f ms\n", (b.clocks - from) * 35.2e-6);
-    }
+        b.insert(1, {1760, 0, 80, 2, 11, uint16_t(crc), uint16_t(crc >> 16), 0});
+        printf("The floppy's check took %.0f ms\n", (b.clocks - from) * 35.2e-6);
+    } else b.refuses(2, DISK_CONTROL, 1, DISK_PREPARE, "a floppy");
     require(b.t.exec_reset && b.pictures == 0, "the machine should be held until its release");
 
     // Run, at first with all clocks.
@@ -417,10 +454,10 @@ int main(int argc, char **argv) {
     screen.print();
     require(done(), "the diagnostic doesn't come to its end");
     printf("The tests took %.2f s of the machine's time\n", (b.clocks - from) * 35.2e-9);
-    require(report(4) == 16 && report(6) == 0, "tests failed");
-    for (int i = 0; i < 16; i++) {
+    require(report(4) == 18 && report(6) == 0, "tests failed");
+    for (int i = 0; i < 18; i++) {
         const int result = b.peek(RAM + 0x408 + i) >> (i & 1 ? 0 : 8) & 0xff;
-        const bool absent = (i == 15 && !disk) || (i == 2 && plus);                 // no disk, no slow RAM
+        const bool absent = (i == 15 && !floppy) || (i == 2 && plus);                 // no disk, no slow RAM
         require(result == (absent ? 2 : 1), "result of test " + std::to_string(i));
     }
 
@@ -439,17 +476,11 @@ int main(int argc, char **argv) {
     b.ask(PAD, 0, 0); b.ask(PAD, 1, 0); screen.expect(13, 24, "---- --"); screen.expect(13, 41, "---- --");
     require(b.loud > 10, "the tune at the end is silent");
 
-    // The disk's way back to the host.
-    if (disk) {
-        b.ask(SNAPSHOT_CONTROL, 0, 0);
-        require((b.ask(SNAPSHOT_INFO, 0) & 15) == 5, "the disk should be ready, frozen and clean");
-        for (size_t at = 0; at < 64 * 512; at += 512) {
-            b.ask(SNAPSHOT_CHUNK, 0, at & 0xffff); b.ask(SNAPSHOT_CHUNK, 1, at >> 16); b.ask(SNAPSHOT_CHUNK, 2, 512);
-            for (int i = 0; i < 512; i += 2)
-                require(b.ask(SNAPSHOT_DATA, i / 2) == (adf[at + i] | adf[at + i + 1] << 8), "the disk comes back changed");
-        }
-        b.ask(SNAPSHOT_CONTROL, 0, 1);
-    }
+    // The diagnostic wrote a sector of the hard disk with what was there.
+    require(b.sectors_read == 2 && b.sectors_written == 1 && b.hard_disk == hard_disk, "the hard disk's image is wrong");
+    b.ask(DISK_CONTROL, 0, DISK_FREEZE);
+    require(b.ask(DISK_INFO, 6) == 3 && b.ask(DISK_INFO, 7) == 1, "the hard disk should be frozen, dirty and quiet");
+    b.ask(DISK_CONTROL, 0, DISK_SAVED); b.ask(DISK_CONTROL, 0, DISK_RESUME);
 
     // A hold, for which the display has to be quiet, stops the machine and keeps the
     // ROM; a release starts it again.

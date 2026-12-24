@@ -60,7 +60,7 @@ module a500_machine
     // The A600's IDE port. ide_rd and ide_wr are levels, as long as the 68000's data
     // strobes; selects, register and write data are steady while one is high. A drive
     // takes a write at the rise, and has a read's data one clock after it. The data
-    // is as the 68000 sees it. Without a drive: ide_rdata = FFFF, the others 0.
+    // is as the 68000 sees it. Without a drive: ide_rdata = 7FFF, as the port's pull-down makes it, the others 0.
     output logic [1:0]  ide_cs_n,
     output logic [2:0]  ide_addr,
     output logic        ide_rd, ide_wr,
@@ -75,7 +75,7 @@ module a500_machine
     output logic [15:0]       fd_wdata [DRIVES],
     input  logic [DRIVES-1:0] fd_ack,
     input  logic [15:0]       fd_rdata,
-    output logic [DRIVES-1:0] fd_written, fd_led,
+    output logic [DRIVES-1:0] fd_writing, fd_led,
 
     // Video: 12-bit RGB at up to 14 MHz per pixel, or 28 MHz in ECS Denise's
     // super high resolution. x counts 14 MHz pixels
@@ -273,7 +273,7 @@ module a500_machine
             .rd_n(d_rd_n[i]), .wr_pulse(dsk_wd), .wr_gate(dsk_wg && !dsk_ctl[3+i]), .led(fd_led[i]),
             .disk_in(fd_disk_in[i]), .write_protect(fd_protect[i]), .mem_req(fd_req[i]), .mem_we(fd_we[i]),
             .mem_addr(fd_addr[i]), .mem_wdata(fd_wdata[i]), .mem_ack(fd_ack[i]), .mem_rdata(fd_rdata),
-            .track_written(fd_written[i]));
+            .writing(fd_writing[i]));
     end
     assign chng_n   = &d_chng_n;
     assign wpro_n   = &d_wpro_n;
