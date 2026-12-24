@@ -105,7 +105,7 @@ make -C cores/fes-amiga/sim test      # lint, chips, ata and machine
 make -C cores/fes-amiga/sim chips     # each chip against a software model
 make -C cores/fes-amiga/sim ata       # the hard disk behind a driver's bus cycles
 make -C cores/fes-amiga/sim machine   # the diagnostic ROM on the whole machine
-make -C cores/fes-amiga/sim vats VATS=<a clone of vAmigaTS>   # needs a 68000 assembler and half an hour
+make -C cores/fes-amiga/sim vats VATS=<a clone of vAmigaTS>   # needs a 68000 assembler and more than an hour
 ```
 
 `chips_tb.cpp` takes the processor's place on the bus. It compares random blits,

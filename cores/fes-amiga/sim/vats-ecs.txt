@@ -74,7 +74,7 @@ Denise/Modes/shres/shres11 6028 photo
 Denise/Modes/superhires/ddf1sh 28800 rule
 Denise/Modes/superhires/ddf2sh 43584 rule
 Denise/Registers/COLOR/colorlag 10080 photo
-Denise/Sprites/clip/sprgate 60 photo
+Denise/Sprites/clip/sprgate 60 rule
 Denise/Sprites/collision/sprcoll2 4988 photo
 Denise/Sprites/collision/sprcoll2d 4988 photo
 Denise/Sprites/collision/sprcoll3 4988 photo

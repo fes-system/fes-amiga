@@ -1,0 +1,72 @@
+# The same as vats.txt for an A500+: `vats.py --chips plus`, for vAmigaTS commit 119af0ad.
+#
+# photo      a photograph of a real machine shows the difference and agrees with the core
+# rule       no photograph, but the same rule as in a test that has one
+# palette    the test shows colours that it never sets
+# aga        the test is for an A1200's chips
+# stale      the picture was made with another version of the test: its colours are not in the program
+Denise/DIW/DIWH/diwsub 23040 photo
+Denise/DIW/DIWH/diwsub2 77280 stale
+Denise/DIW/DIWH/diwswitch1 8192 photo
+Denise/Modes/ham/ham8_a 24 aga
+Denise/Modes/shres/sh1bpl3 72 photo
+Denise/Modes/shres/shblocks1 12191 photo
+Denise/Modes/shres/shblocks2 23988 photo
+Denise/Modes/shres/shblocks3 12096 photo
+Denise/Modes/shres/shblocks4 23940 photo
+Denise/Modes/shres/shindex3 72 photo
+Denise/Modes/shres/shindex4 72 photo
+Denise/Modes/shres/shpattern1 47880 photo
+Denise/Modes/shres/shpattern2 23940 photo
+Denise/Modes/shres/shpattern3 47880 photo
+Denise/Modes/shres/shpattern4 23940 photo
+Denise/Modes/shres/shpattern5 47880 photo
+Denise/Modes/shres/shpattern6 36036 photo
+Denise/Modes/shres/shpattern7 47880 photo
+Denise/Modes/shres/shpattern8 36036 photo
+Denise/Modes/shres/shramp1 14645 photo
+Denise/Modes/shres/shramp2 29261 photo
+Denise/Modes/shres/shramp3 14674 photo
+Denise/Modes/shres/shramp4 29261 photo
+Denise/Modes/shres/shramp5 14674 photo
+Denise/Modes/shres/shramp6 29261 photo
+Denise/Modes/shres/shramp7 29261 photo
+Denise/Modes/shres/shres00 8316 photo
+Denise/Modes/shres/shres01 8316 photo
+Denise/Modes/shres/shres10 8316 photo
+Denise/Modes/shres/shres11 8316 photo
+Denise/Modes/shres/shsplit1 29261 photo
+Denise/Modes/shres/shspot1 11764 photo
+Denise/Modes/shres/shspot10 11592 photo
+Denise/Modes/shres/shspot11 14569 photo
+Denise/Modes/shres/shspot12 11718 photo
+Denise/Modes/shres/shspot13 5796 photo
+Denise/Modes/shres/shspot14 11592 photo
+Denise/Modes/shres/shspot15 11592 photo
+Denise/Modes/shres/shspot16 5796 photo
+Denise/Modes/shres/shspot2 5796 photo
+Denise/Modes/shres/shspot3 5935 photo
+Denise/Modes/shres/shspot4 11592 photo
+Denise/Modes/shres/shspot5 11638 photo
+Denise/Modes/shres/shspot6 11718 photo
+Denise/Modes/shres/shspot7 5796 photo
+Denise/Modes/shres/shspot8 5796 photo
+Denise/Modes/shres/shspot9 8694 photo
+Denise/Modes/superhires/ddf2sh 28032 rule
+Denise/Registers/BPLCON2/killehb 51096 photo
+Denise/Registers/BPLCON3/brdcop 33350 photo
+Denise/Registers/COLOR/colorlag 3264 palette
+Denise/Registers/COLOR/rulevern 10336 photo
+Denise/Registers/COLOR/rulevern2 10976 photo
+Denise/Sprites/align/spralign 42108 photo
+Denise/Sprites/clip/diwclip1 33608 photo
+Denise/Sprites/clip/diwclip1a 43880 photo
+Denise/Sprites/clip/diwclip2 33603 photo
+Denise/Sprites/clip/diwclip3 33524 photo
+Denise/Sprites/clip/diwclip4 33404 photo
+Denise/Sprites/clip/diwclip5 33360 photo
+Denise/Sprites/clip/diwclip6 33323 photo
+Denise/Sprites/clip/diwclip7 33128 photo
+Denise/Sprites/clip/diwclip8 32880 photo
+Denise/Sprites/clip/spredge 120 rule
+Denise/Sprites/clip/sprgate 140 rule
