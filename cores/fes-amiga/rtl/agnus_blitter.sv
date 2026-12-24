@@ -56,11 +56,12 @@ module agnus_blitter
     wire         fill = (efe | ife) & ~line;
     wire         last_col = wcnt == 6'd1;
     wire         last_row = rows == 10'd1;
+    wire         last_word = last_col && last_row;
 
     // Sequence. --------------------------------------------------------------
     wire  has_d = use_d && !line;
     logic word_done;                   // this step is the last one of a word
-    wire  finish = word_done && last_col && last_row;
+    wire  finish = word_done && last_word;
     always_comb begin
         next = state; word_done = 1'b0;
         case (state)
@@ -76,7 +77,7 @@ module agnus_blitter
             S_LAST_D: next = S_OFF;
             default: ;
         endcase
-        if (word_done) next = finish ? S_END : S_A;
+        if (word_done) next = last_word ? S_END : S_A;
     end
 
     // A line ignores the enable bits of channels A and D: there is nothing to

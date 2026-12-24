@@ -1,0 +1,4 @@
+`verilator_config
+// The chip tests look at Paula's output ahead of the analogue filters.
+public_flat_rd -module "a500_machine" -var "pa_l"
+public_flat_rd -module "a500_machine" -var "pa_r"

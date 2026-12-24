@@ -72,10 +72,13 @@ module cia8520
     // Serial register. -----------------------------------------------------------------
     logic [7:0] sdr, sh;
     logic [2:0] sh_cnt;
-    logic       sh_busy, sdr_full, cnt_ff, out_done;
+    logic       sh_busy, sdr_full, cnt_ff, sp_ff, out_done;
     logic [1:0] in_done;                 // a byte came in one or two cycles ago
     wire        sp_int = out_done || in_done[1];
+    // SP keeps the last bit sent, and is low before the first. An Amiga answers
+    // its keyboard by switching the port to output for a moment.
     assign cnt_o = !cra[6] || cnt_ff;
+    assign sp_o  = !cra[6] || sp_ff;
 
     // Event counter. It counts eight cycles after it has seen the edge. The carry
     // into the upper twelve bits takes one more cycle. In between, the alarm can
@@ -98,7 +101,7 @@ module cia8520
         if (rst) begin
             {pra, prb, ddra, ddrb, cra, crb, sdr} <= '0;
             {icr, mask} <= '0; irq <= 1'b0; irq_next <= 1'b0;
-            sh <= '0; sh_cnt <= '0; {sh_busy, sdr_full, out_done} <= '0; cnt_ff <= 1'b1; sp_o <= 1'b1; in_done <= '0;
+            sh <= '0; sh_cnt <= '0; {sh_busy, sdr_full, out_done} <= '0; cnt_ff <= 1'b1; sp_ff <= 1'b0; in_done <= '0;
             todc <= '0; alarm <= '0; tod_lat <= '0; tod_stop <= 1'b1; tod_hold <= 1'b0; tod_match_q <= 1'b0;
             tod_wait <= '0; tod_carry <= 1'b0; tod_alarm <= '0;
             pc_n <= 1'b1;
@@ -116,7 +119,7 @@ module cia8520
                 if (ta_uf) begin
                     if (sh_busy) begin
                         cnt_ff <= ~cnt_ff;
-                        if (cnt_ff) begin sp_o <= sh[7]; sh <= {sh[6:0], 1'b0}; end
+                        if (cnt_ff) begin sp_ff <= sh[7]; sh <= {sh[6:0], 1'b0}; end
                         else begin
                             sh_cnt <= sh_cnt + 3'd1;
                             if (sh_cnt == 3'd7) begin out_done <= 1'b1; sh_busy <= 1'b0; end
@@ -127,7 +130,7 @@ module cia8520
                     end
                 end
             end else begin
-                cnt_ff <= 1'b1; sp_o <= 1'b1; sh_busy <= 1'b0;
+                cnt_ff <= 1'b1; sh_busy <= 1'b0;
                 if (cnt_rise) begin
                     sh <= {sh[6:0], sp_s}; sh_cnt <= sh_cnt + 3'd1;
                     if (sh_cnt == 3'd7) in_done[0] <= 1'b1;

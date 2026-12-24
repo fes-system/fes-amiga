@@ -212,7 +212,7 @@ module denise
     typedef struct packed {
         logic       show, sprite;
         mode_t      mode;
-        logic [4:0] index;
+        logic [4:0] index, sprite_index;
         logic [3:0] data;
     } pixel_t;
     // A colour register write shows three high-resolution pixels earlier than
@@ -220,9 +220,9 @@ module denise
     localparam int PIXEL_DELAY = 3;
     pixel_t px_now, px [PIXEL_DELAY + 1];
     always_comb begin
-        px_now = '{show: show, sprite: show && sprite_wins, mode: C_REG, index: 5'd0, data: bp[3:0]};
-        if (show && sprite_wins) px_now.index = spr_color;
-        else if (show) begin
+        px_now = '{show: show, sprite: show && sprite_wins, mode: C_REG, index: 5'd0, sprite_index: spr_color,
+                   data: 4'd0};
+        if (show) begin
             px_now.index = pf_index;
             px_now.data  = pf_index[3:0];
             if (ham) begin
@@ -247,6 +247,9 @@ module denise
     end
     pixel_t p;
     assign p = px[PIXEL_DELAY];
+    // A sprite covers the playfield. Hold and modify goes on underneath, so the
+    // sprite's colour does not smear into the pixels after it. No photo shows
+    // this; it is taken from "applies to playfield pixels only".
     logic [11:0] ham_hold, base, ham_next;
     assign base = color[p.index];
     always_comb begin
@@ -274,9 +277,9 @@ module denise
     always_ff @(posedge clk)
         if (rst) begin rgb <= '0; ham_hold <= '0; end
         else if (p_step && !hold_half) begin
-            rgb <= p.mode == C_HALF ? {1'b0, base[11:9], 1'b0, base[7:5], 1'b0, base[3:1]} : ham_next;
-            if (!p.show) ham_hold <= color[0];
-            else if (!p.sprite) ham_hold <= ham_next;
+            rgb <= p.sprite ? color[p.sprite_index] :
+                   p.mode == C_HALF ? {1'b0, base[11:9], 1'b0, base[7:5], 1'b0, base[3:1]} : ham_next;
+            ham_hold <= p.show ? ham_next : color[0];
         end
 
     // Controller counters. Two low bits come from the pins, six are counted.
@@ -284,17 +287,17 @@ module denise
     always_ff @(posedge clk)
         if (rst) begin joy[0] <= '0; joy[1] <= '0; end
         else begin
-            for (int p = 0; p < 2; p++) begin
-                automatic logic [3:0] j = p == 0 ? ~joy0_n : ~joy1_n;
+            for (int i = 0; i < 2; i++) begin
+                automatic logic [3:0] j = i == 0 ? ~joy0_n : ~joy1_n;
                 automatic logic [1:0] x = {j[3], j[3] ^ j[1]};
                 automatic logic [1:0] y = {j[2], j[2] ^ j[0]};
-                joy[p][1:0] <= x; joy[p][9:8] <= y;
-                if (joy[p][1:0] == 2'd3 && x == 2'd0) joy[p][7:2] <= joy[p][7:2] + 6'd1;
-                if (joy[p][1:0] == 2'd0 && x == 2'd3) joy[p][7:2] <= joy[p][7:2] - 6'd1;
-                if (joy[p][9:8] == 2'd3 && y == 2'd0) joy[p][15:10] <= joy[p][15:10] + 6'd1;
-                if (joy[p][9:8] == 2'd0 && y == 2'd3) joy[p][15:10] <= joy[p][15:10] - 6'd1;
+                joy[i][1:0] <= x; joy[i][9:8] <= y;
+                if (joy[i][1:0] == 2'd3 && x == 2'd0) joy[i][7:2] <= joy[i][7:2] + 6'd1;
+                if (joy[i][1:0] == 2'd0 && x == 2'd3) joy[i][7:2] <= joy[i][7:2] - 6'd1;
+                if (joy[i][9:8] == 2'd3 && y == 2'd0) joy[i][15:10] <= joy[i][15:10] + 6'd1;
+                if (joy[i][9:8] == 2'd0 && y == 2'd3) joy[i][15:10] <= joy[i][15:10] - 6'd1;
                 if (we && wa == R_JOYTEST) begin
-                    joy[p][7:2] <= wd[7:2]; joy[p][15:10] <= wd[15:10];
+                    joy[i][7:2] <= wd[7:2]; joy[i][15:10] <= wd[15:10];
                 end
             end
         end
