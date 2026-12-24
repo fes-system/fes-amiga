@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs one bare-metal test program on the simulated A500 and saves a frame.
 //   vats_tb --boot shim.bin --adf test.adf --out frame.bin [--frames N]
-//           [--ntsc] [--user] [--slots V] [--find R] [--ram chip.bin]
+//           [--last N] [--ntsc] [--user] [--slots V] [--find R] [--ram chip.bin]
 // The program is the payload of the ADF's boot block: the bench reads the
 // load address, offset and length from it and puts the payload in chip RAM.
+// The disk stays in DF0, and what the program writes to it is not saved.
+// --last saves the last N frames, one after the other, instead of only one.
 // --slots prints who owned each slot of line V and which registers were
 // written. --find prints the owners of the slots around every access to
 // register R (an offset such as 0x88). --ram saves the chip RAM at the end.
@@ -30,7 +32,7 @@ static uint32_t be32(const uint8_t *p) { return p[0] << 24 | p[1] << 16 | p[2] <
 
 int main(int argc, char **argv) {
     std::string boot, adf, out, ramfile;
-    int frames = 12, slots = -1, find = -1; bool ntsc = false; uint16_t sr = 0x2000;
+    int frames = 12, last = 1, slots = -1, find = -1; bool ntsc = false; uint16_t sr = 0x2000;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--boot") boot = argv[++i];
@@ -38,10 +40,11 @@ int main(int argc, char **argv) {
         else if (a == "--out") out = argv[++i];
         else if (a == "--ram") ramfile = argv[++i];
         else if (a == "--frames") frames = atoi(argv[++i]);
+        else if (a == "--last") last = atoi(argv[++i]);
         else if (a == "--slots") slots = strtol(argv[++i], nullptr, 0);
         else if (a == "--find") find = strtol(argv[++i], nullptr, 0);
         else if (a == "--ntsc") ntsc = true;
-        else if (a == "--user") sr = 0;
+        else if (a == "--user") sr = 0x0010;      // the system leaves X set
     }
     auto *ctx = new VerilatedContext;
     auto *t = new Va500_sim_top{ctx};
@@ -71,9 +74,9 @@ int main(int argc, char **argv) {
 
     t->rst = 1; t->ntsc = ntsc; t->slow_ram = 1;
     t->b_as_n = t->b_uds_n = t->b_lds_n = t->b_rw = t->b_vma_n = 1;
-    t->fd_disk_in = 0; t->fd_protect = 1;
+    t->fd_disk_in = 1; t->fd_protect = 0;
     t->joy0_n = t->joy1_n = 0xf; t->fire0_n = t->fire1_n = t->mid_n = 3; t->ser_rxd = 1; t->par_i = 0xff;
-    std::vector<uint16_t> img(912 * 320, 0);
+    std::vector<uint16_t> img(912 * 320 * last, 0);
     int frame = 0, last_v = 0;
     static const char *own = ".RDABSCbc#";
     std::string chart, recent;
@@ -85,9 +88,10 @@ int main(int argc, char **argv) {
             int v = t->video_y;
             if (v < last_v && ++frame == frames) break;
             last_v = v;
+            // One sample per 14 MHz pixel.
+            const int nth = frame - (frames - last);
+            if (nth >= 0 && (t->phase & 1)) img[(nth * 320 + v) * 912 + t->video_x] = t->rgb;
             if (frame == frames - 1) {
-                // One sample per 14 MHz pixel.
-                if (t->phase & 1) img[v * 912 + t->video_x] = t->rgb;
                 if (find >= 0 && t->phase == 7) {
                     recent += own[t->dbg_owner];
                     if (recent.size() > 16) recent.erase(0, 1);
@@ -109,7 +113,15 @@ int main(int argc, char **argv) {
             }
         }
         t->clk = 1; t->eval();
-        if (n > 40000000) { fprintf(stderr, "timeout\n"); return 4; }
+        // The drive's image port: one word per request, answered on the next clock.
+        const bool ack = t->fd_req && !t->fd_ack;
+        const size_t at = size_t(t->fd_addr) * 2;
+        if (ack && at + 1 < d.size()) {
+            if (t->fd_we) { d[at] = t->fd_wdata >> 8; d[at + 1] = t->fd_wdata & 0xff; }
+            t->fd_rdata = d[at] << 8 | d[at + 1];
+        }
+        t->fd_ack = ack;
+        if (n > uint64_t(frames + 10) * 600000) { fprintf(stderr, "timeout\n"); return 4; }
     }
     if (slots >= 0) printf("%s\n", chart.c_str());
     if (!out.empty()) {

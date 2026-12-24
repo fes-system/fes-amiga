@@ -72,19 +72,18 @@ module agnus_beam
     assign vblank      = vpos < (ntsc ? 9'd21 : 9'd26);
     assign vblank_last = vpos == (ntsc ? 9'd20 : 9'd25);
 
-    // Analogue sync. Horizontal sync is 17 slots (4.7 us) from slot 12 hex;
-    // vertical sync is 2.5 lines PAL and 3 lines NTSC, moved by half a line in
-    // the short field so interlaced fields interleave.
+    // Analogue sync. Horizontal sync is 17 slots (4.7 us) from slot 12 hex.
+    // Vertical sync is 2.5 lines PAL and 3 lines NTSC. It starts with line 3 in
+    // a long frame and half a line earlier in a short one, which puts the starts
+    // of interlaced fields exactly half a frame apart.
     localparam logic [7:0] HS_ON = 8'h12, HS_OFF = 8'h23, HALF = 8'h84;
     wire hs = hpos >= HS_ON && hpos < HS_OFF;
     logic vs;
     always_comb begin
-        if (ntsc)
-            vs = lof ? ((vpos == 3 && hpos >= HS_ON) || vpos == 4 || vpos == 5 || (vpos == 6 && hpos < HS_ON))
-                     : ((vpos == 3 && hpos >= HALF) || vpos == 4 || vpos == 5 || (vpos == 6 && hpos < HALF));
-        else
-            vs = lof ? ((vpos == 2 && hpos >= HALF) || vpos == 3 || vpos == 4 || (vpos == 5 && hpos < HS_ON))
-                     : ((vpos == 3 && hpos >= HS_ON) || vpos == 4 || (vpos == 5 && hpos < HALF));
+        if (lof) vs = (vpos == 3 && hpos >= HS_ON) || vpos == 4 ||
+                      (ntsc ? vpos == 5 || (vpos == 6 && hpos < HS_ON) : vpos == 5 && hpos < HALF);
+        else     vs = (vpos == 2 && hpos >= HALF) || vpos == 3 || vpos == 4 ||
+                      (vpos == 5 && hpos < (ntsc ? HALF : HS_ON));
     end
     // Serrations are not generated: csync is the exclusive form.
     always_ff @(posedge clk) begin

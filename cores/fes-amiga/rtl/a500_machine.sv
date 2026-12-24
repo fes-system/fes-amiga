@@ -79,6 +79,7 @@ module a500_machine
     output logic [7:0]  par_o, par_oe,
     output logic        par_strobe_n,
     input  logic        par_ack_n, par_busy, par_pout, par_sel,
+    output logic        par_busy_o, par_pout_o, par_sel_o,   // 0 pulls the line low
 
     // Bus observation for tests.
     output logic [3:0]  dbg_owner,
@@ -180,7 +181,7 @@ module a500_machine
     logic       e_q, ciaa_sel, ciab_sel, cia_we;
     logic [3:0] cia_rs;
     logic [7:0] ciaa_din, ciab_din, ciaa_dout, ciab_dout;
-    wire        e_fall = e_q && !cpu_e;
+    wire        e_fall = e_q && !cpu_e, e_rise = !e_q && cpu_e;
     always_ff @(posedge clk) begin
         e_q <= cpu_e;
         if (cpu_e) begin
@@ -194,21 +195,29 @@ module a500_machine
     logic [7:0] a_pa_o, a_pa_oe, b_pa_o, b_pa_oe, b_pb_o, b_pb_oe;
     logic       a_cnt_o, a_sp_o, kclk, kdat, chng_n, wpro_n, tk0_n, rdy_n, index_n;
     wire        kdat_line = kdat && a_sp_o;
-    cia8520 ciaa (.clk, .rst(chip_rst), .tick(e_fall), .sel(ciaa_sel), .we(cia_we), .rs(cia_rs),
+    cia8520 ciaa (.clk, .rst(chip_rst), .tick(e_fall), .e_rise, .sel(ciaa_sel), .we(cia_we), .rs(cia_rs),
         .din(ciaa_din), .dout(ciaa_dout), .irq_n(int2_n),
         .pa_i({fire1_n[0], fire0_n[0], rdy_n, tk0_n, wpro_n, chng_n, 2'b11}), .pb_i(par_i),
         .pa_o(a_pa_o), .pa_oe(a_pa_oe), .pb_o(par_o), .pb_oe(par_oe), .pc_n(par_strobe_n),
         .flag_n(par_ack_n), .tod(beam_vsync_n), .cnt_i(kclk && a_cnt_o), .sp_i(kdat_line),
-        .cnt_o(a_cnt_o), .sp_o(a_sp_o), .sp_dir_out());
+        .cnt_o(a_cnt_o), .sp_o(a_sp_o));
     assign ovl       = !a_pa_oe[0] || a_pa_o[0];
     assign power_led = a_pa_oe[1] && !a_pa_o[1];
 
-    cia8520 ciab (.clk, .rst(chip_rst), .tick(e_fall), .sel(ciab_sel), .we(cia_we), .rs(cia_rs),
+    // CIA B's serial pins share the parallel port's BUSY and POUT lines with its
+    // port A, so a program can clock the serial register and the timers by hand.
+    logic b_cnt_o, b_sp_o;
+    assign par_busy_o = b_sp_o  && (!b_pa_oe[0] || b_pa_o[0]);
+    assign par_pout_o = b_cnt_o && (!b_pa_oe[1] || b_pa_o[1]);
+    assign par_sel_o  = !b_pa_oe[2] || b_pa_o[2];
+    wire busy_line = par_busy && par_busy_o;
+    wire pout_line = par_pout && par_pout_o;
+    cia8520 ciab (.clk, .rst(chip_rst), .tick(e_fall), .e_rise, .sel(ciab_sel), .we(cia_we), .rs(cia_rs),
         .din(ciab_din), .dout(ciab_dout), .irq_n(int6_n),
-        .pa_i({2'b11, ser_cd_n, ser_cts_n, ser_dsr_n, par_sel, par_pout, par_busy}), .pb_i(8'hFF),
+        .pa_i({2'b11, ser_cd_n, ser_cts_n, ser_dsr_n, par_sel, pout_line, busy_line}), .pb_i(8'hFF),
         .pa_o(b_pa_o), .pa_oe(b_pa_oe), .pb_o(b_pb_o), .pb_oe(b_pb_oe), .pc_n(),
-        .flag_n(index_n), .tod(beam_hsync_n), .cnt_i(par_pout), .sp_i(par_busy),
-        .cnt_o(), .sp_o(), .sp_dir_out());
+        .flag_n(index_n), .tod(beam_hsync_n), .cnt_i(pout_line), .sp_i(busy_line),
+        .cnt_o(b_cnt_o), .sp_o(b_sp_o));
     assign ser_rts_n = !b_pa_oe[6] || b_pa_o[6];
     assign ser_dtr_n = !b_pa_oe[7] || b_pa_o[7];
 
@@ -244,6 +253,13 @@ module a500_machine
         end
     end
 
+    // A CPU read of a register that no chip drives gets the word that DMA left on
+    // the chip bus in the slot before. After a slot without DMA the bus has
+    // floated high.
+    logic dma_before;
+    always_ff @(posedge clk) if (cck_end) dma_before <= mem_cyc && !chip_grant;
+    wire undriven = cpu_reg_read && !reg_readable && !dma_before;
+
     logic [15:0] bus_hold;                        // last value on the CPU's data bus
     wire autoconfig = cpu_addr[23:19] == 5'b11101;
     always_comb begin
@@ -253,7 +269,7 @@ module a500_machine
         else if (sel_ciaa || sel_ciab) begin
             if (sel_ciab) cpu_din[15:8] = ciab_dout;
             if (sel_ciaa) cpu_din[7:0]  = ciaa_dout;
-        end else if (chip_grant) cpu_din = cdb;
+        end else if (chip_grant) cpu_din = undriven ? 16'hFFFF : cdb;
     end
     always_ff @(posedge clk)
         if (!cpu_as_n && !(cpu_uds_n && cpu_lds_n)) bus_hold <= cpu_rw ? cpu_din : cpu_dout;
@@ -262,5 +278,5 @@ module a500_machine
     assign dbg_rga = rga;
     assign dbg_rga_we = rga_we;
     assign dbg_cdb = cdb;
-    wire unused = &{1'b0, frame_start, a_pa_o[7:2], a_pa_oe[7:2], b_pa_o[5:0], b_pa_oe[5:0]};
+    wire unused = &{1'b0, frame_start, a_pa_o[7:2], a_pa_oe[7:2], b_pa_o[5:3], b_pa_oe[5:3]};
 endmodule

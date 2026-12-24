@@ -44,9 +44,26 @@ start:  lea     0x00bfe001,%a0
         move.w  #0x9500,0x9e(%a5)
         move.l  #0x5555aaaa,0x70(%a5)   | what the system's boot screen leaves in
         move.w  #0xaaaa,0x74(%a5)       | BLTCDAT, BLTBDAT and BLTADAT
-        move.w  #0x8210,0x96(%a5)       | DMAEN and disk
+        | The system leaves its Copper list running, which points the sprites at
+        | blank data in every frame. Programs may rely on the DMA being on.
+        lea     coplist(%pc),%a0
+        lea     0x600.w,%a1
+        move.l  %a1,0x80(%a5)
+        move.l  %a1,0x84(%a5)
+        moveq   #17,%d1
+3:      move.l  (%a0)+,(%a1)+
+        dbra    %d1,3b
+        move.w  #0x83f0,0x96(%a5)       | all but audio
+        move.w  #0x0f00,0x34(%a5)       | the mouse buttons are read this way
         move.w  #0xe02e,0x9a(%a5)       | the levels a booted system enables
-        move.b  #0x7f,0x00bfd100
+        move.b  #0xff,0x00bfd000        | CIA B port A: outputs high
+        move.b  #0xc0,0x00bfd200        | DTR and RTS are outputs
+        move.b  #0xff,0x00bfd100        | drives deselected, motors off
+        move.b  #0xff,0x00bfd300        | CIA B DDRB: the drive lines
+        move.b  #0x04,0x00bfda00        | both event counters run, with a value
+        move.b  #0,0x00bfd800           | well away from the alarm register's 0
+        move.b  #0x04,0x00bfea01
+        move.b  #0,0x00bfe801
         lea     0x0006c000,%a0
         move.l  %a0,%usp
         lea     0x0006b000,%a1
@@ -56,6 +73,11 @@ start:  lea     0x00bfe001,%a0
         jmp     (%a5)
 ack:    move.w  #0x3fff,0x00dff09c
 trap:   rte
+coplist:
+        .irp    reg, 0x120, 0x124, 0x128, 0x12c, 0x130, 0x134, 0x138, 0x13c
+        .word   \reg, 0, \reg + 2, 0x0640
+        .endr
+        .long   0xfffffffe, 0           | the end, and the blank sprite
         | Library vectors, six bytes apart below the base. Every call returns the
         | base, so OpenLibrary() succeeds and hands out this same table.
         .balign 4

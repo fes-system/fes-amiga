@@ -22,7 +22,7 @@ module a500_sim_top
     output logic [15:0] o_din, o_dout,
     output logic [2:0]  o_fc, o_ipl_n,
     output logic        o_clk_en_p, o_clk_en_n,
-    // Floppy image: a bench memory.
+    // Floppy image of DF0: a bench memory. DF1 is there too, without a disk.
     input  logic        fd_disk_in, fd_protect,
     output logic        fd_req, fd_we,
     output logic [18:0] fd_addr,
@@ -84,25 +84,27 @@ module a500_sim_top
     assign ram_rdata = (ram_wait == 0) ? ram_q : noise;
     assign rom_rdata = (rom_wait == 0) ? rom_q : noise;
 
-    logic [18:0] fda [1];
-    logic [15:0] fdw [1];
-    logic [7:0]  pots [4];
-    always_comb for (int i = 0; i < 4; i++) pots[i] = 8'd128;
-    assign fd_addr = fda[0];
-    assign fd_wdata = fdw[0];
-    a500_machine #(.DRIVES(1)) machine (.clk, .rst, .ntsc, .slow_ram, .phase,
+    logic [18:0] fda [2];
+    logic [15:0] fdw [2];
+    logic [1:0]  fdr, fdwe, fdl;
+    logic [7:0]  pots [4];                       // no paddles
+    always_comb for (int i = 0; i < 4; i++) pots[i] = 8'hFF;
+    assign {fd_addr, fd_wdata} = {fda[0], fdw[0]};
+    assign {fd_req, fd_we, fd_led} = {fdr[0], fdwe[0], fdl[0]};
+    a500_machine #(.DRIVES(2)) machine (.clk, .rst, .ntsc, .slow_ram, .phase,
         .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n), .cpu_reset_in_n(reset_in_n),
         .cpu_halt_in_n(halt_in_n), .cpu_reset_out(reset_out), .cpu_addr(addr), .cpu_as_n(as_n),
         .cpu_uds_n(uds_n), .cpu_lds_n(lds_n), .cpu_rw(rw), .cpu_fc(fc), .cpu_dout(dout), .cpu_din(din),
         .cpu_dtack_n(dtack_n), .cpu_berr_n(berr_n), .cpu_vpa_n(vpa_n), .cpu_vma_n(vma_n), .cpu_e(e),
         .cpu_ipl_n(ipl_n), .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req,
-        .rom_addr, .rom_rdata, .fd_disk_in, .fd_protect, .fd_req, .fd_we, .fd_addr(fda), .fd_wdata(fdw),
-        .fd_ack, .fd_rdata, .fd_written(), .fd_led, .rgb, .hsync_n, .vsync_n, .csync_n, .hblank, .vblank,
+        .rom_addr, .rom_rdata, .fd_disk_in({1'b0, fd_disk_in}), .fd_protect({1'b0, fd_protect}),
+        .fd_req(fdr), .fd_we(fdwe), .fd_addr(fda), .fd_wdata(fdw), .fd_ack({1'b0, fd_ack}), .fd_rdata,
+        .fd_written(), .fd_led(fdl), .rgb, .hsync_n, .vsync_n, .csync_n, .hblank, .vblank,
         .long_field, .video_x, .video_y, .audio_l, .audio_r, .power_led, .key_valid, .key_code, .key_up,
         .key_ready, .caps_led, .joy0_n, .joy1_n, .fire0_n, .fire1_n, .mid_n, .pot_pos(pots), .ser_rxd,
         .ser_dsr_n(1'b1), .ser_cts_n(1'b1), .ser_cd_n(1'b1), .ser_txd, .ser_rts_n(), .ser_dtr_n(), .par_i,
         .par_o, .par_oe, .par_strobe_n(), .par_ack_n(1'b1), .par_busy(1'b1), .par_pout(1'b1), .par_sel(1'b1),
-        .dbg_owner, .dbg_hpos, .dbg_rga, .dbg_rga_we, .dbg_cdb);
+        .par_busy_o(), .par_pout_o(), .par_sel_o(), .dbg_owner, .dbg_hpos, .dbg_rga, .dbg_rga_we, .dbg_cdb);
 
 `ifdef CPU_FX68K
     logic oresetn, ohaltedn;
