@@ -4,9 +4,4 @@ permissions:
   contents: read
 jobs:
   fes:
-    uses: fes-system/fes/.github/workflows/core-ci.yml@core-workflows-v1
-    with:
-      # The tag's assembly tool is older than the [de25] table of fes/core.toml, so
-      # use the one of the fes commit that this family builds against. A newer
-      # core-workflows tag makes this line unnecessary.
-      tools_ref: 96c085fce60d199adb79111f0b4ac3b569ac0d91
+    uses: fes-system/fes/.github/workflows/core-ci.yml@core-workflows-v2
