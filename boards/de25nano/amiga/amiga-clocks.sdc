@@ -206,9 +206,12 @@ set i2s_lock [get_registers {fes_machine_pll|machine_pll|tennm_ph2_iopll~pll_ctr
 if {[get_collection_size $i2s_lock] != 1} {error "DE25 Amiga I2S lock gate changed"}
 set_false_path -from $i2s_lock -to $i2s_data
 
-set machine_clock_source [get_pins {fes_machine_pll|machine_pll|tennm_ph2_iopll|out_clk[0]}]
-if {[get_collection_size $machine_clock_source] != 1} {error "DE25 Amiga machine clock source changed"}
-create_generated_clock -name DRAM_CLK -source $machine_clock_source -invert [get_ports {DRAM_CLK}]
+# An A1200's SDRAM has a clock of its own, the PLL's third output.
+set memory_clock [get_clocks -nowarn {fes_machine_pll|machine_pll_outclk2}]
+set fast_memory [expr {[get_collection_size $memory_clock] == 1}]
+set forward_clock_source [get_pins [format {fes_machine_pll|machine_pll|tennm_ph2_iopll|out_clk[%d]} [expr {$fast_memory ? 2 : 0}]]]
+if {[get_collection_size $forward_clock_source] != 1} {error "DE25 Amiga SDRAM forward clock source changed"}
+create_generated_clock -name DRAM_CLK -source $forward_clock_source -invert [get_ports {DRAM_CLK}]
 
 set sdram_outputs [get_ports {DRAM_ADDR[*] DRAM_BA[*] DRAM_CS_n[*] DRAM_CKE DRAM_RAS_n DRAM_CAS_n DRAM_WE_n
     DRAM_LDQM DRAM_UDQM DRAM_DQ[*]}]
@@ -218,5 +221,15 @@ if {[get_collection_size $sdram_outputs] != 39 || [get_collection_size $sdram_da
 }
 set_output_delay -clock DRAM_CLK -max 2.000 $sdram_outputs
 set_output_delay -clock DRAM_CLK -min -1.000 $sdram_outputs
-set_input_delay -clock DRAM_CLK -max 8.000 $sdram_data
+# Access time at CAS latency 2, and for an A1200 at 3, both the worst of the chip's grades.
+set_input_delay -clock DRAM_CLK -max [expr {$fast_memory ? 6.000 : 8.000}] $sdram_data
 set_input_delay -clock DRAM_CLK -min 2.100 $sdram_data
+if {$fast_memory} {
+    # a1200_sdram.sv takes a word on the second rising edge after the chip sent it, 17.5 ns
+    # later. The word after it must not come before that edge, which is the hold check
+    # that a setup multicycle of 2 gives; 0 is its default, stated for the pair.
+    set sdram_capture [get_registers "${base}|core|*sdram|pin\[*\]"]
+    if {[get_collection_size $sdram_capture] != 16} {error "DE25 Amiga SDRAM capture registers changed"}
+    set_multicycle_path -setup -end 2 -from [get_clocks DRAM_CLK] -to $sdram_capture
+    set_multicycle_path -hold -end 0 -from [get_clocks DRAM_CLK] -to $sdram_capture
+}

@@ -6,7 +6,8 @@
 // The image fills memory from address 0 and the program starts through its reset
 // vector. A write to FFFFF0 ends the run; a word other than 1 is the number of
 // a failed test. A write to FFFFE0 sets the interrupt level, which the
-// acknowledge takes back. A write to FFFFD0 prints the clock. E00000 to E0FFFF
+// acknowledge takes back; one to FFFFC0 does so 400 clocks later, and checks that the
+// processor then takes the interrupt at once. A write to FFFFD0 prints the clock. E00000 to E0FFFF
 // answers with BERR. --ports answers every bus cycle as a port of random width,
 // --waits adds random wait states, --irq interrupts the program at random,
 // --dma takes the bus away at random, --slow-enable varies the spacing of the
@@ -20,7 +21,7 @@
 #include <string>
 #include <vector>
 
-static const uint32_t SIZE = 1u << 24, DONE = 0xFFFFF0, LEVEL = 0xFFFFE0, MARK = 0xFFFFD0;
+static const uint32_t SIZE = 1u << 24, DONE = 0xFFFFF0, LEVEL = 0xFFFFE0, LATE = 0xFFFFC0, MARK = 0xFFFFD0;
 static std::vector<uint8_t> mem(SIZE);
 
 int main(int argc, char** argv) {
@@ -56,6 +57,7 @@ int main(int argc, char** argv) {
     uint32_t a0 = 0; int siz0 = 0, fc0 = 0;
     int irq_wait = 5000;
     unsigned irq_level = 0;
+    uint64_t late = 0;                                        // when a late interrupt comes
     int bus_wait = 0, bus_held = 0;
     auto fail = [&](const char* m) { printf("bus protocol: %s at clock %llu, address %06x\n", m, (unsigned long long)clocks, d.addr); exit(1); };
     for (uint64_t t = 0; clocks < max && !done; t++) {
@@ -89,6 +91,8 @@ int main(int argc, char** argv) {
                 int width = port == 0 ? 4 : port == 1 ? 2 : 1;
                 if (d.fc == 7 && (d.addr >> 4) == 0xFFFFFFF) {
                     if ((d.addr >> 1 & 7) != irq_level && !irq) fail("wrong level acknowledged");
+                    if (late && clocks > late + 60 && !irq) fail("a late interrupt had to wait");
+                    late = 0;
                     d.avec_n = 0; d.ipl_n = 7;
                 } else if (d.fc == 7 || (a >> 16) == 0xE0) d.berr_n = 0;
                 else {
@@ -102,6 +106,7 @@ int main(int argc, char** argv) {
                         for (int i = 0; i < count; i++) mem[(a + i) & (SIZE - 1)] = d.data_out >> (24 - 8 * (off + i));
                         if (a == DONE + 1 || (a == DONE && count > 1)) done = true;
                         if (a == LEVEL + 1 || (a == LEVEL && count > 1)) { irq_level = mem[LEVEL + 1]; d.ipl_n = 7 - irq_level; }
+                        if (a == LATE + 1 || (a == LATE && count > 1)) { irq_level = mem[LATE + 1]; late = clocks + 400; }
                     }
                     d.dsack_n = port == 0 ? 0 : port == 1 ? 1 : 2;
                 }
@@ -114,6 +119,7 @@ int main(int argc, char** argv) {
             else if (d.bg_n) { if (++bus_held > 200) fail("the bus is never granted"); }
             else if (rnd(12) == 0) { d.br_n = 1; bus_wait = 5 + rnd(200); }
         }
+        if (p && late && clocks == late) d.ipl_n = 7 - irq_level;
         if (irq && p && --irq_wait <= 0) { d.ipl_n = 7 - (1 + rnd(7)); irq_wait = 50 + rnd(400); }
     }
     if (!done) { printf("no end after %llu clocks, last address %06x\n", (unsigned long long)clocks, a0); }

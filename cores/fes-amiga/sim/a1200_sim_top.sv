@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Simulation top: the A1200 with the FES 68EC020 and memories that follow the
+// machine's memory contract to the clock. Read data is garbage until the clock in
+// which the contract says it is valid.
+module a1200_sim_top
+    import amiga_pkg::*;
+(
+    input  logic        clk, rst, ntsc,
+    input  logic        fast_ram,                // 4 MiB in the trapdoor
+    output logic [2:0]  phase,
+    // DF0: a bench memory.
+    input  logic        fd_disk_in, fd_protect,
+    output logic        fd_req, fd_we,
+    output logic [18:0] fd_addr,
+    output logic [15:0] fd_wdata,
+    input  logic        fd_ack,
+    input  logic [15:0] fd_rdata,
+    // The hard disk: a bench memory too.
+    input  logic        hd_present,
+    input  logic [31:0] hd_sectors,
+    output logic        hd_req, hd_we,
+    output logic [27:0] hd_lba,
+    input  logic        hd_done, hd_buf_we,
+    input  logic [7:0]  hd_buf_addr,
+    input  logic [15:0] hd_buf_wdata,
+    output logic [15:0] hd_buf_rdata,
+    output logic [23:0] rgb,
+    output logic        hsync_n, vsync_n, hblank, vblank,
+    output logic [9:0]  video_x,
+    output logic [10:0] video_y,
+    output logic signed [15:0] audio_l, audio_r,
+    output logic        power_led,
+    input  logic        key_valid, key_up,
+    input  logic [6:0]  key_code,
+    output logic        key_ready,
+    input  logic [3:0]  joy0_n, joy1_n,
+    input  logic [1:0]  fire0_n, fire1_n,
+    output logic        ser_txd,
+    // For tests: the processor's bus and Alice's slots.
+    output logic [23:0] o_addr,
+    output logic        o_as_n, o_rw, o_halted,
+    output logic [31:0] o_din, o_dout,
+    output logic [3:0]  dbg_owner,
+    output logic [7:0]  dbg_hpos,
+    output logic [7:0]  dbg_rga,
+    output logic        dbg_rga_we,
+    output logic [15:0] dbg_cdb
+);
+    logic [63:0] ram [1 << 18] /* verilator public_flat_rw */;
+    logic [31:0] rom [1 << 18] /* verilator public_flat_rw */;
+    logic [31:0] fast [1 << 20] /* verilator public_flat_rw */;
+
+    logic        clk_en_p, clk_en_n, reset_in_n, reset_out, as_n, rw, berr_n, avec_n;
+    logic [31:0] addr;
+    logic [2:0]  fc, ipl_n;
+    logic [1:0]  siz, dsack_n;
+    logic [31:0] din, dout;
+
+    logic        ram_req, ram_we, rom_req, rom_valid;
+    logic [7:0]  ram_be;
+    logic [20:3] ram_addr;
+    logic [19:2] rom_addr;
+    logic [63:0] ram_wdata, ram_rdata, ram_q;
+    logic [31:0] rom_rdata, rom_q;
+    logic [15:0] noise;
+    logic [2:0]  ram_wait, rom_wait;
+    always_ff @(posedge clk) begin
+        noise <= {noise[14:0], !(noise[15] ^ noise[13] ^ noise[12] ^ noise[10])};
+        if (ram_req) begin
+            if (ram_we) for (int i = 0; i < 8; i++) if (ram_be[i]) ram[ram_addr][8*i +: 8] <= ram_wdata[8*i +: 8];
+            ram_q <= ram[ram_addr]; ram_wait <= 3'd3;
+        end else if (ram_wait != 0) ram_wait <= ram_wait - 3'd1;
+        if (rom_req) begin rom_q <= rom[rom_addr]; rom_wait <= 3'd3; end
+        else if (rom_wait != 0) rom_wait <= rom_wait - 3'd1;
+    end
+    // Requested in phase 1, valid from phase 5: four clocks later.
+    assign ram_rdata = ram_wait == 0 ? ram_q : {4{noise}};
+    assign rom_rdata = rom_wait == 0 ? rom_q : {2{noise}};
+    assign rom_valid = rom_wait == 0;
+
+    // Fast RAM, which answers after a few clocks.
+    logic        exp_sel, exp_ready, fast_req, fast_we, fast_ack;
+    logic [3:0]  fast_be;
+    logic [22:2] fast_addr;
+    logic [31:0] exp_rdata, fast_wdata, fast_q;
+    logic [2:0]  fast_wait;
+    a1200_fast_ram trapdoor (.clk, .rst(rst || !reset_in_n || reset_out), .size(fast_ram ? 2'd2 : 2'd0), .cpu_addr(addr[23:0]),
+        .cpu_as_n(as_n), .cpu_rw(rw), .cpu_siz(siz), .cpu_dout(dout), .exp_sel, .exp_ready, .exp_rdata,
+        .req(fast_req), .we(fast_we), .be(fast_be), .addr(fast_addr), .wdata(fast_wdata), .ack(fast_ack), .rdata(fast_q));
+    always_ff @(posedge clk) begin
+        fast_ack <= fast_wait == 3'd4;
+        fast_wait <= fast_req && !fast_ack && fast_wait != 3'd4 ? fast_wait + 3'd1 : 3'd0;
+        if (fast_wait == 3'd4) begin
+            if (!fast_we) fast_q <= fast[fast_addr[21:2]];
+            else for (int i = 0; i < 4; i++) if (fast_be[i]) fast[fast_addr[21:2]][8*i +: 8] <= fast_wdata[8*i +: 8];
+        end
+    end
+
+    logic        ide_rd, ide_wr, ide_irq;
+    logic [1:0]  ide_cs_n;
+    logic [2:0]  ide_addr;
+    logic [15:0] ide_wdata, ide_rdata;
+    ata_drive drive (.clk, .rst(rst || !reset_in_n || reset_out), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata,
+        .ide_irq, .led(), .present(hd_present), .sectors(hd_sectors), .cylinders(hd_sectors[24:9]), .heads(5'd16), .spt(6'd32),
+        .disk_req(hd_req), .disk_we(hd_we), .disk_lba(hd_lba), .disk_done(hd_done), .disk_error(1'b0), .buf_addr(hd_buf_addr),
+        .buf_we(hd_buf_we), .buf_wdata(hd_buf_wdata), .buf_rdata(hd_buf_rdata), .frozen(1'b0), .fenced());
+
+    logic [7:0] pots [4];
+    always_comb for (int i = 0; i < 4; i++) pots[i] = 8'hFF;
+    logic [18:0] fda [1];
+    logic [15:0] fdw [1];
+    assign fd_addr = fda[0]; assign fd_wdata = fdw[0];
+    a1200_machine machine (.clk, .rst, .ntsc, .ext_rom(1'b0), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
+        .cpu_reset_in_n(reset_in_n), .cpu_reset_out(reset_out), .cpu_addr(addr[23:0]), .cpu_as_n(as_n), .cpu_rw(rw), .cpu_fc(fc),
+        .cpu_siz(siz), .cpu_dout(dout), .cpu_din(din), .cpu_dsack_n(dsack_n), .cpu_berr_n(berr_n), .cpu_avec_n(avec_n),
+        .cpu_ipl_n(ipl_n), .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr, .rom_valid, .rom_rdata,
+        .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n(1'b1), .exp_int6_n(1'b1),
+        .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata, .ide_wait(1'b0), .ide_irq,
+        .fd_disk_in, .fd_protect, .fd_req, .fd_we, .fd_addr(fda), .fd_wdata(fdw), .fd_ack, .fd_rdata, .fd_writing(), .fd_led(),
+        .rgb, .hsync_n, .vsync_n, .csync_n(), .hblank, .vblank, .long_field(), .video_x, .video_y, .audio_l, .audio_r, .power_led,
+        .key_valid, .key_code, .key_up, .key_ready, .caps_led(), .joy0_n, .joy1_n, .fire0_n, .fire1_n, .mid_n(2'b11), .pot_pos(pots),
+        .ser_rxd(1'b1), .ser_dsr_n(1'b1), .ser_cts_n(1'b1), .ser_cd_n(1'b1), .ser_txd, .ser_rts_n(), .ser_dtr_n(), .par_i(8'hFF),
+        .par_o(), .par_oe(), .par_strobe_n(), .par_ack_n(1'b1), .par_busy(1'b1), .par_pout(1'b1), .par_sel(1'b1),
+        .par_busy_o(), .par_pout_o(), .par_sel_o(), .dbg_owner, .dbg_hpos, .dbg_rga, .dbg_rga_we, .dbg_cdb);
+
+    m68020 cpu (.clk, .rst, .clk_en_p, .clk_en_n, .addr, .fc, .siz, .as_n, .ds_n(), .rw, .rmc_n(), .data_in(din), .data_out(dout),
+        .data_oe(), .dsack_n, .berr_n, .avec_n, .ipl_n, .br_n(1'b1), .bg_n(), .bus_oe(), .cdis_n(1'b1), .reset_in_n,
+        .halt_in_n(reset_in_n), .reset_out, .halt_out(o_halted));
+    assign {o_addr, o_as_n, o_rw, o_din, o_dout} = {addr[23:0], as_n, rw, din, dout};
+endmodule

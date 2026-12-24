@@ -16,7 +16,7 @@ module amiga_picture #(
 ) (
     input  logic         clk, rst,
     input  logic         phase0,             // 1 in the first clock of a pixel
-    input  logic [11:0]  rgb,
+    input  logic [23:0]  rgb,
     input  logic [9:0]   video_x,
     input  logic [10:0]  video_y,
     output logic         line_we,
@@ -43,8 +43,8 @@ module amiga_picture #(
     logic [9:0]   count;                      // pixels of the line so far
     logic [111:0] pixels;                     // the last seven
     wire [9:0]    at = start ? 10'd0 : count;
-    function automatic logic [15:0] rgb565(input logic [11:0] c);
-        return {c[11:8], c[11], c[7:4], c[7:6], c[3:0], c[3]};
+    function automatic logic [15:0] rgb565(input logic [23:0] c);
+        return {c[23:19], c[15:10], c[7:3]};
     endfunction
     logic [15:0]  half;                       // the pixel's first clock
     logic [8:0]   half_y;

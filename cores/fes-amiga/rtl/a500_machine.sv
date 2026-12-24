@@ -166,7 +166,7 @@ module a500_machine
     logic        beam_hsync_n, beam_vsync_n, beam_csync_n, beam_hblank, beam_vblank;
     agnus agnus_i (.clk, .rst(chip_rst), .phase, .ntsc, .chipset(agnus_type), .chip_mask, .cpu_req(chip_req), .cpu_is_reg(chip_is_reg),
         .cpu_we(!cpu_rw), .cpu_be({!cpu_uds_n, !cpu_lds_n}), .cpu_addr(chip_addr), .cpu_grant(chip_grant),
-        .dmal, .rga, .rga_we, .rga_dma, .mem_req, .mem_cyc, .mem_we, .mem_be, .mem_addr, .blt_dout,
+        .dmal, .rga, .rga_we, .rga_dma, .mem_req, .mem_cyc, .mem_we, .mem_be, .mem_addr, .mem_words(), .blt_dout,
         .blt_drive, .dsk_take, .dsk_drive, .cdb, .reg_dout(agnus_dout), .hpos, .vpos, .int_vertb, .int_blit,
         .dma_aud_dsk_en(dmaen), .dmacon_low, .hsync_n(beam_hsync_n), .vsync_n(beam_vsync_n),
         .csync_n(beam_csync_n), .hblank(beam_hblank), .vblank(beam_vblank), .lof(long_field), .line_start,

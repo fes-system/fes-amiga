@@ -7,6 +7,7 @@
     .cpu 68020
 DONE = 0xFFFFF0
 LEVEL = 0xFFFFE0
+LATE = 0xFFFFC0
 BAD = 0xE00000
     .long   0x00700000, start
     .rept   254
@@ -279,6 +280,12 @@ r25: framed 0x0038, t25
     move.w  #4,LEVEL
 t27: stop   #0x2300
 r27: wait
+    want    l, 1, count
+    want    w, 0x0070, frame+6
+    test    62                      | STOP with an interrupt 400 clocks later, which must not wait any longer
+    move.w  #4,LATE
+    stop    #0x2300
+    wait
     want    l, 1, count
     want    w, 0x0070, frame+6
     test    28                      | from the master stack: two frames

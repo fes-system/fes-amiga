@@ -60,7 +60,7 @@ struct report {
 enum { FAILED, PASSED, ABSENT };
 enum { WHITE = 1, GREEN, RED };
 
-static u16 ntsc;
+static u16 ntsc, aga;                               // aga: an A1200, with a 68EC020
 
 // The compiler calls these for arrays and structures.
 void *memset(void *to, int c, u32 n) { for (u8 *p = to; n--;) *p++ = c; return to; }
@@ -105,10 +105,14 @@ static void send(const char *s) {
 }
 
 // Time and interrupts. ------------------------------------------------------------------------------------
-// CIA B's timer B counts the underflows of timer A, which counts E cycles.
+// CIA B's timer B counts the underflows of timer A, which counts E cycles. A byte that
+// changes on the way is taken from the side on which the one below it was read, not by
+// reading again: this has to take the same time whenever it is called.
 static u32 now(void) {
-    u8 a, b, c, d;
-    do { a = CIAB(TBHI); b = CIAB(TBLO); c = CIAB(TAHI); d = CIAB(TALO); } while (c != CIAB(TAHI) || b != CIAB(TBLO));
+    const u8 b0 = CIAB(TBLO), c0 = CIAB(TAHI), d = CIAB(TALO), c1 = CIAB(TAHI), b1 = CIAB(TBLO);
+    u8 a = CIAB(TBHI);
+    const u8 c = d & 0x80 ? c1 : c0, b = c & 0x80 ? b1 : b0;
+    if (b == 0 && b1 == 0xff) a++;
     return ~((u32)a << 24 | (u32)b << 16 | (u16)(c << 8 | d));
 }
 static u32 lag, irq_lag;                            // what now() takes, and an interrupt until it has the time
@@ -175,6 +179,7 @@ static void measure_lags(void) {
     const u32 t = now();
     lag = since(t);
     irq_on();
+    wait_frame();                                   // nothing else comes for a while
     timed = SOFT; seen = 0; REG(INTENA) = SET | SOFT;
     const u32 u = now();
     REG(INTREQ) = SET | SOFT;
@@ -396,12 +401,22 @@ static u16 test_slow_ram(void) {
     return !bad;
 }
 
+// The 68020's cache is off after a reset. movec %d0,%cacr is not in the 68000's instruction set.
+static void cache(u32 on) { asm volatile("move.l %0,%%d0\n\t.word 0x4e7b,0x0002" : : "g"(on) : "d0"); }
+
 static u16 test_processor(void) {
     irq_off();
+    if (aga) cache(1);
     const u32 t = now();
     spin(9999);                                     // 10000 rounds of ten clocks, and the call
     const u32 took = since(t);
+    if (aga) cache(0);
     irq_on();
+    if (aga) {                                      // six clocks from the cache, twice as many clocks to an E cycle
+        const u16 fast = near(took, 3006, 8);
+        if (fast) add(ntsc ? "14.32 MHz" : "14.19 MHz"); else { add_dec(took); add(" E, not 3006"); }
+        return fast;
+    }
     const u16 ok = near(took, 10006, 8);
     if (ok) add(ntsc ? "7.16 MHz" : "7.09 MHz"); else { add_dec(took); add(" E, not 10006"); }
     return ok;
@@ -423,6 +438,9 @@ static u16 test_frame(void) {
     return last == (ntsc ? 262 : 312);
 }
 
+// Time for a request to come from Paula, for a processor faster than the 68000.
+static void settle(void) { (void)REG(INTREQR); (void)REG(INTREQR); }
+
 static u16 test_interrupts(void) {
     static const u8 level[14] = {1, 1, 1, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6};
     u16 ok = 1;
@@ -433,12 +451,14 @@ static u16 test_interrupts(void) {
     for (u16 i = 0; i < 14; i++) {
         REG(INTREQ) = 0x3fff; seen = n_served = 0;
         REG(INTENA) = SET | 1 << i; REG(INTREQ) = SET | 1 << i;
+        settle();
         irq_on(); irq_off();
         ok &= seen == 1 << i && n_served == 1 && served[0] == level[i];
         REG(INTENA) = 1 << i;
     }
     seen = n_served = 0;                            // all at once: the highest level goes first
     REG(INTENA) = SET | 0x3fff; REG(INTREQ) = SET | 0x3fff;
+    settle();
     irq_on(); irq_off();
     ok &= n_served == 6;
     for (u16 i = 0; i < 6; i++) ok &= served[i] == 6 - i;
@@ -513,8 +533,9 @@ static u16 test_copper(void) {
     REG(INTENA) = COPER; REG(INTREQ) = COPER | SOFT | DSKBLK;
     use_list(LIST);
     add("line "); add_dec(beam >> 8); add(" clock "); add_dec(beam & 255);
-    // The CPU gets there about 120 colour clocks after the MOVE in clock 98.
-    return flags == (SOFT | DSKBLK) && near(beam, 120 << 8 | 218, 8);
+    // The CPU gets there about 120 colour clocks after the MOVE in clock 98. How soon a
+    // 68EC020 does depends on its cache.
+    return flags == (SOFT | DSKBLK) && near((beam >> 8) * 227 + (beam & 255), 120 * 227 + 218, aga ? 60 : 8);
 }
 
 static u16 random(void) {
@@ -945,6 +966,7 @@ int main(void) {
     irq_off();
     REG(VPOSW) = 0x8000;                            // long frames
     ntsc = REG(VPOSR) >> 12 & 1;
+    aga = (REG(VPOSR) >> 8 & 0x6e) == 0x22;
     REG(SERPER) = 30;                               // 115200 baud
     CIAB(DDRA) = 0xc0; CIAB(PRB) = 0xff; CIAB(DDRB) = 0xff;
     CIAA(ICR) = 0x7f; CIAB(ICR) = 0x7f; (void)CIAA(ICR); (void)CIAB(ICR);
@@ -964,14 +986,15 @@ int main(void) {
     find_gayle();
     configure_boards();
 
-    show(1, 0, WHITE, "Cycle-accurate Amiga 500 with a 68000 and the original chip set");
+    show(1, 0, WHITE, aga ? "Amiga 1200 with a 68EC020 and the AGA chip set" :
+                            "Cycle-accurate Amiga 500 with a 68000 and the original chip set");
     begin(); add("\r\nFES A500 diagnostic, "); add(ntsc ? "NTSC\r\n" : "PAL\r\n"); send(line);
     for (;;) {
         u16 failed = 0;
         for (u16 i = 0; i < TESTS; i++) {
             static const char *const words[3] = {"FAIL", "OK  ", "-   "};
             const u16 x = (i < 16 ? i < 8 : i == 16) ? 1 : 41, y = i < 16 ? 2 + (i & 7) : 10;
-            show(x, y, WHITE, tests[i].name); show(x + 34, y, WHITE, "... ");
+            show(x, y, WHITE, aga && tests[i].run == test_processor ? "68EC020" : tests[i].name); show(x + 34, y, WHITE, "... ");
             begin();
             const u16 result = tests[i].run();
             REPORT->result[i] = result;

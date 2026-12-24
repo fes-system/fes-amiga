@@ -19,6 +19,9 @@ on a board.
 | Expansion | Two boards beside the machine, if wanted: 2, 4 or 8 MiB of fast RAM, and a hard disk controller that Kickstart 1.3 and later start from |
 | Around it | Keyboard controller with its handshake, 1 to 4 floppy drives that read and write ADF images, the analogue audio filters |
 
+`rtl/a1200_machine.sv` is an Amiga 1200 with the AGA chips, for the
+[68EC020](rtl/cpu68020/README.md): [docs/a1200.md](docs/a1200.md).
+
 Not there: the real-time clock of the A501, the light pen and genlock. [docs/accuracy.md](docs/accuracy.md) says what the timing is
 based on and where it is known to differ from a real A500.
 

@@ -21,15 +21,16 @@ RECIPE = 'boards/de25nano/producers/build_amiga_package.py'
 SOURCE_NOTICE = SourceNotice(
     license='GPL-3.0-or-later',
     summary=(
-        'FES Amiga RTL (GPL-3.0-or-later) from https://github.com/fes-system/fes-amiga: the 68000 and the '
-        'chip set are written for FES and contain no code from other cores.',
+        'FES Amiga RTL (GPL-3.0-or-later) from https://github.com/fes-system/fes-amiga: the processors and the '
+        'chip sets are written for FES and contain no code from other cores.',
         'The Kickstart is uploaded at launch and is not part of this package.',
     ))
 MACHINE = Machine(
     recipe=RECIPE, directory='amiga', core_id='fes.amiga', rom_id='amiga-kickstart',
     model_core_ids={'a500-ntsc': 'fes.amiga-ntsc', 'a500plus-pal': 'fes.amiga-500plus',
                     'a500plus-ntsc': 'fes.amiga-500plus-ntsc', 'a600-pal': 'fes.amiga-600',
-                    'a600-ntsc': 'fes.amiga-600-ntsc'},
+                    'a600-ntsc': 'fes.amiga-600-ntsc', 'a1200-pal': 'fes.amiga-1200',
+                    'a1200-ntsc': 'fes.amiga-1200-ntsc'},
     name='Amiga 500', version='0.1.0',
     descriptions={
         'a500-pal': 'Standard DE25 Amiga 500, PAL, with an uploaded 256 KiB Kickstart, 512 KiB of chip RAM and '
@@ -47,7 +48,13 @@ MACHINE = Machine(
         'a600-pal': 'Standard DE25 Amiga 600, PAL, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of chip RAM '
                     'in the board SDRAM, a writable hard disk on its IDE port, and a relative mouse',
         'a600-ntsc': 'Standard DE25 Amiga 600, NTSC, with ECS chips, an uploaded 512 KiB Kickstart, 1 MiB of chip RAM '
-                     'in the board SDRAM, a writable hard disk on its IDE port, and a relative mouse'},
+                     'in the board SDRAM, a writable hard disk on its IDE port, and a relative mouse',
+        'a1200-pal': 'Standard DE25 Amiga 1200, PAL, with a 68EC020, AGA chips, an uploaded 512 KiB Kickstart, 2 MiB '
+                     'of chip RAM in the board SDRAM, a writable hard disk on its IDE port with 8 MiB of fast RAM '
+                     'beside it, and a relative mouse',
+        'a1200-ntsc': 'Standard DE25 Amiga 1200, NTSC, with a 68EC020, AGA chips, an uploaded 512 KiB Kickstart, 2 MiB '
+                      'of chip RAM in the board SDRAM, a writable hard disk on its IDE port with 8 MiB of fast RAM '
+                      'beside it, and a relative mouse'},
     interfaces=(('fes.mouse.relative', 1, 0), ('fes.memory.hps-ddr', 1, 0),
                 ('fes.media.ata-disk', 1, 0), ('fes.fabric.de25-ata-paged', 1, 0),
                 ('fes.capture.de25-native', 1, 0, False)),
