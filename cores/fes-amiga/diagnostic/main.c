@@ -33,7 +33,8 @@ enum {
     COPJMP2 = 0x08a, DIWSTRT = 0x08e, DIWSTOP = 0x090, DDFSTRT = 0x092, DDFSTOP = 0x094, DMACON = 0x096,
     CLXCON = 0x098, INTENA = 0x09a, INTREQ = 0x09c, ADKCON = 0x09e, AUDIO = 0x0a0, BPLPT = 0x0e0,
     BPLCON0 = 0x100, BPLCON1 = 0x102, BPLCON2 = 0x104, BPL1MOD = 0x108, BPL2MOD = 0x10a, SPRPT = 0x120,
-    COLOR = 0x180
+    COLOR = 0x180,
+    BLTCON0L = 0x05a, BLTSIZV = 0x05c, BLTSIZH = 0x05e, DENISEID = 0x07c           // ECS
 };
 enum { PRA, PRB, DDRA, DDRB, TALO, TAHI, TBLO, TBHI, TODLO, TODMID, TODHI, SDR = 12, ICR, CRA, CRB };
 enum { SET = 0x8000, MASTER = 0x200, BITPLANES = 0x100, COPPER = 0x80, BLITTER = 0x40, SPRITES = 0x20, DISK = 0x10 };
@@ -60,7 +61,7 @@ struct report {
 enum { FAILED, PASSED, ABSENT };
 enum { WHITE = 1, GREEN, RED };
 
-static u16 ntsc, aga;                               // aga: an A1200, with a 68EC020
+static u16 ntsc, ecs, aga;                          // ecs: Agnus is ECS or later; aga: an A1200, with a 68EC020
 
 // The compiler calls these for arrays and structures.
 void *memset(void *to, int c, u32 n) { for (u8 *p = to; n--;) *p++ = c; return to; }
@@ -260,8 +261,10 @@ static u16 sprite_word(u16 v, u16 h, u16 stop, u16 *ctl) {
     return v << 8 | h >> 1;
 }
 
-static void draw_letters(u16 top) {
-    const char *const title = aga ? " A1200  " : "FES A500";
+static u8 gayle;                                    // an A600
+static void draw_letters(void) {
+    const char *const title = aga ? " A1200  " : gayle ? "FES A600" : ecs ? " A500+  " : "FES A500";
+    const u16 top = ntsc ? 55 : 79;
     for (u16 i = 0; i < 8; i++) {
         const u8 *glyph = font[title[i] - 32];
         u16 *p = (u16 *)(LETTERS + i * LETTER_SIZE), above = 0;
@@ -281,7 +284,7 @@ static void draw_letters(u16 top) {
 static void build_display(void) {
     const u16 top = ntsc ? 44 : 68;                 // 200 lines in the middle of the screen
     draw_rainbow();
-    draw_letters(top + 11);
+    draw_letters();
     start_list(LIST);
     move(BPLCON0, 0x0200); move(BPLCON1, 0); move(BPLCON2, 0x0024);
     move(DIWSTRT, top << 8 | 0x81); move(DIWSTOP, top + 200 << 8 | 0xc1);
@@ -393,7 +396,6 @@ static u16 registers_at(u32 base) {
 
 // Gayle, the A600's address decoder, has an ID that is read bit by bit. It starts with 1101.
 #define GAYLE_ID (*(volatile u8 *)0xde1000)
-static u8 gayle;
 static void find_gayle(void) {
     u16 id = 0;
     if (registers_at(0xde1000)) return;
@@ -730,6 +732,57 @@ static u16 test_display(void) {
     return ok;
 }
 
+// What the Enhanced Chip Set adds to both chips: how they identify themselves, a
+// blit wider than 64 words, started by a register of its own, BLTCON0's low byte
+// alone, and a super high resolution pixel under a sprite.
+static u16 test_ecs(void) {
+    enum { X = 100, H = 0x80 + X, V = 100, HEIGHT = 16, WIDE = 150, HIGH = 3 };
+    if (!ecs) { add("original chips"); return ABSENT; }
+    const u16 agnus = REG(VPOSR) >> 8 & 0x7e, denise = REG(DENISEID) & 0xff;
+    add_hex(agnus, 2); add(" "); add_hex(denise, 2);
+
+    u16 *const m = (u16 *)WORK;
+    for (u16 i = 0; i < WIDE * HIGH + 2; i++) m[i] = 0x1111;
+    REG(BLTCON0) = 0x0100; REG(BLTCON1) = 0; REG(BLTDMOD) = 0; REG(BLTADAT) = 0x5a3c;
+    PTR(BLTAFWM) = 0xffffffff; PTR(BLTDPT) = WORK + 2;
+    REG(BLTCON0L) = 0xf0;                           // D = A
+    REG(BLTSIZV) = HIGH; REG(BLTSIZH) = WIDE;
+    blit_wait();
+    u16 blit = m[0] == 0x1111 && m[WIDE * HIGH + 1] == 0x1111;
+    for (u16 i = 1; i <= WIDE * HIGH; i++) blit &= m[i] == 0x5a3c;
+    if (!blit) { add(" blit"); return FAILED; }
+
+    // Two of these pixels take the place of one of the sprite's. Their first word
+    // comes out 11 low resolution pixels before the standard window opens.
+    u16 *const row = (u16 *)TEST_LINE;
+    u16 *const sprite = (u16 *)TEST_SPRITE;
+    start_list(TEST_LIST);
+    for (u16 i = 0; i < 32; i++) move(COLOR + 2 * i, 0);
+    move(BPLCON0, 0x1240); move(BPLCON1, 0); move(DIWSTRT, 0x2c81); move(DIWSTOP, 0xf4c1);
+    move(DDFSTRT, 0x38); move(DDFSTOP, 0xd0); move(BPL1MOD, -160);
+    move_ptr(BPLPT, TEST_LINE);
+    for (u16 i = 0; i < 8; i++) move_ptr(SPRPT + 4 * i, TEST_SPRITE + (i ? 0x80 : 0));
+    end_list();
+    for (u16 i = 0; i < 0x48; i++) sprite[i] = 0;
+    for (u16 y = 0; y < HEIGHT; y++) sprite[2 + 2 * y] = 0x8000;
+    sprite[0] = sprite_word(V, H, V + HEIGHT, &sprite[1]);
+    REG(CLXCON) = 0x0041;
+    u16 hits = 0;
+    for (u16 i = 0; i < 80; i++) row[i] = 0;
+    use_list(TEST_LIST);
+    for (u16 i = 0; i < 3; i++) {                   // before the sprite, on it, and behind it
+        const u16 x = 4 * (X + 11) + 2 + 2 * i;
+        wait_frame();
+        row[x >> 4] = 0x8000 >> (x & 15);
+        wait_frame(); (void)REG(CLXDAT); wait_frame();
+        hits = hits << 1 | (REG(CLXDAT) >> 1 & 1);
+        row[x >> 4] = 0;
+    }
+    use_list(LIST);
+    add(" "); add_hex(hits, 1);
+    return denise == (aga ? 0xf8 : 0xfc) && hits == 2;
+}
+
 static void tone(u16 channel, u32 wave, u16 words, u16 period, u16 loud) {
     const u16 r = AUDIO + 16 * channel;
     PTR(r) = wave; REG(r + 4) = words; REG(r + 6) = period; REG(r + 8) = loud;
@@ -928,7 +981,7 @@ static const struct { const char *name; u16 (*run)(void); } tests[] = {
     {"Copper", test_copper}, {"Blitter areas", test_blits}, {"Blitter lines", test_lines},
     {"Blitter speed", test_blit_speed}, {"Collisions", test_display}, {"Audio DMA", test_audio},
     {"Serial port", test_serial}, {"Floppy drive", test_drive},
-    {"Fast RAM", test_fast_ram}, {"Hard disk", test_hard_disk}};
+    {"Fast RAM", test_fast_ram}, {"Hard disk", test_hard_disk}, {"ECS", test_ecs}};
 enum { TESTS = sizeof tests / sizeof tests[0] };
 
 // After the tests. ---------------------------------------------------------------------------------------------
@@ -982,6 +1035,7 @@ int main(void) {
     irq_off();
     REG(VPOSW) = 0x8000;                            // long frames
     ntsc = REG(VPOSR) >> 12 & 1;
+    ecs = REG(VPOSR) >> 13 & 1;
     aga = (REG(VPOSR) >> 8 & 0x6e) == 0x22;
     REG(SERPER) = 30;                               // 115200 baud
     CIAB(DDRA) = 0xc0; CIAB(PRB) = 0xff; CIAB(DDRB) = 0xff;
@@ -1000,16 +1054,19 @@ int main(void) {
     irq_on();
     measure_lags();
     find_gayle();
+    if (gayle) draw_letters();
     configure_boards();
 
     show(1, 0, WHITE, aga ? "Amiga 1200 with a 68EC020 and the AGA chip set" :
+                            gayle ? "Cycle-accurate Amiga 600 with a 68000 and the Enhanced Chip Set" :
+                            ecs ? "Cycle-accurate Amiga 500 Plus with a 68000 and the Enhanced Chip Set" :
                             "Cycle-accurate Amiga 500 with a 68000 and the original chip set");
     begin(); add("\r\nFES Amiga diagnostic, "); add(ntsc ? "NTSC\r\n" : "PAL\r\n"); send(line);
     for (;;) {
         u16 failed = 0;
         for (u16 i = 0; i < TESTS; i++) {
             static const char *const words[3] = {"FAIL", "OK  ", "-   "};
-            const u16 x = (i < 16 ? i < 8 : i == 16) ? 1 : 41, y = i < 16 ? 2 + (i & 7) : 10;
+            const u16 x = (i < 16 ? i < 8 : !(i & 1)) ? 1 : 41, y = i < 16 ? 2 + (i & 7) : 10 + (i - 16) / 2;
             show(x, y, WHITE, aga && tests[i].run == test_processor ? "68EC020" : tests[i].name); show(x + 34, y, WHITE, "... ");
             begin();
             const u16 result = tests[i].run();
@@ -1021,7 +1078,7 @@ int main(void) {
         }
         begin();
         if (failed) { add_dec(failed); add(failed == 1 ? " test failed" : " tests failed"); } else add("Every test passed");
-        show(1, 11, failed ? RED : GREEN, line);
+        show(1, 12, failed ? RED : GREEN, line);
         send(line); send("\r\n");
         REPORT->tests = TESTS; REPORT->failed = failed; REPORT->magic = 0x444f4e45;
         tune = 32;
