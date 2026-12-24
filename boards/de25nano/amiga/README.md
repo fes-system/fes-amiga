@@ -63,7 +63,10 @@ and 8 MiB of fast RAM, for what starts from it. Without one it is a plain A500, 
 games on floppies expect. The disk goes in while the machine is held. It needs
 Kickstart 1.3 or later.
 
-**Floppy.** DF0 and DF1 read and write their ADF in the host's memory, but FES has
+**Floppy.** DF0 and DF1 read and write their ADF in the host's memory. DF1 is
+connected only when it holds a disk as the machine starts, because Kickstart 1.3's
+poll of an empty DF1 can spoil a read of DF0: it steps the head without waiting for
+its turn at the drives, and AmigaDOS then asks for DF0's disk back. FES has
 no media interface that fits an ADF: the Atari ST's ends at 839,680 bytes and an
 ADF has 901,120. So packages are built with `FLOPPY = 0`, without the drives'
 units. The NTSC simulation runs with `FLOPPY = 1`.
