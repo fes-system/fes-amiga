@@ -228,11 +228,11 @@ class Signoff(unittest.TestCase):
         bus = [f'{core}a1200.cpu|bus|left[{bit}]' for bit in range(3)]
         (entry,) = review(tension(*machine, *bus, machine[0] + '~DUPLICATE'), 'TMC-20602')
         self.assertEqual((entry['violations'], entry['groups'][0]['rows']), (10, 10))
-        for name in (machine[3], core + 'a500.cpu|cpu_rst'):
-            self.assertEqual(review(both(name), 'LNT-30010')[0]['violations'], 1)
+        self.assertEqual(review(both(machine[3]), 'LNT-30010')[0]['violations'], 1)
         for text, rule in ((tension(core + 'a1200.cpu|bus|a[1]'), 'TMC-20602'),
                            (tension(machine[0].replace('|core|', '|display|')), 'TMC-20602'),
                            (both(core + 'a1200.machine|sys_rst'), 'LNT-30010'),
+                           (both(core + 'a500.cpu|cpu_rst'), 'LNT-30010'),
                            (both(machine[3], core + 'c|CLRN', 1), 'LNT-30010')):
             with self.assertRaises(machine_findings.BuildError):
                 review(text, rule)
