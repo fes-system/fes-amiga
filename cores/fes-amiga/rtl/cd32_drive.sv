@@ -124,6 +124,12 @@ module cd32_drive #(
     wire  msf_t from = '{binary(cmd[1]), 6'(binary(cmd[2])), binary(cmd[3])};
     wire  msf_t to   = '{binary(cmd[4]), 6'(binary(cmd[5])), binary(cmd[6])};
 
+    // What answers are about (below).
+    typedef enum logic [2:0] {SHORT, POSITION, INFO, ENDED, CHANGED, ENTRY} answer_t;
+    answer_t     answer;
+    logic        out_busy, out_done, ended, told, known, wrong;
+    wire         entry_out = out_done && answer == ENTRY;
+
     // What the disc does. --------------------------------------------------------------
     enum logic [2:0] {STILL, CONTENTS, SEEK, DATA, AUDIO} doing;
     logic        paused, playing, fast, fwd, rew, as_data, loud;
@@ -191,13 +197,13 @@ module cd32_drive #(
             if (tick) ticks <= frame ? 10'd0 : ticks + 10'd1;
             if (frame) due <= 1'b1;
             if (read_error) broken <= 1'b1;
-            if (toc_send && out_done) toc_send <= 1'b0;
+            if (toc_send && entry_out) toc_send <= 1'b0;
             sub_valid <= frame && playing;
 
             case (doing)
                 CONTENTS: if (paused) due <= 1'b0;
                     else if (due && toc_ready && !toc_send) toc_send <= 1'b1;
-                    else if (toc_send && out_done) begin
+                    else if (toc_send && entry_out) begin
                         due <= 1'b0;
                         entry <= entry == 7'd3 + last_track - first_track ? 7'd0 : entry + 7'd1;
                     end
@@ -269,9 +275,6 @@ module cd32_drive #(
     // Answers. --------------------------------------------------------------------------
     // One at a time, a byte in about a tenth of a millisecond. The answer to a command
     // goes first, then news: the end of a play, another disc, the table of contents.
-    typedef enum logic [2:0] {SHORT, POSITION, INFO, ENDED, CHANGED, ENTRY} answer_t;
-    answer_t     answer;
-    logic        out_busy, out_done, ended, told, known, wrong;
     logic [4:0]  out_at, out_len;
     logic [7:0]  out_sum, value, name;
     logic [11:0] gap;
@@ -290,7 +293,7 @@ module cd32_drive #(
         value = 8'h00;
         if (out_at == out_len)    value = ~out_sum;
         else if (out_at == 5'd0)  value = name;
-        else if (out_at == 5'd1)  value = answer == ENDED ? {7'd0, disc} : status;
+        else if (out_at == 5'd1)  value = answer inside {ENDED, CHANGED} ? {7'd0, disc} : status;
         else if (answer == POSITION)
             case (out_at)
                 5'd2:    value = {!disc, 7'd0};

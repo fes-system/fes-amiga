@@ -34,7 +34,7 @@ SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial uniq
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
 .PHONY: test lint chips ata machine a1200 lisa scenes boot vats clean
-test: lint chips ata machine a1200
+test: lint chips ata machine a1200 cd32
 a1200: lisa scenes
 
 lint:
@@ -104,6 +104,15 @@ $(BUILD)/scenes/Va1200_sim_top $(BUILD)/boot/Va1200_sim_top: $(CHIPS) $(CPU020) 
 
 scenes: $(BUILD)/scenes/Va1200_sim_top
 	@for seed in 1 2 3 4; do echo "--seed $$seed --count $(A1200_SCENES)"; done | xargs -P $(JOBS) -L 1 $<
+
+# What a CD32 has beside an A1200, against models.
+cd32: $(BUILD)/cd32_chips/Vcd32_chips_top
+	@for seed in 1 2 3 4; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
+$(BUILD)/cd32_chips/Vcd32_chips_top: $(addprefix $(RTL)/,akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv) cd32_chips_top.sv cd32_chips_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) --cc --exe --build -j $(JOBS) -O3 $(WARNINGS) --x-assign unique --x-initial unique \
+		-CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2" --top-module cd32_chips_top --Mdir $(@D) \
+		$(filter %.sv, $^) $(abspath cd32_chips_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 # The CD32: the same top with its other half. boot-cd32 needs its two ROMs, and takes a disc.
 $(BUILD)/cd32/Va1200_sim_top: $(CHIPS) $(CPU020) a1200_sim_top.sv cd32.vlt cd32_tb.cpp

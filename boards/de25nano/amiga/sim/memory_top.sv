@@ -16,7 +16,7 @@ module memory_top (
     input  logic [24:0] cpu_addr,
     input  logic [15:0] cpu_wdata,
     output logic [15:0] cpu_rdata,
-    input  logic [18:0] firmware_addr,
+    input  logic [19:0] firmware_addr,
     input  logic [15:0] firmware_data,
     input  logic [1:0]  firmware_enable,
     output logic        firmware_ready,

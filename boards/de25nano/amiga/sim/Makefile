@@ -6,6 +6,7 @@
 #   memory     the memory controller and image storage on FES's SDRAM chip model
 #   a1200-memory   the same for the A1200's memory controller
 #   disks      hard disk and floppies between the host's operations and its memory
+#   cd         the CD32's disc between the same two
 #   input      keyboard, mouse and pads
 #   pal, ntsc  the whole board: takes the diagnostic ROM from the host, boots it
 #              from SDRAM and compares every picture and sound sample that
@@ -43,9 +44,10 @@ a600_model := -DFES_AMIGA_600
 a600_run := --a600
 a1200_model := -DFES_AMIGA_1200
 a1200_run := --a1200
+cd32_model := -DFES_AMIGA_CD32
 
-.PHONY: test lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 memory a1200-memory disks input pal ntsc plus a600 a1200 clean
-test: lint memory a1200-memory disks input pal ntsc plus a600 a1200
+.PHONY: test lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-cd32 memory a1200-memory disks cd input pal ntsc plus a600 a1200 clean
+test: lint memory a1200-memory disks cd input pal ntsc plus a600 a1200
 
 # The files are written again only where they differ, so their ages stay right.
 $(STAGE)/sources.f: stage.py ../build.py ../fes_de25_amiga_standard_hw.tcl $(RTL)
@@ -54,8 +56,8 @@ $(STAGE)/sources.f: stage.py ../build.py ../fes_de25_amiga_standard_hw.tcl $(RTL
 	@touch $@
 
 # FES's shared modules take some resets both on and off the clock.
-lint: lint-pal lint-ntsc lint-plus lint-a600 lint-a1200
-lint-pal lint-ntsc lint-plus lint-a600 lint-a1200: lint-%: $(STAGE)/sources.f
+lint: lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-cd32
+lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-cd32: lint-%: $(STAGE)/sources.f
 	$(VERILATOR) --lint-only $(WARNINGS) -Wno-SYNCASYNCNET $($*_model) -I$(STAGE) -I$(STAGE)/generated \
 		--top-module fes_de25_amiga_standard -f $<
 
@@ -80,6 +82,13 @@ $(BUILD)/disks/Vdisks_top: ../amiga_board_pkg.sv ../amiga_disks.sv ../amiga_disk
 	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) --x-assign unique --x-initial unique -I$(MISTEROSS)/cores/fes-common/generated \
 		-I$(FES)/pc386/generated --top-module disks_top --Mdir $(@D) $(filter %.sv, $^) $(HERE)/disks_tb.cpp \
 		> $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+cd: $(BUILD)/cd/Vcd_top
+	@for seed in 1 2 3 4; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
+$(BUILD)/cd/Vcd_top: ../amiga_cd_unit.sv ../amiga_cd_link.sv cd_top.sv cd_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) --x-assign unique --x-initial unique -I$(MISTEROSS)/cores/fes-common/generated \
+		--top-module cd_top --Mdir $(@D) $(filter %.sv, $^) $(HERE)/cd_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 input: $(BUILD)/input/Vamiga_input
 	$<

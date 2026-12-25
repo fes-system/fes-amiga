@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Kickstart on its way from the host into the SDRAM.
+// The Kickstart, and the CD32's extended ROM after it, on the way from the host into
+// the SDRAM.
 //
 // The host sends a file as pairs of bytes, the first one in the low half. The
 // Amiga is big-endian: the byte at an even address is the high half of a word.
@@ -9,7 +10,7 @@ module amiga_firmware
 (
     input  logic        clk, rst,
     // From the host. A pair is held until ready; enable[1] is its second byte.
-    input  logic [18:0] firmware_addr,
+    input  logic [19:0] firmware_addr,
     input  logic [15:0] firmware_data,
     input  logic [1:0]  firmware_enable,
     output logic        firmware_ready,
@@ -30,7 +31,7 @@ module amiga_firmware
             if (ack) begin req <= 1'b0; second <= split && !second; end
         end else if (firmware_enable[0]) begin
             req   <= 1'b1;
-            addr  <= ROM_BASE + 25'(firmware_addr[18:1]) + 25'(second);
+            addr  <= ROM_BASE + 25'(firmware_addr[19:1]) + 25'(second);
             be    <= !odd ? {1'b1, firmware_enable[1]} : second ? 2'b10 : 2'b01;
             wdata <= odd ? firmware_data : {firmware_data[7:0], firmware_data[15:8]};
         end

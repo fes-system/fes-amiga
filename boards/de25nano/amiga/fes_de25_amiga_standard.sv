@@ -16,7 +16,14 @@
 // registers that cross between the clocks, so they keep the names they have
 // there.
 //
-// A model is one define: the television standard, and an A500, an A500+, an A600 or an A1200.
+// A model is one define: the television standard, and an A500, an A500+, an A600, an A1200 or a CD32.
+`ifdef FES_AMIGA_CD32_NTSC
+  `define FES_AMIGA_CD32
+  `define FES_AMIGA_1200_NTSC
+`endif
+`ifdef FES_AMIGA_CD32
+  `define FES_AMIGA_1200
+`endif
 `ifdef FES_AMIGA_1200_NTSC
   `define FES_AMIGA_1200
   `define FES_AMIGA_NTSC
@@ -94,6 +101,7 @@ module fes_de25_amiga_standard #(
     wire mem_clk = sdram_mem_clk;
 `else
     localparam bit AGA = 1'b0;
+    localparam bit CD32 = 1'b0;
     wire mem_clk = 1'b0;
 `endif
 `ifdef FES_AMIGA_600_NTSC
@@ -114,7 +122,13 @@ module fes_de25_amiga_standard #(
     // Kickstart 3.0 or 3.1. The core knows the rest.
     localparam bit ECS = 1'b1, SLOW_RAM = 1'b0;
     localparam logic [1:0] CHIP_MASK = 2'b11;
+  `ifdef FES_AMIGA_CD32
+    localparam bit CD32 = 1'b1;                                       // and the extended ROM
+    localparam int FIRMWARE_BYTES = 1048576;
+  `else
+    localparam bit CD32 = 1'b0;
     localparam int FIRMWARE_BYTES = 524288;
+  `endif
 `elsif FES_AMIGA_500PLUS
     // Two ECS chips, 1 MiB of chip RAM and Kickstart 2.04.
     localparam bit ECS = 1'b1, SLOW_RAM = 1'b0;
@@ -270,7 +284,7 @@ module fes_de25_amiga_standard #(
     logic [27:4]  disk_addr;
     logic [15:0]  disk_be;
     logic [127:0] disk_wdata, disk_rdata;
-    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .ECS(ECS), .GAYLE(GAYLE),
+    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .CD32(CD32), .ECS(ECS), .GAYLE(GAYLE),
         .CHIP_MASK(CHIP_MASK), .SLOW_RAM(SLOW_RAM), .FIRMWARE_BYTES(FIRMWARE_BYTES)) core (
         .clk(machine_clk), .mem_clk, .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
         .gpo(machine_gpo), .gpi(machine_gpi), .exec_reset(mailbox_exec_reset), .machine_held(exec_reset),

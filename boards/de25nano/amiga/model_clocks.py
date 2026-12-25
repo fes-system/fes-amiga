@@ -47,3 +47,5 @@ MODEL_CLOCKS.update({
                    "pll_ip_sha256": "6ac18dd022f76c6995ca027335e4cd19f01b4958459794862b36b2b0e8bb4d8a",
                    "pll_outputs": ".outclk_2(machine_sdram_mem_clk),", "parent_sha256": None},
 })
+# A CD32 is an A1200 with a CD drive.
+MODEL_CLOCKS.update({"cd32-" + tv: dict(MODEL_CLOCKS["a1200-" + tv]) for tv in ("pal", "ntsc")})
