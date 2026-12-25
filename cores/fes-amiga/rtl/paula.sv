@@ -24,6 +24,7 @@ module paula
     input  logic        rxd, output logic txd,
     input  logic [3:0]  pot_btn_n,         // {right Y, right X, left Y, left X}
     input  logic [7:0]  pot_pos [4],
+    output logic [3:0]  pot_low,           // the pins that Paula itself pulls low
     // Audio: signed products of sample and volume, two channels a side.
     output logic signed [14:0] audio_l, audio_r
 );
@@ -179,6 +180,7 @@ module paula
                 end
             end
         end
+    always_comb for (int i = 0; i < 4; i++) pot_low[i] = potgo[9+2*i] && !potgo[8+2*i];
     wire [15:0] potinp = {1'b0, pot_high[3], 1'b0, pot_high[2], 1'b0, pot_high[1], 1'b0, pot_high[0], 8'd0};
 
     // Interrupts. The two pins are sampled once per colour clock. ---------------

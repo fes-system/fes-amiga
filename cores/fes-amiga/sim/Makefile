@@ -42,6 +42,7 @@ lint:
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module ata_drive $(RTL)/ata_drive.sv
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module zorro $(RTL)/zorro.sv $(RTL)/disk_rom.sv
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_machine $(CHIPS)
+	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_machine "-GCD32=1'b1" $(CHIPS)
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_fast_ram $(RTL)/a1200_fast_ram.sv
 
 $(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bus.h models.h
@@ -103,6 +104,15 @@ $(BUILD)/scenes/Va1200_sim_top $(BUILD)/boot/Va1200_sim_top: $(CHIPS) $(CPU020) 
 
 scenes: $(BUILD)/scenes/Va1200_sim_top
 	@for seed in 1 2 3 4; do echo "--seed $$seed --count $(A1200_SCENES)"; done | xargs -P $(JOBS) -L 1 $<
+
+# The CD32: the same top with its other half. boot-cd32 needs its two ROMs, and takes a disc.
+$(BUILD)/cd32/Va1200_sim_top: $(CHIPS) $(CPU020) a1200_sim_top.sv cd32.vlt cd32_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(subst a500_sim_top,a1200_sim_top,$(SIMFLAGS)) "-GCD32=1'b1" --Mdir $(@D) cd32.vlt $(A1200_RTL) $(CPU020) \
+		a1200_sim_top.sv $(abspath cd32_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+boot-cd32: $(BUILD)/cd32/Va1200_sim_top
+	$< --rom $(ROM) --ext $(EXT) $(if $(DISC),--disc $(DISC)) --frames 400 --picture $(BUILD)/cd32.ppm
 
 boot: $(BUILD)/boot/Va1200_sim_top
 	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot.ppm
