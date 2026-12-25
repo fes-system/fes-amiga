@@ -269,7 +269,33 @@ void drive(Bench& b) {
         b.send({2}); b.short_answer(1, "a pause"); b.run(20000); b.put16(SLOTS, 0xffff); b.run(30000);
         check(!(b.get(INTREQ) & SECTOR), "no sector in a pause");
     }
-    b.put(SWITCHES, 0x79000000);
+
+    // A read that another command or the lid ends anywhere, often within a sector. The next one is whole.
+    for (int cut = 0; cut < 12 && failures < 25; ++cut) {
+        b.put(SWITCHES, 0x79000000); b.put(SWITCHES, 0x7d000000); b.put16(SLOTS, 0xffff);
+        b.play(150 + int(any(200)), 400, 0x80, 0x40); b.short_answer(1, "a read to cut"); b.send({3}); b.short_answer(1, "off the pause");
+        b.run(2000 + int(any(16000)));
+        if (cut % 3 == 0) { b.send({2}); b.short_answer(1, "a pause within it"); }
+        if (cut % 3 == 1) { b.send({1, 0}); b.short_answer(1, "a stop"); }
+        if (cut % 3 == 2) {
+            b.t.disc = 0; auto a = b.answer(3); check(a[0] == 0x0a && a[1] == 0, "the disc is out", a[0] << 8 | a[1], 0xa00);
+            b.t.disc = 1; a = b.answer(3); check(a[0] == 0x0a && a[1] == 1, "and in", a[0] << 8 | a[1], 0xa01);
+            b.send({2}); b.short_answer(1, "a pause");
+        }
+        const int first = 150 + int(any(200));
+        b.play(first, 400, 0x80, 0x40); b.short_answer(1, "the read after it");
+        b.put(SWITCHES, 0x79000000); b.put(SWITCHES, 0x7d000000); b.put16(SLOTS, 0xffff);
+        b.send({3}); b.short_answer(1, "off the pause");
+        for (int seen = 0; seen < 3; ++seen) {
+            const long began = b.clocks;
+            while (b.get(SLOTS) >> (16 + seen) & 1 && b.clocks < began + 60000) b.run(10);
+            if (!check(!(b.get(SLOTS) >> (16 + seen) & 1), "a sector after the cut comes", cut)) break;
+            const uint8_t* p = &b.ram[SECTOR_BASE + seen * 4096];
+            for (int i = 4; i < 2352; ++i) if (!check(p[i] == Bench::byte(first + seen, i), "a byte after the cut", p[i], Bench::byte(first + seen, i))) break;
+        }
+        b.send({2}); b.short_answer(1, "a pause");
+    }
+    b.send({1, 0}); b.short_answer(1, "a stop"); b.put(SWITCHES, 0x79000000);
 
     // Music: all of it, in order, then the news that it is over.
     b.sound.clear(); b.listen = true;

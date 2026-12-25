@@ -23,6 +23,7 @@ module cd32_drive #(
     output logic        sec_valid,
     output logic [31:0] sec_data,
     input  logic        sec_ready,
+    output logic        sec_idle,         // not within a sector: if one was under way, it is off
     output logic        sub_valid,
 
     // The disc. toc_data answers toc_track a clock later: {control, minute, second,
@@ -184,6 +185,7 @@ module cd32_drive #(
     wire disc_gone = !disc && doing != STILL;
     assign word_take = (doing == DATA && !lead && begun && sec_ready) || (doing == AUDIO && !lead && begun && tick && !paused);
     assign sec_valid = doing == DATA && begun && (lead || word_valid || broken);
+    assign sec_idle  = doing != DATA || !begun;
     assign sec_data  = lead || broken ? (at == 10'd3 ? {bcd(now.m), bcd({1'b0, now.s}), bcd(now.f), 7'd0, !broken} : 32'd0) : word;
     wire   moved     = doing == DATA ? sec_valid && sec_ready : doing == AUDIO && begun && !paused && tick && (lead || word_valid || broken);
     always_ff @(posedge clk)

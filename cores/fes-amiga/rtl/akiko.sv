@@ -50,6 +50,7 @@ module akiko (
     input  logic        sec_valid,
     input  logic [31:0] sec_data,         // 588 longs from the sync bytes on
     output logic        sec_ready,
+    input  logic        sec_idle,         // the drive is not within a sector
     input  logic        sub_valid,        // one clock: a sector went by
 
     // The save memory's lines: 0 pulls low.
@@ -121,6 +122,8 @@ module akiko (
                     sec_end <= sec_at == LAST_LONG;
                 end
             end
+            // A command or an open lid ended the sector early. The next one starts afresh.
+            if (sec_idle && !sec_end) {sec_at, sec_live, sec_put} <= '0;
             if (sub_valid && control[31] && !sub_busy) begin sub_busy <= 1'b1; sub_at <= '0; end
 
             if (dma_req) begin

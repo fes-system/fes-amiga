@@ -413,7 +413,7 @@ module a1200_machine
             if (chip_rst) overlay <= 1'b1; else if (!pa0) overlay <= 1'b0;
         assign ovl = overlay && pa0;
 
-        logic        tx_valid, tx_ready, rx_valid, rx_ready, sec_open, sec_valid, sec_ready, sub_valid;
+        logic        tx_valid, tx_ready, rx_valid, rx_ready, sec_open, sec_valid, sec_ready, sec_idle, sub_valid;
         logic [7:0]  tx_data, rx_data;
         logic [31:0] sec_data;
         logic        scl, sda_out, sda_in;
@@ -421,10 +421,10 @@ module a1200_machine
         akiko akiko_i (.clk, .rst(chip_rst), .sel(start && is_akiko && cpu_addr[14:6] == 0), .rw(cpu_rw), .addr(cpu_addr[5:2]), .be(cpu_be),
             .wdata(cpu_dout), .rdata(akiko_dout), .int2_n(akiko_int2_n), .dma_req, .dma_we, .dma_addr, .dma_wdata, .dma_be,
             .dma_ack(dma_grant && cck_end), .dma_rdata(dma_addr[2] ? ram_rdata[31:0] : ram_rdata[63:32]),
-            .tx_valid, .tx_data, .tx_ready, .rx_valid, .rx_data, .rx_ready, .sec_open, .sec_valid, .sec_data, .sec_ready, .sub_valid,
+            .tx_valid, .tx_data, .tx_ready, .rx_valid, .rx_data, .rx_ready, .sec_open, .sec_valid, .sec_data, .sec_ready, .sec_idle, .sub_valid,
             .scl_o(scl), .sda_o(sda_out), .sda_i(sda_in));
         cd32_drive #(.CLOCK_HZ(CLOCK_HZ)) drive_i (.clk, .rst(chip_rst), .tx_valid, .tx_data, .tx_ready, .rx_valid, .rx_data, .rx_ready,
-            .sec_open, .sec_valid, .sec_data, .sec_ready, .sub_valid, .disc(cd_disc), .first_track(cd_first), .last_track(cd_last),
+            .sec_open, .sec_valid, .sec_data, .sec_ready, .sec_idle, .sub_valid, .disc(cd_disc), .first_track(cd_first), .last_track(cd_last),
             .toc_track(cd_toc_track), .toc_data(cd_toc_data), .read_start(cd_read_start), .read_stop(cd_read_stop), .read_from(cd_read_from),
             .word_valid(cd_word_valid), .word(cd_word), .word_take(cd_word_take), .read_error(cd_read_error),
             .audio_l(cd_l), .audio_r(cd_r), .led(cd_led));

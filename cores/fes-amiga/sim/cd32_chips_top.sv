@@ -36,7 +36,7 @@ module cd32_chips_top (
     input  logic        pin5_low, pin6_out, pin6,
     output logic        fire_n, pin9
 );
-    logic        tx_valid, tx_ready, rx_valid, rx_ready, sec_open, sec_valid, sec_ready, sub_valid, scl, sda_akiko, sda_memory;
+    logic        tx_valid, tx_ready, rx_valid, rx_ready, sec_open, sec_valid, sec_ready, sec_idle, sub_valid, scl, sda_akiko, sda_memory;
     logic [7:0]  tx_data, rx_data;
     logic [31:0] sec_data;
     akiko chip (.*, .scl_o(scl), .sda_o(sda_akiko), .sda_i(sda_memory));
