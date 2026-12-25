@@ -7,6 +7,7 @@
 #include "Va1200_sim_top.h"
 #include "Va1200_sim_top___024root.h"
 #include "verilated.h"
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -54,18 +55,32 @@ struct Disc {
         const size_t slash = path.rfind('/');
         const std::string dir = slash == std::string::npos ? "" : path.substr(0, slash + 1);
         auto text = load(path); text.push_back('\n');
+        // A track is what its file has from its INDEX 01 to the first index of the next one there.
+        struct Entry { int number, size; bool audio; std::string file; int first, from; };
+        std::vector<Entry> sheet;
         std::string line, file;
         for (char c : text) {
             if (c != '\n') { if (c != '\r') line += c; continue; }
-            char type[32]; int number;
+            char type[32]; int number, m, sec, f;
             const size_t q = line.find('"');
             if (line.find("FILE") != std::string::npos && q != std::string::npos) file = dir + line.substr(q + 1, line.rfind('"') - q - 1);
-            else if (sscanf(line.c_str(), " TRACK %d %31s", &number, type) == 2) {
-                auto data = load(file);
-                if (data.size() > 44 && !memcmp(data.data(), "RIFF", 4)) data.erase(data.begin(), data.begin() + 44);
-                add(number, !strcmp(type, "AUDIO"), !strcmp(type, "MODE1/2048") ? 2048 : 2352, data);
+            else if (sscanf(line.c_str(), " TRACK %d %31s", &number, type) == 2)
+                sheet.push_back({number, !strcmp(type, "MODE1/2048") ? 2048 : 2352, !strcmp(type, "AUDIO"), file, -1, 0});
+            else if (sscanf(line.c_str(), " INDEX %d %d:%d:%d", &number, &m, &sec, &f) == 4 && number < 2 && !sheet.empty()) {
+                auto& e = sheet.back();
+                e.from = (m * 60 + sec) * 75 + f;
+                if (e.first < 0) e.first = e.from;
             }
             line.clear();
+        }
+        for (size_t i = 0; i < sheet.size(); i++) {
+            auto& e = sheet[i];
+            auto data = load(e.file);
+            if (data.size() > 44 && !memcmp(data.data(), "RIFF", 4)) data.erase(data.begin(), data.begin() + 44);
+            size_t to = data.size();
+            if (i + 1 < sheet.size() && sheet[i + 1].file == e.file) to = std::min(to, size_t(sheet[i + 1].first) * e.size);
+            const size_t from = std::min(to, size_t(e.from) * e.size);
+            add(e.number, e.audio, e.size, {data.begin() + from, data.begin() + to});
         }
     }
     const Track* at(int frame) const {
