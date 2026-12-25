@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the diagnostic ROM: make -C <this directory> TARGET
 #   hex    a500_diag.hex, which is committed, so that simulations need no 68000 compiler
-#   rom    a500_diag.rom, 256 KB, to take the place of Kickstart
+#   rom    ../fes/smoke.rom, the same as 256 KB in place of Kickstart, committed for FES's kit test
 CROSS ?= m68k-linux-gnu-
 PYTHON ?= python3
 BUILD ?= build
@@ -11,7 +11,7 @@ CFLAGS := -m68000 -Os -std=gnu11 -fomit-frame-pointer -ffreestanding -fno-builti
 
 .PHONY: hex rom clean
 hex: a500_diag.hex
-rom: $(BUILD)/a500_diag.rom
+rom: ../fes/smoke.rom
 
 $(BUILD)/a500_diag.bin: start.S main.c link.ld font.txt mkfont.py Makefile
 	@mkdir -p $(BUILD)
@@ -21,7 +21,7 @@ $(BUILD)/a500_diag.bin: start.S main.c link.ld font.txt mkfont.py Makefile
 
 a500_diag.hex: $(BUILD)/a500_diag.bin mkrom.py
 	$(PYTHON) mkrom.py $< $@ "built by make hex with gcc $(shell $(CROSS)gcc -dumpfullversion)"
-$(BUILD)/a500_diag.rom: $(BUILD)/a500_diag.bin mkrom.py
+../fes/smoke.rom: $(BUILD)/a500_diag.bin mkrom.py
 	$(PYTHON) mkrom.py $< $@
 
 clean:

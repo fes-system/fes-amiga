@@ -316,6 +316,17 @@ class Package(unittest.TestCase):
             model = built[recipe['core_id']]
             self.assertEqual(recipe.get('producer_arguments', ['--model', 'a500-pal']), ['--model', model])
 
+    def test_smoke_rom_is_the_diagnostic(self):
+        core = ROOT / 'cores/fes-amiga'
+        image, at = bytearray(b'\xff' * 0x40000), 0
+        for word in re.sub(r'//.*', '', (core / 'diagnostic/a500_diag.hex').read_text()).split():
+            if word.startswith('@'):
+                at = 2 * int(word[1:], 16)
+            else:
+                image[at:at + 2] = bytes.fromhex(word)
+                at += 2
+        self.assertEqual(hashlib.sha256(image).hexdigest(), sha256(core / 'fes/smoke.rom'))
+
 
 if __name__ == '__main__':
     unittest.main()

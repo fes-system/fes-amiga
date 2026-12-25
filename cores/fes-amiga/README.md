@@ -119,8 +119,9 @@ Hardware Reference Manual.
 the open diagnostic in [`diagnostic/`](diagnostic/), which needs no Kickstart. It
 tests the chips from inside, measures DMA, timers, the disk and the blitter, and
 lets you try mouse, joystick, keyboard and sound. It should run on a real A500 as
-well, but nobody has tried: `make -C cores/fes-amiga/diagnostic rom` makes a
-256 KiB image for an EPROM.
+well, but nobody has tried: [`fes/smoke.rom`](fes/smoke.rom) is the 256 KiB image for
+an EPROM. FES's kit test starts every model with that file. After a change to the
+diagnostic, `make -C cores/fes-amiga/diagnostic hex rom` builds both forms.
 
 `vats.py` runs the test disks of [vAmigaTS](https://github.com/dirkwhoffmann/vAmigaTS)
 and compares the pictures pixel by pixel, for an A500, for one with an ECS Agnus and for
