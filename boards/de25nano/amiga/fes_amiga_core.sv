@@ -209,6 +209,7 @@ module fes_amiga_core
             .ser_dtr_n(), .par_i(8'hFF), .par_o(), .par_oe(), .par_strobe_n(), .par_ack_n(1'b1), .par_busy(1'b1),
             .par_pout(1'b1), .par_sel(1'b1), .par_busy_o(), .par_pout_o(), .par_sel_o(),
             .dbg_owner(), .dbg_hpos(), .dbg_rga(), .dbg_rga_we(), .dbg_cdb());
+        // The enables leave one clock between them, and the 68000's ADDR_REG needs two.
         m68000 cpu (
             .clk, .rst(cpu_reset), .clk_en_p(cpu_clk_en_p), .clk_en_n(cpu_clk_en_n), .addr(cpu_addr), .as_n(cpu_as_n),
             .uds_n(cpu_uds_n), .lds_n(cpu_lds_n), .rw(cpu_rw), .data_in(cpu_din), .data_out(cpu_dout), .data_oe(),

@@ -9,7 +9,7 @@ on a board.
 
 | Part | What is there |
 | --- | --- |
-| Processor | [FES 68000](rtl/cpu68000/README.md) on the standard bus, 7.09 MHz PAL or 7.16 MHz NTSC. Any other CPU with a 68000 bus can take its place |
+| Processor | [FES 68000](https://github.com/fes-system/fes/blob/main/sources/misteross/cores/fes-common/rtl/m68000/README.md), which fes keeps for all its cores, on the standard bus, 7.09 MHz PAL or 7.16 MHz NTSC. Any other CPU with a 68000 bus can take its place |
 | Agnus | OCS 8371 (PAL) or 8370 (NTSC): beam, DMA slots, Copper, blitter, sprites, bitplanes. ECS 8372A or 8375: up to 2 MiB of chip RAM, blits of up to 32768 by 32768, a beam that programs can set up |
 | Denise | OCS 8362: up to 6 planes, hires, hold-and-modify, extra half-brite, dual playfield, 8 sprites, collisions. ECS 8373: super high resolution, a blank border, DIWHIGH |
 | Paula | 8364: 4 audio channels, disk controller, serial port, pots, interrupts |
@@ -101,7 +101,9 @@ emulators make them without a Rigid Disk Block, is one partition, DH0. Kickstart
 
 ## Tests
 
-They need Verilator and a C++ compiler.
+They need Verilator and a C++ compiler. `machine` and `vats` also need the 68000 from
+fes: run them in an [assembled tree](../../boards/de25nano/amiga/README.md#run), or add
+`M68000=<a clone of fes>/sources/misteross/cores/fes-common/rtl/m68000`.
 
 ```sh
 make -C cores/fes-amiga/sim test      # lint, chips, ata and machine

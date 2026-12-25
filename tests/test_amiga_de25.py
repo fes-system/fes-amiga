@@ -54,7 +54,7 @@ class Component(unittest.TestCase):
             'fes_de25_amiga_standard_hw.tcl', 'fes_de25_amiga_standard.sv'}
         self.assertEqual(sorted(self.listed), sorted(staged))
         chips = ROOT / 'cores/fes-amiga/rtl'
-        rtl = {path.name for folder in (AMIGA, chips, chips / 'cpu68000', chips / 'cpu68020')
+        rtl = {path.name for folder in (AMIGA, chips, ROOT / 'cores/fes-common/rtl/m68000', chips / 'cpu68020')
                for path in folder.glob('*.sv')}
         self.assertLessEqual(rtl, {Path(name).name for name in self.files})
 
@@ -66,6 +66,13 @@ class Component(unittest.TestCase):
                 used += 1
                 self.assertLess(order.index(package.decode() + '.sv'), order.index(name), name)
         self.assertGreater(used, 10)
+
+    def test_only_machines_with_a_68000_have_its_assignments(self):
+        core = self.files['fes_amiga_core.sv'].decode()
+        self.assertRegex(core, r'begin : a500\n(?:(?!begin : )[\s\S])*\n        m68000 cpu \(')
+        for model in MODELS:
+            nodes = [node for _, _, node in self.build.assignments(model)]
+            self.assertEqual(nodes.count('core|a500.cpu'), 0 if model.startswith('a1200') else 2, model)
 
     def test_only_an_a1200_has_a_clock_for_its_memory(self):
         files, _, _ = self.build.board.component_files(self.build, self.build.board.capture(self.build), model='a1200-pal')
