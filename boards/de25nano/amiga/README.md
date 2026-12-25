@@ -1,4 +1,4 @@
-# DE25-Nano standard Amiga 500, 500 Plus, 600 and 1200
+# DE25-Nano standard Amiga 500, 500 Plus, 600, 1200 and CD32
 
 This directory puts the [FES Amiga 500](../../../cores/fes-amiga/README.md) on
 the DE25-Nano behind the same shell as FES's other computers there: the board
@@ -18,6 +18,7 @@ each:
 | `fes.amiga-500plus`, `fes.amiga-500plus-ntsc` | `a500plus-pal`, `a500plus-ntsc` | A500+: ECS chips, 1 MiB of chip RAM, Kickstart 2.04 or 3.1 |
 | `fes.amiga-600`, `fes.amiga-600-ntsc` | `a600-pal`, `a600-ntsc` | A600: ECS chips, 1 MiB of chip RAM, Gayle, Kickstart 2.05 or 3.1 |
 | `fes.amiga-1200`, `fes.amiga-1200-ntsc` | `a1200-pal`, `a1200-ntsc` | [A1200](../../../cores/fes-amiga/docs/a1200.md): 68EC020, AGA chips, 2 MiB of chip RAM, Gayle, Kickstart 3.0 or 3.1 |
+| `fes.amiga-cd32`, `fes.amiga-cd32-ntsc` | `cd32-pal`, `cd32-ntsc` | [CD32](../../../cores/fes-amiga/docs/cd32.md): an A1200 with Akiko and a CD drive, without disks, Kickstart 3.1 and its extended ROM |
 
 ## What is here
 
@@ -29,6 +30,7 @@ each:
 | `amiga_firmware.sv` | The Kickstart on its way into that chip |
 | `amiga_disks.sv` | The host's Disk operations: what is in each drive |
 | `amiga_disk_link.sv` | The disks' data between the machine and the host's memory |
+| `amiga_cd_unit.sv`, `amiga_cd_link.sv` | The same two for a CD32's disc |
 | `amiga_window.sv` | Picture, sound and disks on the one way into the host's memory |
 | `amiga_picture.sv` | The visible part of the picture, as RGB565 for FES's capture |
 | `amiga_input.sv` | Keyboard, mouse and two pads on the A500's connectors |
@@ -55,7 +57,8 @@ An A1200 has the same two accesses per slot and the same map, but each is a burs
 64 bits: Alice reads four words at once, and the 68EC020 gets its 32 bits.
 
 **Kickstart.** The host uploads 256 KiB, the size of 1.2 and 1.3, or for the other machines
-the 512 KiB of the later ones, before it releases the machine. The package contains no ROM.
+the 512 KiB of the later ones, before it releases the machine. A CD32 takes 1 MiB: the
+Kickstart, and behind it the extended ROM. The package contains no ROM.
 
 **Picture.** Each field goes to the host as one frame of 14 MHz pixels, 52 µs by
 286 lines for PAL and 52.5 µs by 240 lines for NTSC. The host scales it. Super high
@@ -66,6 +69,9 @@ frame is RGB565, so an A1200's 24-bit colours lose their low bits on the way.
 and the Menu key doubles as the right Amiga key. Ctrl and both Amiga keys reset
 the machine. The first pad is a joystick in port 2. The second takes port 1 from
 the mouse when it is pressed, and the next mouse movement gives it back.
+
+A CD32's pad has seven buttons and FES's has four: the first is red, the second blue and Start is
+play. With Select held, the first two are green and yellow, and left and right the shoulders.
 
 **Hard disk.** `fes.media.ata-disk`, served sector by sector through FES's paged
 window. An A600 or A1200 has it on its IDE port, the A1200 with 8 MiB of fast RAM beside it.
@@ -80,6 +86,14 @@ bytes. They read and write the image in the host's memory. DF1 is
 connected only when it holds a disk as the machine starts, because Kickstart 1.3's
 poll of an empty DF1 can spoil a read of DF0: it steps the head without waiting for
 its turn at the drives, and AmigaDOS then asks for DF0's disk back.
+
+**CD.** `fes.media.atapi-cd`, on the CD32 alone. The host answers an ATAPI drive's commands and fills a
+ring in the window. The link asks for the table of contents when a disc goes in, and for
+raw sectors from where the machine reads to the end of the disc; a new read ends the one before.
+Music comes the same way as data, so it needs no other path. A disc can be changed at any time.
+
+**Saves.** A CD32's save memory lasts as long as the core is loaded, resets included. FES has no
+interface that would keep 1 KiB for a game: `fes.persistence.words` ends at 512 bytes.
 
 ## Run
 
@@ -102,7 +116,8 @@ the whole component. That last bench plays the
 host: it uploads the open diagnostic ROM through the mailbox, releases the
 machine, and compares every picture and every sound sample that arrives in the
 host's memory with what the machine sent. It serves a hard disk, which the
-diagnostic reads and writes, and a floppy. The A500+, the A600 and the A1200 run in PAL.
+diagnostic reads and writes, and a floppy. The A500+, the A600, the A1200 and
+the CD32 run in PAL, the last without disks.
 
 ## Open
 
@@ -112,8 +127,8 @@ diagnostic reads and writes, and a floppy. The A500+, the A600 and the A1200 run
   A1200 has not been measured; its processor and Lisa are much larger.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is empty until Quartus has
   generated the peripheral subsystem. In fes, `scanout/audio_reference.py` needs
-  a `PER_MODEL_PLLS` entry for each of the eight core ids that points to
-  `model_clocks.py`, and all eight in `STEREO_AUDIO_CORES`. Without them the
+  a `PER_MODEL_PLLS` entry for each core id that points to
+  `model_clocks.py`, and all of them in `STEREO_AUDIO_CORES`. Without them the
   package producer only passes with `--compile-only`.
 - **Sign-off.** `signoff_bases.py` holds the reviewed bases of the Atari ST, which
   has the same shared modules under the same constraints. The first fit of the

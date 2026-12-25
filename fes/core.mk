@@ -9,10 +9,10 @@ sim-fes-amiga-cpu68020:
 	$(require_local_sim)
 	$(MAKE) -C cores/fes-amiga/sim/cpu68020 test VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga-cpu68020"
 
-# Each chip against a software model, PAL and NTSC.
+# Each chip against a software model, PAL and NTSC, and the CD32's.
 sim-fes-amiga-chips:
 	$(require_local_sim)
-	$(MAKE) -C cores/fes-amiga/sim lint chips VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga"
+	$(MAKE) -C cores/fes-amiga/sim lint chips cd32 VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga"
 
 # The diagnostic ROM on the whole Amiga 500, PAL and NTSC.
 sim-fes-amiga-machine:

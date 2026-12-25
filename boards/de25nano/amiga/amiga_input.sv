@@ -6,11 +6,17 @@
 // counts and leaves as the quadrature signals of an Amiga mouse in port 0. The
 // first pad is a joystick in port 1. The second shares port 0 with the mouse:
 // a press takes the port, a mouse report gives it back.
-module amiga_input (
+//
+// A CD32's controller has seven buttons beside its directions, and the host's pads
+// have four: red, blue and play are the first, the second and Start. While Select is
+// held, the first two are green and yellow, and left and right the shoulder buttons.
+module amiga_input #(
+    parameter bit CD32 = 1'b0
+) (
     input  logic         clk, rst,
     // Usages 00 to 7F, then the modifiers E0 to E7.
     input  logic [143:0] keys,
-    // Two pads of eight: up, down, left, right, first and second button.
+    // Two pads of eight: up, down, left, right, first and second button, Select, Start.
     input  logic [15:0]  pads,
     input  logic         mouse_valid,
     input  logic signed [15:0] mouse_dx, mouse_dy,
@@ -21,7 +27,10 @@ module amiga_input (
     input  logic         key_ready,
     // The ports, active low: {right, left, down, up} and {second, first} button.
     output logic [3:0]   joy0_n, joy1_n,
-    output logic [1:0]   fire0_n, fire1_n
+    output logic [1:0]   fire0_n, fire1_n,
+    // For cd32_pad.sv: {play, left, right, green, yellow, red, blue}, high when pressed.
+    output logic         pad_in_port0,
+    output logic [6:0]   pad0, pad1
 );
     // Raw key codes by usage; FF has no key. Help is Insert, the A500's keypad
     // parentheses are Num Lock and Scroll Lock, and the Menu key doubles as right
@@ -97,14 +106,21 @@ module amiga_input (
     // The counter's low bits are {HQ, HQ ^ H} and {VQ, VQ ^ V}, and right, left,
     // down and up are the pins of HQ, VQ, H and V.
     wire [3:0] mouse_lines = {x[1], y[1], x[1] ^ x[0], y[1] ^ y[0]};
-    logic pad_in_port0;
+    function automatic logic [3:0] directions(input logic [7:0] pad);
+        return {pad[3:2] & ~{2{CD32 && pad[6]}}, pad[1:0]};
+    endfunction
+    function automatic logic [6:0] buttons(input logic [7:0] pad);
+        return pad[6] ? {pad[7], pad[2], pad[3], pad[4], pad[5], 2'b00} : {pad[7], 4'd0, pad[4], pad[5]};
+    endfunction
     always_ff @(posedge clk) begin
         if (rst || mouse_valid) pad_in_port0 <= 1'b0;
-        else if (pads[13:8] != 0) pad_in_port0 <= 1'b1;
-        joy0_n  <= ~(pad_in_port0 ? pads[11:8] : mouse_lines);
+        else if (pads[13:8] != 0 || CD32 && pads[15]) pad_in_port0 <= 1'b1;
+        pad0    <= buttons(pads[15:8]);
+        pad1    <= buttons(pads[7:0]);
+        joy0_n  <= ~(pad_in_port0 ? directions(pads[15:8]) : mouse_lines);
         fire0_n <= ~(pad_in_port0 ? pads[13:12] : held);
-        joy1_n  <= ~pads[3:0];
+        joy1_n  <= ~directions(pads[7:0]);
         fire1_n <= ~pads[5:4];
     end
-    wire unused = &{1'b0, keys[143:136], pads[7:6], pads[15:14]};
+    wire unused = &{1'b0, keys[143:136]};
 endmodule

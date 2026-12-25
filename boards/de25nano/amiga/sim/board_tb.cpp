@@ -2,7 +2,7 @@
 // The whole board as its host sees it: a mailbox to command it, and memory in
 // which its picture and sound arrive.
 //
-//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200] [--seed N]
+//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200 | --cd32] [--seed N]
 //
 // The diagnostic ROM goes in through the mailbox and tests the machine from the
 // inside. The bench reads the results off the Amiga's screen, moves the
@@ -11,7 +11,8 @@
 // sent. The hard disk is served from a sector page, as fes's runtime does it.
 // --plus is for an A500+.
 // An A600 has no slow RAM either, and its hard disk is behind Gayle. An A1200 is
-// like it, but with a 68EC020, and with a clock of its own for the SDRAM.
+// like it, but with a 68EC020, and with a clock of its own for the SDRAM. A CD32 is an
+// A1200 with twice the ROM and a CD, whose contents the bench tells it, and without disks.
 #include "Vboard_top.h"
 #include "verilated.h"
 #include <array>
@@ -56,7 +57,7 @@ enum { W_STATUS = 0x08, W_COMMAND = 0x0c, W_BASE = 0x10, W_BASE_HI = 0x14, W_SPA
 // them for its other machines.
 constexpr uint32_t BASE = 0x80000000, SPAN = 0x10000000, MiB = 1 << 20;
 constexpr uint32_t PICTURES = 10 * MiB, SLOT = 2 * MiB, STRIDE = 1600, SOUND = 0x1005000, SOUND_HEAD = SOUND + 0x10000,
-                   FLOPPY = 24 * MiB, PAGE = 128 * MiB, SECTOR = PAGE + 0x1000;
+                   FLOPPY = 24 * MiB, CD = 32 * MiB, PAGE = 128 * MiB, SECTOR = PAGE + 0x1000;
 
 // In the SDRAM, in bytes; amiga_board_pkg has the same in halfwords.
 constexpr uint32_t RAM = 0, ROM = 0x300000;
@@ -70,6 +71,8 @@ public:
     int pictures = 0, sounds = 0, loud = 0;   // compared so far
     std::vector<uint8_t> hard_disk;           // the image behind the page
     int sectors_read = 0, sectors_written = 0;
+    bool cd = false;                          // the runtime has a disc of one track
+    int tables = 0;                           // how often its contents were asked for
     bool all_clocks = true;                   // or only the machine's, and the bus's while it is in use
 
     Board(bool ntsc, bool a1200, int seed) : random(seed), ntsc(ntsc), a1200(a1200) {
@@ -158,6 +161,16 @@ private:
 
     // The runtime's server for the hard disk; it takes its time to look.
     void serve() {
+        const uint32_t asked = word(CD + 0x200);
+        if (cd && clocks % 3000 == 0 && asked != served_) {
+            served_ = asked;
+            static const uint8_t packet[12] = {0x43, 2, 0, 0, 0, 0, 0, 3, 0x24},
+                                 table[20] = {0, 18, 1, 1, 0, 0x14, 1, 0, 0, 0, 2, 0, 0, 0x14, 0xaa, 0, 0, 1, 2, 3};
+            require(!memcmp(memory(CD + 0x208), packet, 12), "the disc's table is asked for in a wrong way");
+            const uint32_t produced[2] = {20, asked}, answer[4] = {asked, 1, 20, 0};
+            memcpy(memory(CD + 0x10000), table, 20); memcpy(memory(CD + 0x2c0), produced, 8); memcpy(memory(CD + 0x280), answer, 16);
+            tables++;
+        }
         if (hard_disk.empty() || clocks % 3000) return;
         const uint32_t number = word(PAGE), what = word(PAGE + 4), at = (what >> 4) * 512;
         if (!number || number == served_) return;
@@ -386,7 +399,7 @@ private:
 
 int main(int argc, char **argv) {
     std::string rom_path, font;
-    bool ntsc = false, plus = false, a600 = false, a1200 = false;
+    bool ntsc = false, plus = false, a600 = false, a1200 = false, cd32 = false;
     int seed = 1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -394,6 +407,7 @@ int main(int argc, char **argv) {
         else if (a == "--plus") plus = true;
         else if (a == "--a600") plus = a600 = true;
         else if (a == "--a1200") plus = a600 = a1200 = true;
+        else if (a == "--cd32") plus = a600 = a1200 = cd32 = true;
         else if (a == "--rom" && i + 1 < argc) rom_path = argv[++i];
         else if (a == "--font" && i + 1 < argc) font = argv[++i];
         else if (a == "--seed" && i + 1 < argc) seed = atoi(argv[++i]);
@@ -413,9 +427,9 @@ int main(int argc, char **argv) {
         require(b.ask(IDENTITY, 8 + i) == 0x1100 + 0x2222 * i, "the build's identity is wrong");
     const int capabilities = b.ask(IDENTITY, 7);
     printf("Capabilities %04x\n", capabilities);
-    // Video, keyboard, pads and sound; mouse; memory window and session display. The hard disk is in the next word.
-    require(capabilities == 0x310f && b.ask(IDENTITY, 16) == 0x41, "the capabilities are wrong");
-    require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == (plus ? 8 : 4) && b.ask(ROM_INFO, 2) == 0, "it should want another size of ROM");
+    // Video, keyboard, pads and sound; mouse; memory window and session display. The disks and the CD are in the next word.
+    require(capabilities == 0x310f && b.ask(IDENTITY, 16) == (cd32 ? 0x200 : 0x41), "the capabilities are wrong");
+    require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == (cd32 ? 16 : plus ? 8 : 4) && b.ask(ROM_INFO, 2) == 0, "it should want another size of ROM");
     b.refuses(BAD_STATE, EXECUTION, 0, 1, "to start without a ROM");
     b.refuses(BAD_STATE, MENU_CONTROL, 1, 1, "the screen to the CPU while the display is quiet");
     b.refuses(BAD_ARGUMENT, MENU_CONTROL, 1, 9, "an unknown screen mode");
@@ -423,6 +437,7 @@ int main(int argc, char **argv) {
     // The ROM, in byte pairs with the first in the low half. The 68000 is big-endian.
     auto rom = load_hex(rom_path);
     if (plus) rom.insert(rom.end(), rom.begin(), rom.begin() + 256 * 1024);     // twice in 512 KB
+    if (cd32) for (int i = 0; i < 512 * 1024; i++) rom.push_back(b.random());  // the extended ROM
     auto header = [&](int opcode, uint32_t size, uint32_t crc) {
         b.ask(opcode, 0, size & 0xffff); b.ask(opcode, 1, size >> 16);
         b.ask(opcode, 2, crc & 0xffff); b.ask(opcode, 3, crc >> 16);
@@ -439,15 +454,22 @@ int main(int argc, char **argv) {
 
     // A hard disk of 4 MB and a floppy, with noise in their sectors.
     auto noise = [&](size_t n) { std::vector<uint8_t> v(n); for (auto &x : v) x = b.random(); return v; };
-    const auto hard_disk = b.hard_disk = noise(4 * MiB);
-    b.insert(0, {8192, 0, 128, 2, 32, 0, 0, 0});
-    const auto adf = noise(901120);
-    const uint32_t crc = crc32(adf.data(), adf.size());
-    memcpy(b.memory(FLOPPY), adf.data(), adf.size());
-    from = b.clocks;
-    b.insert(1, {1760, 0, 80, 2, 11, uint16_t(crc), uint16_t(crc >> 16), 0});
-    printf("The floppy's check took %.0f ms\n", (b.clocks - from) * 35.2e-6);
-    b.refuses(2, DISK_CONTROL, 3, DISK_PREPARE, "a third drive");
+    const auto hard_disk = b.hard_disk = cd32 ? std::vector<uint8_t>() : noise(4 * MiB);
+    if (cd32) {
+        b.refuses(2, DISK_CONTROL, 0, DISK_PREPARE, "a hard disk");
+        b.ask(DISK_CONTROL, 3, DISK_PREPARE); b.cd = true; b.ask(DISK_CONTROL, 3, DISK_COMMIT_NOW);
+        b.run(20000);
+        require(b.ask(DISK_INFO, 29) == 3 && b.tables == 1, "the CD's contents are not read");
+    } else {
+        b.insert(0, {8192, 0, 128, 2, 32, 0, 0, 0});
+        const auto adf = noise(901120);
+        const uint32_t crc = crc32(adf.data(), adf.size());
+        memcpy(b.memory(FLOPPY), adf.data(), adf.size());
+        from = b.clocks;
+        b.insert(1, {1760, 0, 80, 2, 11, uint16_t(crc), uint16_t(crc >> 16), 0});
+        printf("The floppy's check took %.0f ms\n", (b.clocks - from) * 35.2e-6);
+        b.refuses(2, DISK_CONTROL, 3, DISK_PREPARE, "a third drive");
+    }
     require(b.t.exec_reset && b.pictures == 0, "the machine should be held until its release");
 
     // Run, at first with all clocks.
@@ -469,7 +491,8 @@ int main(int argc, char **argv) {
     require(report(4) == 19 && report(6) == 0, "tests failed");
     for (int i = 0; i < 19; i++) {
         const int result = b.peek(RAM + 0x408 + i) >> (i & 1 ? 0 : 8) & 0xff;
-        const bool absent = (i == 2 && plus) || (i == 16 && a600 && !a1200) || (i == 18 && !plus);  // slow RAM, fast RAM, ECS
+        const bool absent = (i == 2 && plus) || (i == 16 && a600 && !a1200) || (i == 18 && !plus) ||
+                            (cd32 && i >= 15 && i <= 17);                          // slow RAM, fast RAM, ECS, disks
         require(result == (absent ? 2 : 1), "result of test " + std::to_string(i));
     }
 
@@ -489,10 +512,12 @@ int main(int argc, char **argv) {
     require(b.loud > 10, "the tune at the end is silent");
 
     // The diagnostic wrote a sector of the hard disk with what was there.
-    require(b.sectors_read == 2 && b.sectors_written == 1 && b.hard_disk == hard_disk, "the hard disk's image is wrong");
-    b.ask(DISK_CONTROL, 0, DISK_FREEZE);
-    require(b.ask(DISK_INFO, 6) == 3 && b.ask(DISK_INFO, 7) == 1, "the hard disk should be frozen, dirty and quiet");
-    b.ask(DISK_CONTROL, 0, DISK_SAVED); b.ask(DISK_CONTROL, 0, DISK_RESUME);
+    if (!cd32) {
+        require(b.sectors_read == 2 && b.sectors_written == 1 && b.hard_disk == hard_disk, "the hard disk's image is wrong");
+        b.ask(DISK_CONTROL, 0, DISK_FREEZE);
+        require(b.ask(DISK_INFO, 6) == 3 && b.ask(DISK_INFO, 7) == 1, "the hard disk should be frozen, dirty and quiet");
+        b.ask(DISK_CONTROL, 0, DISK_SAVED); b.ask(DISK_CONTROL, 0, DISK_RESUME);
+    }
 
     // A hold, for which the display has to be quiet, stops the machine and keeps the
     // ROM; a release starts it again.

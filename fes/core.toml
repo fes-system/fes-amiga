@@ -2,8 +2,9 @@
 version = 1
 family = "amiga"
 cores = ["fes.amiga", "fes.amiga-ntsc", "fes.amiga-500plus", "fes.amiga-500plus-ntsc",
-         "fes.amiga-600", "fes.amiga-600-ntsc", "fes.amiga-1200", "fes.amiga-1200-ntsc"]
-fes_ref = "85e9e663502436f31bb74f157ee059ee0adea830"
+         "fes.amiga-600", "fes.amiga-600-ntsc", "fes.amiga-1200", "fes.amiga-1200-ntsc",
+         "fes.amiga-cd32", "fes.amiga-cd32-ntsc"]
+fes_ref = "cf87e7b9a36cb8becc2ced69f48b89d283b28f78"
 
 [de25]
 producer = "boards/de25nano/producers/build_amiga_package.py"
@@ -202,6 +203,54 @@ selection_filename = "fes-amiga-1200-ntsc.package-selection.toml"
 package_dir_env = "FES_AMIGA_1200_NTSC_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_1200_NTSC_PACKAGE_SELECTION"
 quartus_role = "DE25 SDRAM NTSC Amiga 1200 package producer"
+
+[recipes.quartus]
+version = "26.3.0"
+edition = "pro"
+device_family = "agilex5"
+seeds = [1]
+threads = 2
+
+[[recipes]]
+core_id = "fes.amiga-cd32"
+board = "de25-nano"
+toolchain = "quartus"
+front_end = "quartus-pro"
+identity_version = 2
+producer_script = "boards/de25nano/producers/build_amiga_package.py"
+producer_module = "boards.de25nano.producers.build_amiga_package"
+producer_arguments = ["--model", "cd32-pal"]
+producer_options = { model = "cd32-pal" }
+authenticate = "_authenticate_tools"
+lock_path = "boards/de25nano/quartus.lock"
+selection_filename = "fes-amiga-cd32.package-selection.toml"
+package_dir_env = "FES_AMIGA_CD32_PACKAGE_DIR"
+package_selection_env = "FES_AMIGA_CD32_PACKAGE_SELECTION"
+quartus_role = "DE25 SDRAM PAL Amiga CD32 package producer"
+
+[recipes.quartus]
+version = "26.3.0"
+edition = "pro"
+device_family = "agilex5"
+seeds = [1]
+threads = 2
+
+[[recipes]]
+core_id = "fes.amiga-cd32-ntsc"
+board = "de25-nano"
+toolchain = "quartus"
+front_end = "quartus-pro"
+identity_version = 2
+producer_script = "boards/de25nano/producers/build_amiga_package.py"
+producer_module = "boards.de25nano.producers.build_amiga_package"
+producer_arguments = ["--model", "cd32-ntsc"]
+producer_options = { model = "cd32-ntsc" }
+authenticate = "_authenticate_tools"
+lock_path = "boards/de25nano/quartus.lock"
+selection_filename = "fes-amiga-cd32-ntsc.package-selection.toml"
+package_dir_env = "FES_AMIGA_CD32_NTSC_PACKAGE_DIR"
+package_selection_env = "FES_AMIGA_CD32_NTSC_PACKAGE_SELECTION"
+quartus_role = "DE25 SDRAM NTSC Amiga CD32 package producer"
 
 [recipes.quartus]
 version = "26.3.0"

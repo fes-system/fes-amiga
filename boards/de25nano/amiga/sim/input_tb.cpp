@@ -11,6 +11,10 @@
 #include <random>
 #include <set>
 
+#ifndef CD32
+#define CD32 0
+#endif
+
 namespace {
 int checks = 0, failures = 0;
 void check(bool ok, const char *what) {
@@ -149,6 +153,14 @@ int main(int argc, char **argv) {
     check(b.t.joy0_n == 0xf && b.t.fire0_n == 3, "pad 1 keeps port 0 when released");
     b.mouse(0, 0, 2); b.run(4);
     check(b.t.fire0_n == 1, "a mouse report takes port 0 back");
+    // A CD32's pads: {play, left, right, green, yellow, red, blue}. Select shifts.
+    b.t.pads = 0x00b1; b.run(4);
+    check(b.t.pad1 == 0x43 && !b.t.pad_in_port0, "play, red and blue on pad 0");
+    b.t.pads = 0x007d; b.run(4);
+    check(b.t.pad1 == 0x3c, "Select makes them the other four");
+    check(b.t.joy1_n == (CD32 ? 0xe : 0x2), "Select takes left and right away from a CD32's directions only");
+    b.t.pads = 0x8000; b.run(4);
+    check(b.t.pad0 == 0x40 && b.t.pad_in_port0 == CD32, "play on pad 1 takes port 0 on a CD32");
     printf("Input: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

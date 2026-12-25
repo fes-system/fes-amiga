@@ -61,7 +61,7 @@ struct report {
 enum { FAILED, PASSED, ABSENT };
 enum { WHITE = 1, GREEN, RED };
 
-static u16 ntsc, ecs, aga;                          // ecs: Agnus is ECS or later; aga: an A1200, with a 68EC020
+static u16 ntsc, ecs, aga;                          // ecs: Agnus is ECS or later; aga: an A1200 or CD32, with a 68EC020
 
 // The compiler calls these for arrays and structures.
 void *memset(void *to, int c, u32 n) { for (u8 *p = to; n--;) *p++ = c; return to; }
@@ -261,9 +261,9 @@ static u16 sprite_word(u16 v, u16 h, u16 stop, u16 *ctl) {
     return v << 8 | h >> 1;
 }
 
-static u8 gayle;                                    // an A600
+static u8 gayle, akiko;                             // an A600 or A1200, a CD32
 static void draw_letters(void) {
-    const char *const title = aga ? " A1200  " : gayle ? "FES A600" : ecs ? " A500+  " : "FES A500";
+    const char *const title = akiko ? "  CD32  " : aga ? " A1200  " : gayle ? "FES A600" : ecs ? " A500+  " : "FES A500";
     const u16 top = ntsc ? 55 : 79;
     for (u16 i = 0; i < 8; i++) {
         const u8 *glyph = font[title[i] - 32];
@@ -404,12 +404,15 @@ static void find_gayle(void) {
     gayle = id == 13;
 }
 
+// Akiko is in a CD32 and says CAFE. An A1200 has nothing in her place, and that reads as ones.
+#define AKIKO_ID (*(volatile u16 *)0xb80002)
+
 static u16 test_slow_ram(void) {
     static const u32 pattern[26] = {
         0x00000000, 0xffffffff, 0x5555aaaa, 0x01020408, 0x33cc33cc, 0x0f0ff0f0, 0x80402010, 0x12345678, 0x9abcdef0,
         0x00ff00ff, 0xc3a5695a, 0x7fff8000, 0xe1d2c3b4, 0xffffffff, 0x00000000, 0xaaaa5555, 0xfefdfbf7, 0xcc33cc33,
         0xf0f00f0f, 0x7fbfdfef, 0xedcba987, 0x6543210f, 0xff00ff00, 0x3c5a96a5, 0x80007fff, 0x1e2d3c4b};
-    if (gayle || registers_at(0xc00000)) { add("none"); return ABSENT; }
+    if (gayle || akiko || registers_at(0xc00000)) { add("none"); return ABSENT; }
     u32 bad = slow_ram(pattern);
     if (!bad) bad = slow_ram(pattern + 13);
     if (bad) { add("bad at "); add_hex(bad, 6); } else add("512 KB");
@@ -1054,10 +1057,12 @@ int main(void) {
     irq_on();
     measure_lags();
     find_gayle();
-    if (gayle) draw_letters();
+    akiko = aga && AKIKO_ID == 0xcafe;
+    if (gayle || akiko) draw_letters();
     configure_boards();
 
-    show(1, 0, WHITE, aga ? "Amiga 1200 with a 68EC020 and the AGA chip set" :
+    show(1, 0, WHITE, akiko ? "Amiga CD32 with a 68EC020 and the AGA chip set" :
+                            aga ? "Amiga 1200 with a 68EC020 and the AGA chip set" :
                             gayle ? "Cycle-accurate Amiga 600 with a 68000 and the Enhanced Chip Set" :
                             ecs ? "Cycle-accurate Amiga 500 Plus with a 68000 and the Enhanced Chip Set" :
                             "Cycle-accurate Amiga 500 with a 68000 and the original chip set");

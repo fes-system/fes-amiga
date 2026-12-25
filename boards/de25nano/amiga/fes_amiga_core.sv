@@ -15,6 +15,10 @@
 // 512 KiB of chip RAM, 1 for 1 MiB and 3 for 2 MiB. FIRMWARE_BYTES is the size of the
 // Kickstart that the host uploads, 256 or 512 KiB.
 //
+// CD32, with AGA, makes the A1200 a CD32: the upload is its Kickstart and then its extended
+// ROM, 512 KiB each. It has no floppies and no hard disk. Its disc is fes.media.atapi-cd,
+// which is unit 3.
+//
 // The hard disk is fes.media.ata-disk, served by fes.fabric.de25-ata-paged.
 // DF0 and DF1 are the drives of fes.media.pc-floppy, units 1 and 2, and the
 // package's fes.media.pc-floppy-adf says that they take ADF images.
@@ -24,6 +28,7 @@ module fes_amiga_core
     parameter [127:0] BUILD_ID = 128'd0,
     parameter bit NTSC = 1'b0,
     parameter bit AGA = 1'b0,
+    parameter bit CD32 = 1'b0,
     parameter bit ECS = 1'b0,
     parameter bit GAYLE = 1'b0,
     parameter logic [1:0] CHIP_MASK = 2'b00,
@@ -56,7 +61,7 @@ module fes_amiga_core
     input  logic [15:0]  display_response_data,
     input  logic         display_quiesced,
 
-    // The disks' accesses to the host's window (amiga_disk_link).
+    // The disks' accesses to the host's window (amiga_disk_link, or amiga_cd_link).
     output logic         window_req, window_we,
     output logic [27:4]  window_addr,
     output logic [15:0]  window_be,
@@ -74,11 +79,11 @@ module fes_amiga_core
 
     // Host. ------------------------------------------------------------------------
     logic [31:0] mailbox_gpo, mailbox_gpi;
-    logic [18:0] firmware_addr;
+    logic [19:0] firmware_addr;
     logic [15:0] firmware_data;
     logic [1:0]  firmware_enable;
     logic        firmware_ready;
-    fes_firmware_upload #(.AW(19), .BYTES(FIRMWARE_BYTES)) firmware (
+    fes_firmware_upload #(.AW(20), .BYTES(FIRMWARE_BYTES)) firmware (
         .clk, .gpo, .gpi, .mailbox_gpo, .mailbox_gpi, .exec_reset, .ready(),
         .write_addr(firmware_addr), .write_data(firmware_data), .write_enable(firmware_enable),
         .write_ready(firmware_ready));
@@ -94,7 +99,7 @@ module fes_amiga_core
     logic [15:0]  storage_argument, storage_response_data;
     fes_computer_mailbox_core #(
         .ENABLE_KEYBOARD(1), .ENABLE_PORTS(1), .ENABLE_AUDIO(1), .ENABLE_MOUSE(1),
-        .ENABLE_ATA_DISK(1), .ENABLE_PC_FLOPPY(1), .ENABLE_SESSION_DISPLAY(1), .ENABLE_HPS_DDR_WINDOW(1)
+        .ENABLE_ATA_DISK(!CD32), .ENABLE_PC_FLOPPY(!CD32), .ENABLE_ATAPI_CD(CD32), .ENABLE_SESSION_DISPLAY(1), .ENABLE_HPS_DDR_WINDOW(1)
     ) gp_mailbox (
         .clk, .gpo(mailbox_gpo), .build_id(BUILD_ID), .gpi(mailbox_gpi), .exec_reset,
         .keyboard_rows(keyboard), .controller_buttons(pads),
@@ -136,7 +141,10 @@ module fes_amiga_core
     logic [1:0]  ide_cs_n;
     logic [2:0]  ide_addr;
     logic [15:0] ide_wdata, ide_rdata;
-    logic [2:0]  present, verify, verify_done, frozen;
+    logic [2:0]  present;
+    logic        cd_fitted;                                    // the CD32's: a disc is in the drive
+    logic        pad_in_port0;
+    logic [6:0]  pad0, pad1;
     // DF1 is connected only when it has a disk as the machine starts. Kickstart
     // 1.3 polls an empty DF1 by stepping its head, without waiting for its turn at
     // the drives. When that meets a read of DF0, AmigaDOS asks for DF0's disk back.
@@ -233,6 +241,7 @@ module fes_amiga_core
             .cs_n(sdram_cs_n), .ras_n(sdram_ras_n), .cas_n(sdram_cas_n), .we_n(sdram_we_n), .ba(sdram_ba),
             .dqm(sdram_dqm), .a(sdram_a), .dq_o(sdram_dq_o), .dq_oe(sdram_dq_oe), .dq_i(sdram_dq_i));
         assign sdram_clk = ~clk;
+        assign cd_fitted = 1'b0;
         wire unused = &{1'b0, mem_clk};
     end else begin : a1200
         logic [31:0] cpu_addr, cpu_din, cpu_dout;
@@ -246,20 +255,30 @@ module fes_amiga_core
         logic [31:0] exp_rdata, fast_wdata, cpu_memory;
         logic [3:0]  fast_be;
         logic [22:2] fast_addr;
-        a1200_machine #(.DRIVES(2)) machine (
-            .clk, .rst(machine_reset), .ntsc(NTSC), .ext_rom(1'b0), .phase, .cpu_clk_en_p, .cpu_clk_en_n,
+        logic        cd_disc, cd_read_start, cd_read_stop, cd_word_valid, cd_word_take, cd_read_error;
+        logic [6:0]  cd_first, cd_last, cd_toc_track;
+        logic [23:0] cd_toc_data;
+        logic [19:0] cd_read_from;
+        logic [31:0] cd_word;
+        // The clock is the PLL's (model_clocks.py).
+        a1200_machine #(.DRIVES(2), .CD32(CD32), .CLOCK_HZ(NTSC ? 28_645_833 : 28_373_016)) machine (
+            .clk, .rst(machine_reset), .ntsc(NTSC), .ext_rom(CD32), .phase, .cpu_clk_en_p, .cpu_clk_en_n,
             .cpu_reset_in_n, .cpu_reset_out, .cpu_addr(cpu_addr[23:0]), .cpu_as_n, .cpu_rw, .cpu_fc, .cpu_siz, .cpu_dout,
             .cpu_din, .cpu_dsack_n, .cpu_berr_n, .cpu_avec_n, .cpu_ipl_n,
             .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr,
             .rom_valid(rom_wait && memory_ack), .rom_rdata(cpu_memory), .exp_sel, .exp_ready, .exp_rdata,
             .exp_int2_n(1'b1), .exp_int6_n(1'b1), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata,
-            .ide_wait(1'b0), .ide_irq, .fd_connected({second_drive, 1'b1}), .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req),
+            .ide_wait(1'b0), .ide_irq, .fd_connected({second_drive, !CD32}), .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req),
             .fd_we(drive_we), .fd_addr(drive_addr), .fd_wdata(drive_wdata), .fd_ack(drive_ack), .fd_rdata(drive_rdata),
             .fd_writing(drive_writing), .fd_led(),
             .rgb, .hsync_n(), .vsync_n(), .csync_n(), .hblank(), .vblank(), .long_field(), .video_x, .video_y,
             .audio_l(audio_left), .audio_r(audio_right), .power_led(),
             .key_valid, .key_code, .key_up, .key_ready, .caps_led(), .joy0_n, .joy1_n, .fire0_n, .fire1_n,
             .mid_n(2'b11), .pot_pos(no_paddles),
+            .cd_disc, .cd_first, .cd_last, .cd_toc_track, .cd_toc_data, .cd_read_start, .cd_read_stop, .cd_read_from,
+            .cd_word_valid, .cd_word, .cd_word_take, .cd_read_error, .cd_led(),
+            .nv_we(1'b0), .nv_addr(10'd0), .nv_wdata(8'd0), .nv_rdata(), .nv_idle(), .nv_changed(),
+            .pad_fitted({1'b1, pad_in_port0}), .pad0, .pad1,
             .ser_rxd(1'b1), .ser_dsr_n(1'b1), .ser_cts_n(1'b1), .ser_cd_n(1'b1), .ser_txd(), .ser_rts_n(),
             .ser_dtr_n(), .par_i(8'hFF), .par_o(), .par_oe(), .par_strobe_n(), .par_ack_n(1'b1), .par_busy(1'b1),
             .par_pout(1'b1), .par_sel(1'b1), .par_busy_o(), .par_pout_o(), .par_sel_o(),
@@ -287,52 +306,79 @@ module fes_amiga_core
             .cs_n(sdram_cs_n), .ras_n(sdram_ras_n), .cas_n(sdram_cas_n), .we_n(sdram_we_n), .ba(sdram_ba),
             .dqm(sdram_dqm), .a(sdram_a), .dq_o(sdram_dq_o), .dq_oe(sdram_dq_oe), .dq_i(sdram_dq_i));
         assign sdram_clk = ~mem_clk;
+        if (CD32) begin : cd32
+            logic cd_busy;
+            amiga_cd_link link (
+                .clk, .rst(!memory_reset_n), .ready(cd_fitted), .busy(cd_busy), .disc(cd_disc), .first_track(cd_first),
+                .last_track(cd_last), .toc_track(cd_toc_track), .toc_data(cd_toc_data), .read_start(cd_read_start),
+                .read_stop(cd_read_stop), .read_from(cd_read_from), .word_valid(cd_word_valid), .word(cd_word),
+                .word_take(cd_word_take), .read_error(cd_read_error), .req(window_req), .we(window_we),
+                .addr(window_addr), .be(window_be), .wdata(window_wdata), .done(window_done), .rdata(window_rdata));
+            amiga_cd_unit unit (
+                .clk, .rst(!memory_reset_n), .request(storage_request), .opcode(storage_opcode), .index(storage_index),
+                .argument(storage_argument), .response_valid(storage_response_valid),
+                .response_error(storage_response_error), .response_data(storage_response_data),
+                .ready(cd_fitted), .busy(cd_busy));
+        end else begin : no_cd
+            assign cd_fitted = 1'b0;
+            assign {cd_disc, cd_first, cd_last, cd_toc_data, cd_word_valid, cd_word, cd_read_error} = '0;
+        end
         wire unused = &{1'b0, cpu_addr[31:24]};
     end
     assign sdram_cke = 1'b1;
 
-    amiga_input inputs (
+    amiga_input #(.CD32(CD32)) inputs (
         .clk, .rst(machine_reset), .keys(keyboard), .pads, .mouse_valid, .mouse_dx, .mouse_dy, .mouse_buttons,
-        .key_valid, .key_up, .key_code, .key_ready, .joy0_n, .joy1_n, .fire0_n, .fire1_n);
+        .key_valid, .key_up, .key_code, .key_ready, .joy0_n, .joy1_n, .fire0_n, .fire1_n,
+        .pad_in_port0, .pad0, .pad1);
     amiga_picture #(.NTSC(NTSC)) picture (
         .clk, .rst(machine_reset), .phase0(phase[0]), .rgb, .video_x, .video_y,
         .line_we(cap_line_we), .line_y(cap_line_y), .line_beat(cap_line_beat), .line_data(cap_line_data),
         .frame_done(cap_frame_done), .frame_width(cap_frame_width), .frame_height(cap_frame_height),
         .frame_beats(cap_frame_beats));
 
-    logic        hard_req, hard_we, hard_done, hard_error, hard_fenced, hard_busy, hard_written;
-    logic [27:0] hard_lba;
-    logic [7:0]  sector_addr;
-    logic        sector_we;
-    logic [15:0] sector_wdata, sector_rdata;
-    logic        verify_ok;
-    logic [31:0] sectors, crc [2];
-    logic [15:0] cylinders;
-    logic [4:0]  heads;
-    logic [5:0]  spt;
-    logic [1:0]  protect;
-    ata_drive hard_disk (
-        .clk, .rst(expansion_reset), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata, .ide_irq, .led(),
-        .present(present[0]), .sectors, .cylinders, .heads, .spt, .disk_req(hard_req), .disk_we(hard_we),
-        .disk_lba(hard_lba), .disk_done(hard_done), .disk_error(hard_error), .buf_addr(sector_addr),
-        .buf_we(sector_we), .buf_wdata(sector_wdata), .buf_rdata(sector_rdata), .frozen(frozen[0]),
-        .fenced(hard_fenced));
+    // Disks. A CD32 has only its CD, above. ----------------------------------------
+    if (!CD32) begin : disk
+        logic        hard_req, hard_we, hard_done, hard_error, hard_fenced, hard_busy, hard_written;
+        logic [27:0] hard_lba;
+        logic [7:0]  sector_addr;
+        logic        sector_we;
+        logic [15:0] sector_wdata, sector_rdata;
+        logic [2:0]  verify, verify_done, frozen;
+        logic        verify_ok;
+        logic [31:0] sectors, crc [2];
+        logic [15:0] cylinders;
+        logic [4:0]  heads;
+        logic [5:0]  spt;
+        logic [1:0]  protect;
+        ata_drive hard_disk (
+            .clk, .rst(expansion_reset), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata, .ide_irq, .led(),
+            .present(present[0]), .sectors, .cylinders, .heads, .spt, .disk_req(hard_req), .disk_we(hard_we),
+            .disk_lba(hard_lba), .disk_done(hard_done), .disk_error(hard_error), .buf_addr(sector_addr),
+            .buf_we(sector_we), .buf_wdata(sector_wdata), .buf_rdata(sector_rdata), .frozen(frozen[0]),
+            .fenced(hard_fenced));
 
-    // Disks. -----------------------------------------------------------------------
-    assign drive_in      = present[2:1];
-    assign drive_protect = protect | frozen[2:1];
-    amiga_disks disks (
-        .clk, .rst(!memory_reset_n), .request(storage_request), .opcode(storage_opcode), .index(storage_index),
-        .argument(storage_argument), .response_valid(storage_response_valid),
-        .response_error(storage_response_error), .response_data(storage_response_data), .held(exec_reset),
-        .present, .sectors, .cylinders, .heads, .spt, .protect, .verify, .crc, .verify_done, .verify_ok, .frozen,
-        .fenced({~drive_writing, hard_fenced}), .busy({drive_req & drive_we, hard_busy}),
-        .written({drive_ack & drive_we, hard_written}));
-    amiga_disk_link link (
-        .clk, .rst(!memory_reset_n), .verify, .crc, .verify_done, .verify_ok, .hard_busy, .hard_written,
-        .disk_req(hard_req), .disk_we(hard_we), .disk_lba(hard_lba), .disk_done(hard_done), .disk_error(hard_error),
-        .buf_addr(sector_addr), .buf_we(sector_we), .buf_wdata(sector_wdata), .buf_rdata(sector_rdata),
-        .drive_req, .drive_we, .drive_addr, .drive_wdata, .drive_ack, .drive_rdata,
-        .req(window_req), .we(window_we), .addr(window_addr), .be(window_be), .wdata(window_wdata),
-        .done(window_done), .rdata(window_rdata));
+        assign drive_in      = present[2:1];
+        assign drive_protect = protect | frozen[2:1];
+        amiga_disks disks (
+            .clk, .rst(!memory_reset_n), .request(storage_request), .opcode(storage_opcode), .index(storage_index),
+            .argument(storage_argument), .response_valid(storage_response_valid),
+            .response_error(storage_response_error), .response_data(storage_response_data), .held(exec_reset),
+            .present, .sectors, .cylinders, .heads, .spt, .protect, .verify, .crc, .verify_done, .verify_ok, .frozen,
+            .fenced({~drive_writing, hard_fenced}), .busy({drive_req & drive_we, hard_busy}),
+            .written({drive_ack & drive_we, hard_written}));
+        amiga_disk_link link (
+            .clk, .rst(!memory_reset_n), .verify, .crc, .verify_done, .verify_ok, .hard_busy, .hard_written,
+            .disk_req(hard_req), .disk_we(hard_we), .disk_lba(hard_lba), .disk_done(hard_done), .disk_error(hard_error),
+            .buf_addr(sector_addr), .buf_we(sector_we), .buf_wdata(sector_wdata), .buf_rdata(sector_rdata),
+            .drive_req, .drive_we, .drive_addr, .drive_wdata, .drive_ack, .drive_rdata,
+            .req(window_req), .we(window_we), .addr(window_addr), .be(window_be), .wdata(window_wdata),
+            .done(window_done), .rdata(window_rdata));
+    end else begin : no_disk
+        assign {present, drive_in, drive_protect, drive_ack, drive_rdata, ide_irq} = '0;
+        assign ide_rdata = 16'h7FFF;
+        wire unused_disk = &{1'b0, ide_rd, ide_wr, ide_cs_n, ide_addr, ide_wdata, drive_req, drive_we, drive_writing,
+            drive_addr[0], drive_addr[1], drive_wdata[0], drive_wdata[1], expansion_reset};
+    end
+    wire unused_fitted = cd_fitted;
 endmodule
