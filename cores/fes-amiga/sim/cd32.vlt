@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What cd32_tb.cpp looks at inside the machine.
+`verilator_config
+public_flat_rd -module "cd32_drive" -var "run"
+public_flat_rd -module "cd32_drive" -var "cmd"
+public_flat_rd -module "cd32_drive" -var "out_at"
+public_flat_rd -module "cd32_drive" -var "out_len"
+public_flat_rd -module "cd32_drive" -var "rx_valid"
+public_flat_rd -module "cd32_drive" -var "rx_ready"
+public_flat_rd -module "cd32_drive" -var "rx_data"
+public_flat_rd -module "eeprom_24c08" -var "mem"

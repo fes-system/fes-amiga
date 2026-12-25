@@ -8,6 +8,8 @@
 #              one with fast RAM and a hard disk, and on an A600 with a hard disk (machine_tb.cpp)
 #   a1200      Lisa against a model (lisa_tb.cpp), and random AGA pictures on the whole
 #              A1200 with the FES 68EC020 (a1200_scenes.cpp)
+#   cd32       Akiko, the drive, the save memory and the pad against models (cd32_chips_tb.cpp)
+#   boot-cd32  the CD32 with its two ROMs and a disc (cd32_tb.cpp)
 #   boot       a 512 KB Kickstart on the A1200: make boot ROM=<file> (a1200_tb.cpp)
 #   vats       the test disks of vAmigaTS against the vAmiga emulator's pictures (vats.py), on an
 #              A500, one with an ECS Agnus and an A500+:
@@ -33,8 +35,8 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
-.PHONY: test lint chips ata machine a1200 lisa scenes boot vats clean
-test: lint chips ata machine a1200
+.PHONY: test lint chips ata machine a1200 cd32 lisa scenes boot boot-cd32 vats clean
+test: lint chips ata machine a1200 cd32
 a1200: lisa scenes
 
 lint:
@@ -42,6 +44,7 @@ lint:
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module ata_drive $(RTL)/ata_drive.sv
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module zorro $(RTL)/zorro.sv $(RTL)/disk_rom.sv
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_machine $(CHIPS)
+	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_machine "-GCD32=1'b1" $(CHIPS)
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_fast_ram $(RTL)/a1200_fast_ram.sv
 
 $(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bus.h models.h
@@ -75,8 +78,8 @@ $(BUILD)/machine/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv machine_tb.cpp b
 		$(abspath machine_tb.cpp) > $(BUILD)/machine.log || { tail -40 $(BUILD)/machine.log; exit 1; }
 
 machine: $(BUILD)/machine/Va500_sim_top
-	@for run in '--expect 3c5cd8ba' '--ntsc --fast 8 --hdf noise --expect 6cc703cf' \
-			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect a3519e6a'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
+	@for run in '--expect 3b51e80d' '--ntsc --fast 8 --hdf noise --expect 5e63a184' \
+			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect a45caedd'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
 		| xargs -P $(JOBS) -L 1 $<
 
 # The A1200. Lisa alone against a model and beside Denise, then random scenes with
@@ -103,6 +106,24 @@ $(BUILD)/scenes/Va1200_sim_top $(BUILD)/boot/Va1200_sim_top: $(CHIPS) $(CPU020) 
 
 scenes: $(BUILD)/scenes/Va1200_sim_top
 	@for seed in 1 2 3 4; do echo "--seed $$seed --count $(A1200_SCENES)"; done | xargs -P $(JOBS) -L 1 $<
+
+# What a CD32 has beside an A1200, against models.
+cd32: $(BUILD)/cd32_chips/Vcd32_chips_top
+	@for seed in 1 2 3 4; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
+$(BUILD)/cd32_chips/Vcd32_chips_top: $(addprefix $(RTL)/,akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv) cd32_chips_top.sv cd32_chips_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) --cc --exe --build -j $(JOBS) -O3 $(WARNINGS) --x-assign unique --x-initial unique \
+		-CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2" --top-module cd32_chips_top --Mdir $(@D) \
+		$(filter %.sv, $^) $(abspath cd32_chips_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+# The CD32: the same top with its other half. boot-cd32 needs its two ROMs, and takes a disc.
+$(BUILD)/cd32/Va1200_sim_top: $(CHIPS) $(CPU020) a1200_sim_top.sv cd32.vlt cd32_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(subst a500_sim_top,a1200_sim_top,$(SIMFLAGS)) "-GCD32=1'b1" --Mdir $(@D) cd32.vlt $(A1200_RTL) $(CPU020) \
+		a1200_sim_top.sv $(abspath cd32_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+boot-cd32: $(BUILD)/cd32/Va1200_sim_top
+	$< --rom $(ROM) --ext $(EXT) $(if $(DISC),--disc $(DISC)) --frames 400 --picture $(BUILD)/cd32.ppm
 
 boot: $(BUILD)/boot/Va1200_sim_top
 	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot.ppm

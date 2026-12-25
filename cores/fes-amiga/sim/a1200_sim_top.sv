@@ -4,7 +4,9 @@
 // which the contract says it is valid.
 module a1200_sim_top
     import amiga_pkg::*;
-(
+#(
+    parameter bit CD32 = 1'b0             // with the extension ROM in the upper half of rom
+) (
     input  logic        clk, rst, ntsc,
     input  logic        fast_ram,                // 4 MiB in the trapdoor
     output logic [2:0]  phase,
@@ -36,6 +38,25 @@ module a1200_sim_top
     input  logic [3:0]  joy0_n, joy1_n,
     input  logic [1:0]  fire0_n, fire1_n,
     output logic        ser_txd,
+    // The CD32's disc, save memory and pads: a bench's too.
+    input  logic        cd_disc,
+    input  logic [6:0]  cd_first, cd_last,
+    output logic [6:0]  cd_toc_track,
+    input  logic [23:0] cd_toc_data,
+    output logic        cd_read_start, cd_read_stop,
+    output logic [19:0] cd_read_from,
+    input  logic        cd_word_valid,
+    input  logic [31:0] cd_word,
+    output logic        cd_word_take,
+    input  logic        cd_read_error,
+    output logic        cd_led,
+    input  logic        nv_we,
+    input  logic [9:0]  nv_addr,
+    input  logic [7:0]  nv_wdata,
+    output logic [7:0]  nv_rdata,
+    output logic        nv_idle, nv_changed,
+    input  logic [1:0]  pad_fitted,
+    input  logic [6:0]  pad0, pad1,
     // For tests: the processor's bus and Alice's slots.
     output logic [23:0] o_addr,
     output logic        o_as_n, o_rw, o_halted,
@@ -110,15 +131,17 @@ module a1200_sim_top
     logic [18:0] fda [1];
     logic [15:0] fdw [1];
     assign fd_addr = fda[0]; assign fd_wdata = fdw[0];
-    a1200_machine machine (.clk, .rst, .ntsc, .ext_rom(1'b0), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
+    a1200_machine #(.CD32(CD32)) machine (.clk, .rst, .ntsc, .ext_rom(CD32), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
         .cpu_reset_in_n(reset_in_n), .cpu_reset_out(reset_out), .cpu_addr(addr[23:0]), .cpu_as_n(as_n), .cpu_rw(rw), .cpu_fc(fc),
         .cpu_siz(siz), .cpu_dout(dout), .cpu_din(din), .cpu_dsack_n(dsack_n), .cpu_berr_n(berr_n), .cpu_avec_n(avec_n),
         .cpu_ipl_n(ipl_n), .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr, .rom_valid, .rom_rdata,
         .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n(1'b1), .exp_int6_n(1'b1),
         .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata, .ide_wait(1'b0), .ide_irq,
-        .fd_connected(1'b1), .fd_disk_in, .fd_protect, .fd_req, .fd_we, .fd_addr(fda), .fd_wdata(fdw), .fd_ack, .fd_rdata, .fd_writing(), .fd_led(),
+        .fd_connected(!CD32 || fd_disk_in), .fd_disk_in, .fd_protect, .fd_req, .fd_we, .fd_addr(fda), .fd_wdata(fdw), .fd_ack, .fd_rdata, .fd_writing(), .fd_led(),
         .rgb, .hsync_n, .vsync_n, .csync_n(), .hblank, .vblank, .long_field(), .video_x, .video_y, .audio_l, .audio_r, .power_led,
         .key_valid, .key_code, .key_up, .key_ready, .caps_led(), .joy0_n, .joy1_n, .fire0_n, .fire1_n, .mid_n(2'b11), .pot_pos(pots),
+        .cd_disc, .cd_first, .cd_last, .cd_toc_track, .cd_toc_data, .cd_read_start, .cd_read_stop, .cd_read_from, .cd_word_valid, .cd_word,
+        .cd_word_take, .cd_read_error, .cd_led, .nv_we, .nv_addr, .nv_wdata, .nv_rdata, .nv_idle, .nv_changed, .pad_fitted, .pad0, .pad1,
         .ser_rxd(1'b1), .ser_dsr_n(1'b1), .ser_cts_n(1'b1), .ser_cd_n(1'b1), .ser_txd, .ser_rts_n(), .ser_dtr_n(), .par_i(8'hFF),
         .par_o(), .par_oe(), .par_strobe_n(), .par_ack_n(1'b1), .par_busy(1'b1), .par_pout(1'b1), .par_sel(1'b1),
         .par_busy_o(), .par_pout_o(), .par_sel_o(), .dbg_owner, .dbg_hpos, .dbg_rga, .dbg_rga_we, .dbg_cdb);

@@ -21,13 +21,15 @@ SDC = LOCAL + "amiga-clocks.sdc"
 MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC",
           "a500plus-pal": "FES_AMIGA_500PLUS", "a500plus-ntsc": "FES_AMIGA_500PLUS_NTSC",
           "a600-pal": "FES_AMIGA_600", "a600-ntsc": "FES_AMIGA_600_NTSC",
-          "a1200-pal": "FES_AMIGA_1200", "a1200-ntsc": "FES_AMIGA_1200_NTSC"}
+          "a1200-pal": "FES_AMIGA_1200", "a1200-ntsc": "FES_AMIGA_1200_NTSC",
+          "cd32-pal": "FES_AMIGA_CD32", "cd32-ntsc": "FES_AMIGA_CD32_NTSC"}
 WINDOW = True
 MINIMAL_SCANOUT = True
 STEREO_AUDIO = True
 # The Kickstart image that the upload endpoint takes: 1.2 or 1.3, or the core's own diagnostic, and
-# 2.04, 2.05 or 3.1 for the A500+ and the A600, 3.0 or 3.1 for the A1200.
-FIRMWARE_BYTES = {model: 262144 if model.startswith("a500-") else 524288 for model in MODELS}
+# 2.04, 2.05 or 3.1 for the A500+ and the A600, 3.0 or 3.1 for the A1200, and the CD32's 3.1 with
+# its extended ROM after it.
+FIRMWARE_BYTES = {model: {"a500": 262144, "cd32": 1048576}.get(model.split("-")[0], 524288) for model in MODELS}
 # The reset register of the whole machine: without copies its fan-out trips the sign-off's Design
 # Assistant rule TMC-20602, as the Atari ST's did.
 ASSIGNMENTS = (("MAX_FANOUT", "256", "core|machine_reset"),)
@@ -40,14 +42,17 @@ CORE_FILES = ("cpu68000/m68000_pkg.sv", "cpu68000/m68000_ucode.sv", "cpu68000/m6
               "cpu68020/m68020_fetch.sv", "cpu68020/m68020.sv", "amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "lisa.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
               "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",
-              "ata_drive.sv", "disk_rom.sv", "zorro.sv", "a1200_machine.sv", "a1200_fast_ram.sv")
+              "ata_drive.sv", "disk_rom.sv", "zorro.sv", "akiko.sv", "cd32_drive.sv", "eeprom_24c08.sv", "cd32_pad.sv",
+              "a1200_machine.sv", "a1200_fast_ram.sv")
 BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "a1200_sdram.sv", "amiga_firmware.sv", "amiga_picture.sv",
-               "amiga_input.sv", "amiga_disks.sv", "amiga_disk_link.sv", "amiga_window.sv", "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
+               "amiga_input.sv", "amiga_disks.sv", "amiga_disk_link.sv", "amiga_window.sv", "amiga_cd_link.sv", "amiga_cd_unit.sv",
+               "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
                "fes_de25_amiga_standard_hw.tcl")
 SHARED_FILES = ("fes_de25_hps_window_capture.v", "fes_de25_hps_window_control.v",
                 "fes_de25_raw_capture_dyn.v", "fes_de25_pcm_capture.v",
                 "generated/fes_de25_hps_window.vh")
 ATA_PAGED = BOARD + "pc386/generated/fes_de25_ata_paged.vh"
+ATAPI_CD = "sources/misteross/cores/fes-common/generated/fes_pc386_atapi_cd.vh"
 WINDOW_GUARD = "sources/misteross/cores/fes-common/rtl/fes_hps_ddr_guard.v"
 COMPUTER = BOARD + "zx81-hps/fes_de25_computer.v"
 
@@ -65,7 +70,7 @@ SOURCES = ({LOCAL + name for name in (*BOARD_FILES, "amiga-clocks.sdc", "signoff
                                       "model_clocks.py", "build.py")} |
            {LOCAL + clock["pll_ip"] for clock in CLOCKS.MODEL_CLOCKS.values()} |
            {CORE + name for name in CORE_FILES} |
-           {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {ATA_PAGED, WINDOW_GUARD, COMPUTER})
+           {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {ATA_PAGED, ATAPI_CD, WINDOW_GUARD, COMPUTER})
 
 
 def model_clock(model=None):
@@ -126,6 +131,7 @@ def component_files(sources, model=None):
     files.update({name: sources[BOARD + "shared-rtl/" + name] for name in SHARED_FILES})
     files["fes_hps_ddr_guard.v"] = sources[WINDOW_GUARD]
     files["generated/fes_de25_ata_paged.vh"] = sources[ATA_PAGED]
+    files["generated/fes_pc386_atapi_cd.vh"] = sources[ATAPI_CD]
     files["fes_de25_computer_transport.v"], record = transport(sources[COMPUTER])
     if model_clock(model)["sdram_clocks"]:
         name = COMPONENT + "_hw.tcl"

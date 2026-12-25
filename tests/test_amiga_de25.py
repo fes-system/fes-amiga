@@ -24,7 +24,8 @@ AMIGA = FES / 'amiga'
 MODELS = {'a500-pal': 'fes.amiga', 'a500-ntsc': 'fes.amiga-ntsc',
           'a500plus-pal': 'fes.amiga-500plus', 'a500plus-ntsc': 'fes.amiga-500plus-ntsc',
           'a600-pal': 'fes.amiga-600', 'a600-ntsc': 'fes.amiga-600-ntsc',
-          'a1200-pal': 'fes.amiga-1200', 'a1200-ntsc': 'fes.amiga-1200-ntsc'}
+          'a1200-pal': 'fes.amiga-1200', 'a1200-ntsc': 'fes.amiga-1200-ntsc',
+          'cd32-pal': 'fes.amiga-cd32', 'cd32-ntsc': 'fes.amiga-cd32-ntsc'}
 
 
 def load(path):
@@ -67,7 +68,7 @@ class Component(unittest.TestCase):
                 self.assertLess(order.index(package.decode() + '.sv'), order.index(name), name)
         self.assertGreater(used, 10)
 
-    def test_only_an_a1200_has_a_clock_for_its_memory(self):
+    def test_only_aga_machines_have_a_clock_for_its_memory(self):
         files, _, _ = self.build.board.component_files(self.build, self.build.board.capture(self.build), model='a1200-pal')
         port = 'sdram_mem_clk mem_clk Input 1'
         self.assertEqual(files['fes_de25_amiga_standard_hw.tcl'].decode().count(port), 1)
@@ -124,10 +125,11 @@ class Clocks(unittest.TestCase):
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             vco = Fraction(self.clocks.REFERENCE_HZ * entry['m'], entry['n'])
             # The A1200's third clock, exactly three times the machine's, costs accuracy.
-            speed, audio = {'a1200-pal': (80, 230), 'a1200-ntsc': (340, 920)}.get(model, (10, 400))
+            aga = model.startswith(('a1200-', 'cd32-'))
+            speed, audio = {'pal': (80, 230), 'ntsc': (340, 920)}[model.split('-')[1]] if aga else (10, 400)
             self.assertLess(abs(vco / entry['c0'] / self.AMIGA_HZ[model.split('-')[1]] - 1), Fraction(speed, 1_000_000), model)
             self.assertLess(abs(vco / entry['c1'] / 12_288_000 - 1), Fraction(audio, 1_000_000), model)
-            self.assertEqual(entry.get('c2'), entry['c0'] // 3 if model.startswith('a1200-') else None)
+            self.assertEqual(entry.get('c2'), entry['c0'] // 3 if aga else None)
             # Between the VCOs that FES's reviewed DE25 PLLs have.
             self.assertTrue(2_400_000_000 <= vco <= 4_300_000_000, model)
 
@@ -137,8 +139,8 @@ class Clocks(unittest.TestCase):
         three_clocks = (FES / 'ramtest_managed/machine_pll_sdram100c3.ip').read_text()
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             path = AMIGA / entry['pll_ip']
-            a1200 = model.startswith('a1200-')
-            self.assertEqual(path.name, 'machine_pll_%s.ip' % (model.replace('-', '_') if a1200 else model.split('-')[1]))
+            a1200 = model.startswith(('a1200-', 'cd32-'))
+            self.assertEqual(path.name, 'machine_pll_%s%s.ip' % ('a1200_' if a1200 else '', model.split('-')[1]))
             self.assertEqual(sha256(path), entry['pll_ip_sha256'])
             clock = self.build.model_clock(model)
             parameters = self.build.board.machine_pll(self.build, display, path.read_bytes(), model)
@@ -236,8 +238,8 @@ class Package(unittest.TestCase):
     INTERFACES = {
         'fes.video.fixed-720p60', 'fes.keyboard.hid', 'fes.gamepad.ports', 'fes.audio.pcm-s16-stereo-48k',
         'fes.video.session-display', 'fes.fabric.video.display-plane', 'fes.mouse.relative', 'fes.memory.hps-ddr',
-        'fes.media.ata-disk', 'fes.fabric.de25-ata-paged', 'fes.media.pc-floppy', 'fes.media.pc-floppy-adf',
         'fes.capture.de25-native', 'fes.fabric.firmware-upload', 'fes.fabric.de25-hps-window', 'fes.fabric.de25-scanout'}
+    DISKS = {'fes.media.ata-disk', 'fes.fabric.de25-ata-paged', 'fes.media.pc-floppy', 'fes.media.pc-floppy-adf'}
 
     @classmethod
     def setUpClass(cls):
@@ -283,19 +285,21 @@ class Package(unittest.TestCase):
             identities.add(build_identity(record))
             parameters = json.loads(record)['parameters']
             self.assertEqual((parameters['core_id'], parameters['model']), (core_id, model))
-            firmware = 262144 if model.startswith('a500-') else 524288
+            machine = model.split('-')[0]
+            firmware = {'a500': 262144, 'cd32': 1048576}.get(machine, 524288)
             self.assertEqual(parameters['firmware_bytes'], firmware)
             self.assertEqual(parameters['firmware_delivery'], 'gp-firmware-upload-v1')
             self.assertEqual(parameters['guest_memory'], 'hps-window')
             self.assertEqual(parameters['machine_clock_hz'],
-                             {'a1200-pal': 28373016, 'a1200-ntsc': 28645833}.get(model) or
-                             {'pal': 28375000, 'ntsc': 28636364}[model.split('-')[1]])
+                             ({'pal': 28373016, 'ntsc': 28645833} if machine in ('a1200', 'cd32') else
+                              {'pal': 28375000, 'ntsc': 28636364})[model.split('-')[1]])
             manifest = tomllib.loads(producer.manifest(record, self.payload, root=self.root).decode())
             self.assertEqual(manifest['core']['id'], core_id)
             # One producer makes every model, so the name is the family's.
             self.assertEqual(manifest['core']['name'], 'Amiga')
             self.assertEqual(manifest['abi'], {'id': 'fes.computer', 'major': 1, 'minor': 1})
-            self.assertEqual({item['id'] for item in manifest['interfaces']}, self.INTERFACES)
+            self.assertEqual({item['id'] for item in manifest['interfaces']},
+                             self.INTERFACES | ({'fes.media.atapi-cd'} if machine == 'cd32' else self.DISKS))
             self.assertEqual(manifest['source']['license'], 'GPL-3.0-or-later')
             self.assertEqual(json.loads(producer.MACHINE.rom_map(record, self.payload))['source_size'], firmware)
         self.assertEqual(len(identities), len(MODELS))

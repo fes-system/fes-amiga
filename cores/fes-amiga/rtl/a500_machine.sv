@@ -212,7 +212,7 @@ module a500_machine
         .reg_dout(paula_dout), .dmaen, .dmacon_low, .dmal, .dsk_take, .dsk_word, .int_vertb, .int_blit,
         .line_start, .int2_n(int2_n && exp_int2_n && gayle_int2_n), .int6_n(int6_n && exp_int6_n),
         .ipl_n(cpu_ipl_n), .dsk_rd_n, .dsk_wd, .dsk_wg, .rxd(ser_rxd), .txd(ser_txd),
-        .pot_btn_n({fire1_n[1], mid_n[1], fire0_n[1], mid_n[0]}), .pot_pos, .audio_l(pa_l), .audio_r(pa_r));
+        .pot_btn_n({fire1_n[1], mid_n[1], fire0_n[1], mid_n[0]}), .pot_pos, .pot_low(), .audio_l(pa_l), .audio_r(pa_r));
     a500_audio audio_i (.clk, .rst, .cck_end, .led_filter(power_led), .in_l(pa_l), .in_r(pa_r),
         .out_l(audio_l), .out_r(audio_r));
 

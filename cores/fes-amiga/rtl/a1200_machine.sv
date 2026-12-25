@@ -15,10 +15,16 @@
 //   E80000-EFFFFF  Zorro II configuration space, for the trapdoor
 //   F80000-FFFFFF  Kickstart, 32 bits
 // Everything else ends at once and reads as ones.
+//
+// CD32 makes it that machine: Akiko (akiko.sv) at B80000-B87FFF instead of Gayle, with
+// the drive's controller, the save memory and pads behind it, and CIA A's overlay
+// line, once it has let go of the ROM, mutes the disc's sound.
 module a1200_machine
     import amiga_pkg::*;
 #(
-    parameter int DRIVES = 1              // 1 to 4; DF0 is the internal drive
+    parameter int DRIVES = 1,             // 1 to 4; DF0 is the internal drive
+    parameter bit CD32 = 1'b0,
+    parameter int CLOCK_HZ = 28_375_160   // for the disc
 ) (
     input  logic        clk, rst,         // rst: power-on or host reset
     input  logic        ntsc,
@@ -100,6 +106,28 @@ module a1200_machine
     input  logic [1:0]  mid_n,             // third button of each port
     input  logic [7:0]  pot_pos [4],
 
+    // The CD32's own: the disc (cd32_drive.sv), the save memory's other side
+    // (eeprom_24c08.sv) and the pads' buttons (cd32_pad.sv), for a pad that is there
+    // instead of a joystick.
+    input  logic        cd_disc,
+    input  logic [6:0]  cd_first, cd_last,
+    output logic [6:0]  cd_toc_track,
+    input  logic [23:0] cd_toc_data,
+    output logic        cd_read_start, cd_read_stop,
+    output logic [19:0] cd_read_from,
+    input  logic        cd_word_valid,
+    input  logic [31:0] cd_word,
+    output logic        cd_word_take,
+    input  logic        cd_read_error,
+    output logic        cd_led,
+    input  logic        nv_we,
+    input  logic [9:0]  nv_addr,
+    input  logic [7:0]  nv_wdata,
+    output logic [7:0]  nv_rdata,
+    output logic        nv_idle, nv_changed,
+    input  logic [1:0]  pad_fitted,
+    input  logic [6:0]  pad0, pad1,
+
     // Serial and parallel ports.
     input  logic        ser_rxd, ser_dsr_n, ser_cts_n, ser_cd_n,
     output logic        ser_txd, ser_rts_n, ser_dtr_n,
@@ -144,7 +172,8 @@ module a1200_machine
     wire is_cia   = cpu_addr[23:16] == 8'hBF;
     wire is_ide   = cpu_addr[23:15] == {8'hDA, 1'b0};
     wire is_id    = cpu_addr[23:12] == 12'hDE1;
-    wire is_gayle = cpu_addr[23:16] == 8'hDA || is_id;
+    wire is_gayle = !CD32 && (cpu_addr[23:16] == 8'hDA || is_id);
+    wire is_akiko = CD32 && cpu_addr[23:15] == {8'hB8, 1'b0};
     wire is_ext   = ext_rom && cpu_addr[23:19] == 5'b11100;
     wire is_rom   = cpu_addr[23:19] == 5'b11111 || is_ext || (low_2m && ovl);
     wire is_exp   = exp_sel && (!low_2m && (!cpu_addr[23] || cpu_addr[23:21] == 3'b100) || cpu_addr[23:19] == 5'b11101);
@@ -153,13 +182,30 @@ module a1200_machine
 
     // A cycle for chip RAM or a register is offered to Alice until it gets a slot.
     // The request is sampled at the end of a slot and competes for the next one.
-    logic chip_req, chip_done;
+    // Akiko's DMA takes the processor's place for a slot, and they take turns.
+    logic chip_req, chip_done, slot_req, slot_grant, dma_req, dma_we;
+    logic dma_turn, dma_slot;             // the slot to come is Akiko's; so is this one
+    logic [20:2] dma_addr;
+    logic [31:0] dma_wdata;
+    logic [3:0]  dma_be;
+    wire  cpu_wants = start && (is_chip || is_reg) && !chip_done && !chip_grant;
+    wire  dma_grant = slot_grant && dma_slot;
+    assign chip_grant = slot_grant && !dma_slot;
+    assign slot_req   = chip_req || dma_turn;
     always_ff @(posedge clk)
-        if (chip_rst) begin chip_req <= 1'b0; chip_done <= 1'b0; end
+        if (chip_rst) {chip_req, chip_done, dma_turn, dma_slot} <= '0;
         else begin
-            if (cck_end) chip_req <= start && (is_chip || is_reg) && !chip_done && !chip_grant;
+            if (cck_end) begin
+                dma_turn <= dma_req && !dma_grant && (dma_turn || !cpu_wants || chip_grant);
+                chip_req <= cpu_wants;
+            end
+            if (phase == 3'd0) dma_slot <= dma_turn;
             if (cpu_as_n) chip_done <= 1'b0; else if (chip_grant) chip_done <= 1'b1;
         end
+    wire         bus_reg   = is_reg && !dma_turn;
+    wire         bus_we    = dma_turn ? dma_we : !cpu_rw;
+    wire  [31:0] bus_wdata = dma_slot ? dma_wdata : cpu_dout;
+    wire  [20:1] bus_addr  = dma_turn ? {dma_addr, 1'b0} : cpu_addr[20:1];
 
     // How each cycle ends. The processor takes the data two clocks after it has seen
     // DSACK, at the end of an even phase; a slot's data is there from phase 5.
@@ -202,8 +248,8 @@ module a1200_machine
     logic        int_vertb, int_blit, dmaen, line_start, frame_start, dmal, color_read;
     logic [4:0]  dmacon_low;
     logic        beam_hsync_n, beam_vsync_n, beam_csync_n, beam_hblank, beam_vblank;
-    agnus alice (.clk, .rst(chip_rst), .phase, .ntsc, .chipset(AGA), .chip_mask(2'b11), .cpu_req(chip_req), .cpu_is_reg(is_reg),
-        .cpu_we(!cpu_rw), .cpu_be(2'b11), .cpu_addr({1'b0, cpu_addr[20:1]}), .cpu_grant(chip_grant),
+    agnus alice (.clk, .rst(chip_rst), .phase, .ntsc, .chipset(AGA), .chip_mask(2'b11), .cpu_req(slot_req), .cpu_is_reg(bus_reg),
+        .cpu_we(bus_we), .cpu_be(2'b11), .cpu_addr({1'b0, bus_addr}), .cpu_grant(slot_grant),
         .dmal, .rga, .rga_we, .rga_dma, .mem_req, .mem_cyc, .mem_we, .mem_be, .mem_addr, .mem_words, .blt_dout,
         .blt_drive, .dsk_take, .dsk_drive, .cdb, .reg_dout(agnus_dout), .hpos, .vpos, .int_vertb, .int_blit,
         .dma_aud_dsk_en(dmaen), .dmacon_low, .hsync_n(beam_hsync_n), .vsync_n(beam_vsync_n),
@@ -225,7 +271,7 @@ module a1200_machine
         if (blt_drive)                             cdb = blt_dout;
         else if (dsk_drive)                        cdb = dsk_word;
         else if (mem_cyc && !mem_we)               cdb = ram_word;
-        else if (chip_grant && !cpu_rw)            cdb = cpu_dout[31:16];
+        else if (slot_grant && (dma_slot ? dma_we : !cpu_rw)) cdb = bus_wdata[31:16];
         else if (cpu_reg_read && reg_readable)     cdb = agnus_dout | lisa_dout | paula_dout;
         else                                       cdb = cdb_hold;
     end
@@ -235,8 +281,8 @@ module a1200_machine
     assign ram_req   = mem_req;
     assign ram_we    = mem_we;
     assign ram_addr  = mem_addr[20:3];
-    assign ram_wdata = chip_grant ? {2{cpu_dout}} : {4{cdb}};
-    assign ram_be    = chip_grant ? {cpu_be, 4'b0000} >> {mem_addr[2], 2'b00} : {mem_be, 6'b000000} >> {mem_addr[2:1], 1'b0};
+    assign ram_wdata = slot_grant ? {2{bus_wdata}} : {4{cdb}};
+    assign ram_be    = slot_grant ? {dma_slot ? dma_be : cpu_be, 4'b0000} >> {mem_addr[2], 2'b00} : {mem_be, 6'b000000} >> {mem_addr[2:1], 1'b0};
 
     // Lisa. ----------------------------------------------------------------------------
     wire [63:0] fetch = ram_rdata << {mem_addr[2:1], 4'b0000};
@@ -255,13 +301,17 @@ module a1200_machine
     // Paula. -------------------------------------------------------------------------
     logic dsk_rd_n, dsk_wd, dsk_wg, int2_n, int6_n, gayle_int2_n;
     logic signed [14:0] pa_l, pa_r;
+    logic signed [15:0] paula_l, paula_r;
+    logic        akiko_int2_n;
+    logic [3:0]  pot_btn_n, pot_low;
+    logic [7:0]  pot_charge [4];
     paula paula_i (.clk, .rst(chip_rst), .phase, .rga, .rga_we, .rga_dma, .cpu_read(cpu_reg_read), .cdb,
         .reg_dout(paula_dout), .dmaen, .dmacon_low, .dmal, .dsk_take, .dsk_word, .int_vertb, .int_blit,
-        .line_start, .int2_n(int2_n && exp_int2_n && gayle_int2_n), .int6_n(int6_n && exp_int6_n),
+        .line_start, .int2_n(int2_n && exp_int2_n && gayle_int2_n && akiko_int2_n), .int6_n(int6_n && exp_int6_n),
         .ipl_n(cpu_ipl_n), .dsk_rd_n, .dsk_wd, .dsk_wg, .rxd(ser_rxd), .txd(ser_txd),
-        .pot_btn_n({fire1_n[1], mid_n[1], fire0_n[1], mid_n[0]}), .pot_pos, .audio_l(pa_l), .audio_r(pa_r));
+        .pot_btn_n, .pot_pos(pot_charge), .pot_low, .audio_l(pa_l), .audio_r(pa_r));
     a500_audio audio_i (.clk, .rst, .cck_end, .led_filter(power_led), .in_l(pa_l), .in_r(pa_r),
-        .out_l(audio_l), .out_r(audio_r));
+        .out_l(paula_l), .out_r(paula_r));
 
     // CIAs. A cycle waits for the next rise of E and ends with its fall. -----------------
     logic       ciaa_sel, ciab_sel, cia_we, cia_done;
@@ -284,13 +334,14 @@ module a1200_machine
     logic [7:0] a_pa_o, a_pa_oe, b_pa_o, b_pa_oe, b_pb_o, b_pb_oe;
     logic       a_cnt_o, a_sp_o, kclk, kdat, chng_n, wpro_n, tk0_n, rdy_n, index_n;
     wire        kdat_line = kdat && a_sp_o;
+    logic [1:0] fire_n;                   // the joysticks' or the CD32's pads'
     cia8520 ciaa (.clk, .rst(chip_rst), .tick(e_fall), .e_rise, .sel(ciaa_sel), .we(cia_we), .rs(cia_rs),
         .din(ciaa_din), .dout(ciaa_dout), .irq_n(int2_n),
-        .pa_i({fire1_n[0], fire0_n[0], rdy_n, tk0_n, wpro_n, chng_n, 2'b11}), .pb_i(par_i),
+        .pa_i({fire_n, rdy_n, tk0_n, wpro_n, chng_n, 2'b11}), .pb_i(par_i),
         .pa_o(a_pa_o), .pa_oe(a_pa_oe), .pb_o(par_o), .pb_oe(par_oe), .pc_n(par_strobe_n),
         .flag_n(par_ack_n), .tod(beam_vsync_n), .cnt_i(kclk && a_cnt_o), .sp_i(kdat_line),
         .cnt_o(a_cnt_o), .sp_o(a_sp_o));
-    assign ovl       = !a_pa_oe[0] || a_pa_o[0];
+    wire   pa0       = !a_pa_oe[0] || a_pa_o[0];
     assign power_led = a_pa_oe[1] && !a_pa_o[1];
 
     // CIA B's serial pins share the parallel port's BUSY and POUT lines with its
@@ -353,6 +404,65 @@ module a1200_machine
     assign ide_wdata = cpu_dout[31:16];
     wire [15:0] gayle_dout = is_ide ? ide_rdata : {gayle_reg, 8'hFF};
 
+    // The CD32. ------------------------------------------------------------------------------
+    logic [31:0] akiko_dout;
+    if (CD32) begin : cd32
+        // The first time that the line goes low ends the overlay; then it is the mute.
+        logic overlay;
+        always_ff @(posedge clk)
+            if (chip_rst) overlay <= 1'b1; else if (!pa0) overlay <= 1'b0;
+        assign ovl = overlay && pa0;
+
+        logic        tx_valid, tx_ready, rx_valid, rx_ready, sec_open, sec_valid, sec_ready, sec_idle, sub_valid;
+        logic [7:0]  tx_data, rx_data;
+        logic [31:0] sec_data;
+        logic        scl, sda_out, sda_in;
+        logic signed [15:0] cd_l, cd_r;
+        akiko akiko_i (.clk, .rst(chip_rst), .sel(start && is_akiko && cpu_addr[14:6] == 0), .rw(cpu_rw), .addr(cpu_addr[5:2]), .be(cpu_be),
+            .wdata(cpu_dout), .rdata(akiko_dout), .int2_n(akiko_int2_n), .dma_req, .dma_we, .dma_addr, .dma_wdata, .dma_be,
+            .dma_ack(dma_grant && cck_end), .dma_rdata(dma_addr[2] ? ram_rdata[31:0] : ram_rdata[63:32]),
+            .tx_valid, .tx_data, .tx_ready, .rx_valid, .rx_data, .rx_ready, .sec_open, .sec_valid, .sec_data, .sec_ready, .sec_idle, .sub_valid,
+            .scl_o(scl), .sda_o(sda_out), .sda_i(sda_in));
+        cd32_drive #(.CLOCK_HZ(CLOCK_HZ)) drive_i (.clk, .rst(chip_rst), .tx_valid, .tx_data, .tx_ready, .rx_valid, .rx_data, .rx_ready,
+            .sec_open, .sec_valid, .sec_data, .sec_ready, .sec_idle, .sub_valid, .disc(cd_disc), .first_track(cd_first), .last_track(cd_last),
+            .toc_track(cd_toc_track), .toc_data(cd_toc_data), .read_start(cd_read_start), .read_stop(cd_read_stop), .read_from(cd_read_from),
+            .word_valid(cd_word_valid), .word(cd_word), .word_take(cd_word_take), .read_error(cd_read_error),
+            .audio_l(cd_l), .audio_r(cd_r), .led(cd_led));
+        eeprom_24c08 save_i (.clk, .rst, .scl, .sda_i(sda_out && sda_in), .sda_o(sda_in), .host_we(nv_we), .host_addr(nv_addr),
+            .host_wdata(nv_wdata), .rdata(nv_rdata), .idle(nv_idle), .changed(nv_changed));
+
+        // The disc at three quarters beside Paula, which leaves them about as loud.
+        function automatic logic signed [15:0] mix(input logic signed [15:0] a, input logic signed [15:0] b);
+            automatic logic signed [17:0] sum = 18'(a) + (18'(b) >>> 1) + (18'(b) >>> 2);
+            return sum > 18'sd32767 ? 16'sd32767 : sum < -18'sd32768 ? -16'sd32768 : sum[15:0];
+        endfunction
+        always_ff @(posedge clk) begin
+            audio_l <= mix(paula_l, pa0 && !overlay ? cd_l : 16'sd0);
+            audio_r <= mix(paula_r, pa0 && !overlay ? cd_r : 16'sd0);
+        end
+
+        logic [1:0] pad_fire_n, pad_9;
+        for (genvar i = 0; i < 2; i++) begin : port
+            cd32_pad pad (.clk, .rst, .buttons(i == 0 ? pad0 : pad1), .pin5_low(pot_low[2*i]), .pin6_out(a_pa_oe[6+i]), .pin6(a_pa_o[6+i]),
+                .fire_n(pad_fire_n[i]), .pin9(pad_9[i]));
+        end
+        assign fire_n    = {pad_fitted[1] ? pad_fire_n[1] : fire1_n[0], pad_fitted[0] ? pad_fire_n[0] : fire0_n[0]};
+        assign pot_btn_n = {pad_fitted[1] ? pad_9[1] : fire1_n[1], mid_n[1], pad_fitted[0] ? pad_9[0] : fire0_n[1], mid_n[0]};
+        // A pad drives pin 9 both ways, so the pin is high again as soon as a bit is.
+        assign pot_charge = '{pot_pos[0], pad_fitted[0] ? 8'd0 : pot_pos[1], pot_pos[2], pad_fitted[1] ? 8'd0 : pot_pos[3]};
+    end else begin : plain
+        assign ovl = pa0;
+        assign {audio_l, audio_r} = {paula_l, paula_r};
+        assign {akiko_dout, akiko_int2_n} = '1;
+        assign fire_n    = {fire1_n[0], fire0_n[0]};
+        assign pot_btn_n = {fire1_n[1], mid_n[1], fire0_n[1], mid_n[0]};
+        assign pot_charge = pot_pos;
+        assign {dma_req, dma_we, dma_addr, dma_wdata, dma_be} = '0;
+        assign {cd_toc_track, cd_read_start, cd_read_stop, cd_read_from, cd_word_take, cd_led, nv_rdata, nv_idle, nv_changed} = '0;
+        wire unused_cd32 = &{1'b0, is_akiko, dma_grant, pot_low, cd_disc, cd_first, cd_last, cd_toc_data, cd_word_valid, cd_word,
+            cd_read_error, nv_we, nv_addr, nv_wdata, pad_fitted, pad0, pad1};
+    end
+
     // ROM and the CPU's read data. ----------------------------------------------------------
     always_ff @(posedge clk) begin
         rom_req <= 1'b0;
@@ -368,6 +478,7 @@ module a1200_machine
         else if (is_cia)   cpu_din = {2{cpu_addr[13] ? 8'hFF : ciab_dout, cpu_addr[12] ? 8'hFF : ciaa_dout}};
         else if (is_rom)   cpu_din = rom_rdata;
         else if (is_exp)   cpu_din = exp_rdata;
+        else if (is_akiko) cpu_din = akiko_dout;
         else if (is_gayle) cpu_din = {2{gayle_dout}};
     end
 
