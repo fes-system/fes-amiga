@@ -204,6 +204,12 @@ void drive(Bench& b) {
     b.put(SWITCHES, 0x79000000);
     check(b.get(SECTORS) == SECTOR_BASE && b.get(BUFFERS) == BUFFER_BASE, "the addresses read back");
     check(b.get(INTREQ) & SENT, "nothing is left to send");
+    // CD32Load's driver begins with 1D at 0, wherever the index is, and only then writes a
+    // command there and where it ends. Nothing else may leave.
+    b.send({3}); b.short_answer(0, "a first command");
+    b.put8(0x1d, 0); b.run(3000); b.send({3}); b.short_answer(0, "a command after a wrong end"); b.silence(50000);
+    b.send({2}); b.short_answer(0, "a pause");
+    check((b.get(INDEX) >> 16 & 255) == uint32_t(b.sent), "the transmit index", b.get(INDEX) >> 16 & 255, b.sent);
     // No disc.
     b.send({7}); auto info = b.answer(21); check(info[1] == 0, "information without a disc", info[1], 0);
     b.play(0, 0, 3, 0); b.short_answer(0x80, "no table without a disc");
@@ -224,7 +230,9 @@ void drive(Bench& b) {
         check(e[0] == 6 && e[5] == point[k] && e[3] == (control[k] << 4 | 1), "an entry of the table", e[5], point[k]);
         check(e[10] == bcd(m.m) && e[11] == bcd(m.s) && e[12] == bcd(m.f), "a time in the table", e[11] << 8 | e[12], bcd(m.s) << 8 | bcd(m.f));
     }
-    b.send({2}); while (b.answer(3)[0] >> 4 != b.sequence) {}               // an entry may be on its way
+    b.send({2}); b.run(300000);                                             // an entry may be on its way
+    b.received = int(b.get(INDEX) >> 8 & 255);
+    check(b.ram[BUFFER_BASE + ((b.received - 3) & 255)] == (b.sequence << 4 | 2), "the last answer is the pause's", b.ram[BUFFER_BASE + ((b.received - 3) & 255)], b.sequence << 4 | 2);
 
     // Data, at both speeds, into the slots that are free.
     for (int speed = 0; speed < 2; ++speed) {

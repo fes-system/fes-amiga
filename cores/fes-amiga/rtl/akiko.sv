@@ -84,6 +84,7 @@ module akiko (
     // DMA: whoever comes first in this list goes first.
     enum logic [2:0] {NOBODY, SECTOR, COUNTER, SUBCODE, RECEIVE, TRANSMIT} who;
     logic        sub_busy, tx_have;
+    logic [12:0] tx_wait;                 // until the next byte is fetched
     logic [4:0]  sub_at, count;           // count: sectors since the switch was set
     logic [9:0]  sec_at;
     logic        sec_live, sec_put, sec_end;  // live: this sector goes to memory
@@ -102,10 +103,14 @@ module akiko (
         if (rst) begin
             {inten, control, i2c, sectors, buffers, slots, tx_index, tx_end, rx_index, rx_stop} <= '0;
             {sub_half, int_sub, int_rx, int_sec, sub_busy, sub_at, count, sec_at, sec_live, sec_put, sec_end, sec_hold} <= '0;
-            {rx_hold, rx_have, tx_have, tx_data, dma_req, dma_we, dma_addr, dma_wdata, dma_be} <= '0;
+            {rx_hold, rx_have, tx_have, tx_wait, tx_data, dma_req, dma_we, dma_addr, dma_wdata, dma_be} <= '0;
             who <= NOBODY;
         end else begin
             if (tx_valid && tx_ready) begin tx_have <= 1'b0; tx_index <= tx_index + 8'd1; end
+            // Bytes go out in a serial line's time. The first one waits longer: CD32Load's
+            // driver sets 1D before it has written the command (docs/cd32.md).
+            if (!talk || tx_index == tx_end) tx_wait <= '1;
+            else if (!tx_have && tx_wait != 0) tx_wait <= tx_wait - 13'd1;
             if (rx_valid && rx_ready) begin rx_have <= 1'b1; rx_hold <= rx_data; end
             if (sec_valid && sec_ready) begin
                 sec_hold <= sec_data;
@@ -135,7 +140,7 @@ module akiko (
                             if (rx_index + 8'd1 == rx_stop) int_rx <= 1'b1;
                         end
                         TRANSMIT: begin
-                            tx_have <= 1'b1;
+                            tx_have <= 1'b1; tx_wait <= 13'd4095;
                             tx_data <= dma_rdata[{~tx_index[1:0], 3'd0} +: 8];
                         end
                         default: ;
@@ -154,7 +159,7 @@ module akiko (
                 end else if (rx_have) begin
                     who <= RECEIVE; dma_addr <= {buffers, 2'b00, rx_index[7:2]}; dma_wdata <= {4{rx_hold}};
                     dma_be <= 4'b1000 >> rx_index[1:0];
-                end else if (talk && !tx_have && tx_index != tx_end) begin
+                end else if (talk && !tx_have && tx_index != tx_end && tx_wait == 0) begin
                     who <= TRANSMIT; dma_we <= 1'b0; dma_addr <= {buffers, 2'b10, tx_index[7:2]};
                 end else dma_req <= 1'b0;
             end

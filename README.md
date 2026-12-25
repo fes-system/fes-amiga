@@ -5,7 +5,8 @@ not a fork or a port of an existing core.
 
 It is a cycle-accurate [Amiga 500](cores/fes-amiga/README.md) with the original
 chip set, PAL and NTSC, and a new [68000](cores/fes-amiga/rtl/cpu68000/README.md).
-The A500+, the A600 and the [Amiga 1200](cores/fes-amiga/docs/a1200.md) are built from the same parts.
+The A500+, the A600, the [Amiga 1200](cores/fes-amiga/docs/a1200.md) and the [CD32](cores/fes-amiga/docs/cd32.md)
+are built from the same parts.
 [How accurate it is](cores/fes-amiga/docs/accuracy.md) has a page of its own. The
 [DE25-Nano layer](boards/de25nano/amiga/README.md) puts it on the first board.
 

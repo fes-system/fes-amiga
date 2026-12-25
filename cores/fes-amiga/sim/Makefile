@@ -8,6 +8,8 @@
 #              one with fast RAM and a hard disk, and on an A600 with a hard disk (machine_tb.cpp)
 #   a1200      Lisa against a model (lisa_tb.cpp), and random AGA pictures on the whole
 #              A1200 with the FES 68EC020 (a1200_scenes.cpp)
+#   cd32       Akiko, the drive, the save memory and the pad against models (cd32_chips_tb.cpp)
+#   boot-cd32  the CD32 with its two ROMs and a disc (cd32_tb.cpp)
 #   boot       a 512 KB Kickstart on the A1200: make boot ROM=<file> (a1200_tb.cpp)
 #   vats       the test disks of vAmigaTS against the vAmiga emulator's pictures (vats.py), on an
 #              A500, one with an ECS Agnus and an A500+:
@@ -33,7 +35,7 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
-.PHONY: test lint chips ata machine a1200 lisa scenes boot vats clean
+.PHONY: test lint chips ata machine a1200 cd32 lisa scenes boot boot-cd32 vats clean
 test: lint chips ata machine a1200 cd32
 a1200: lisa scenes
 
@@ -76,8 +78,8 @@ $(BUILD)/machine/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv machine_tb.cpp b
 		$(abspath machine_tb.cpp) > $(BUILD)/machine.log || { tail -40 $(BUILD)/machine.log; exit 1; }
 
 machine: $(BUILD)/machine/Va500_sim_top
-	@for run in '--expect 3c5cd8ba' '--ntsc --fast 8 --hdf noise --expect 6cc703cf' \
-			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect a3519e6a'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
+	@for run in '--expect 3b51e80d' '--ntsc --fast 8 --hdf noise --expect 5e63a184' \
+			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect a45caedd'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
 		| xargs -P $(JOBS) -L 1 $<
 
 # The A1200. Lisa alone against a model and beside Denise, then random scenes with
