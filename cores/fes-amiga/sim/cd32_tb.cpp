@@ -3,7 +3,8 @@
 //   Va1200_sim_top --rom FILE --ext FILE [--disc FILE.iso|FILE.cue] [--ntsc] [--frames N] [--every N] [--picture FILE.ppm]
 //                  [--wav FILE] [--save FILE] [--press BUTTON@FRAME[+FRAMES]]... [--log] [--trace N] [--expect CRC] [--seed N]
 // A CUE sheet may name an ISO, BINs and WAVs. --save keeps the save memory. --press is one of up, down, left, right,
-// red, blue, green, yellow, rwd, ffw and play. --log prints what goes between Akiko and the drive.
+// red, blue, green, yellow, rwd, ffw, play and mouse, the mouse's left button. --log prints what goes between Akiko and the
+// drive.
 #include "Va1200_sim_top.h"
 #include "Va1200_sim_top___024root.h"
 #include "verilated.h"
@@ -120,10 +121,10 @@ int main(int argc, char** argv) {
         else if (a == "--expect") { expect = strtoul(next(), nullptr, 16); check = true; }
         else if (a == "--ntsc") ntsc = true;
         else if (a == "--press") {
-            static const char* NAMES[] = {"blue", "red", "yellow", "green", "ffw", "rwd", "play", "up", "down", "left", "right"};
+            static const char* NAMES[] = {"blue", "red", "yellow", "green", "ffw", "rwd", "play", "up", "down", "left", "right", "mouse"};
             std::string p = next(); const size_t at = p.find('@'), plus = p.find('+');
-            int b = 0; while (b < 11 && p.substr(0, at) != NAMES[b]) b++;
-            if (b == 11 || at == std::string::npos) { printf("%s is no button\n", p.c_str()); return 2; }
+            int b = 0; while (b < 12 && p.substr(0, at) != NAMES[b]) b++;
+            if (b == 12 || at == std::string::npos) { printf("%s is no button\n", p.c_str()); return 2; }
             const int from = atoi(p.c_str() + at + 1);
             presses.push_back({b, from, from + (plus == std::string::npos ? 5 : atoi(p.c_str() + plus + 1))});
         } else { printf("unknown option %s\n", a.c_str()); return 2; }
@@ -165,7 +166,7 @@ int main(int argc, char** argv) {
                 if (!picture.empty()) { size_t dot = picture.rfind('.'); crop(last, picture.substr(0, dot) + "_" + std::to_string(n) + picture.substr(dot)); }
             }
             int held = 0; for (auto& p : presses) if (n >= p.from && n < p.to) held |= 1 << p.button;
-            t.pad1 = held & 127; t.joy1_n = ~(held >> 7) & 15;
+            t.pad1 = held & 127; t.joy1_n = ~(held >> 7) & 15; t.fire0_n = 3 & ~(held >> 11);
         }
         last_y = y;
         frame[(y % HEIGHT) * WIDTH + (t.video_x * 2 + !(t.phase & 1)) % WIDTH] = t.rgb;

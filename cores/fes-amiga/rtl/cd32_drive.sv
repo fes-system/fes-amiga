@@ -133,6 +133,7 @@ module cd32_drive #(
 
     // What the disc does. --------------------------------------------------------------
     enum logic [2:0] {STILL, CONTENTS, SEEK, DATA, AUDIO} doing;
+    logic        listing;                 // the table is coming, which needs no command 3
     logic        paused, playing, fast, fwd, rew, as_data, loud;
     msf_t        now, until_, out;        // out: the lead-out
     logic [9:0]  ticks;                   // of the sector's time
@@ -191,7 +192,7 @@ module cd32_drive #(
     always_ff @(posedge clk)
         if (rst) begin
             doing <= STILL; paused <= 1'b1; led <= 1'b0; now <= '0; until_ <= '0; at <= '0; wait_ms <= '0; ms <= '0; scan <= '0; ticks <= '0;
-            {playing, fast, fwd, rew, as_data, due, begun, lead, finished, broken, read_start, read_stop, sub_valid, toc_send} <= '0;
+            {listing, playing, fast, fwd, rew, as_data, due, begun, lead, finished, broken, read_start, read_stop, sub_valid, toc_send} <= '0;
             read_from <= '0; entry <= '0;
         end else begin
             {finished, read_start, read_stop, sub_valid} <= '0;
@@ -203,7 +204,7 @@ module cd32_drive #(
             sub_valid <= frame && playing;
 
             case (doing)
-                CONTENTS: if (paused) due <= 1'b0;
+                CONTENTS: if (!listing) due <= 1'b0;
                     else if (due && toc_ready && !toc_send) toc_send <= 1'b1;
                     else if (toc_send && entry_out) begin
                         due <= 1'b0;
@@ -243,8 +244,8 @@ module cd32_drive #(
                     C_STOP: begin
                         paused <= 1'b1; playing <= 1'b0; doing <= STILL; read_stop <= 1'b1;
                     end
-                    C_PAUSE: paused <= 1'b1;
-                    C_GO:    paused <= 1'b0;
+                    C_PAUSE: {paused, listing} <= 2'b10;
+                    C_GO:    {paused, listing} <= 2'b01;
                     C_LED:   led <= cmd[1][0];
                     default: ;
                 endcase
@@ -253,7 +254,7 @@ module cd32_drive #(
                 at <= '0; scan <= '0; entry <= '0; wait_ms <= 16'(SEEK_MS);
                 fast <= cmd[8][6]; as_data <= cmd[7][7];
                 read_from <= from < START ? START : from;
-                if (cmd[7] == 8'h03)      begin doing <= CONTENTS; read_stop <= 1'b1; end
+                if (cmd[7] == 8'h03)      begin doing <= CONTENTS; listing <= 1'b1; read_stop <= 1'b1; end
                 else if (cmd[7] == 8'h8F) begin doing <= STILL; read_stop <= 1'b1; end
                 else begin
                     doing <= SEEK; read_start <= 1'b1;
