@@ -5,8 +5,13 @@
 //
 // The picture is what a 4:3 screen shows: 52 us by 286 lines PAL and 52.5 us by
 // 240 lines NTSC, centred on the standard 640-pixel display window. A line
-// starts at x = LEFT, 14 MHz pixels from the start of Agnus's line, and may go on
+// starts at x = left, 14 MHz pixels from the start of Agnus's line, and may go on
 // into the next line. Each field of an interlaced picture is a frame.
+//
+// Software on ECS and AGA machines can switch between the two (BEAMCON0), so the
+// length of the last fields, not the machine's own standard, chooses the picture.
+// It takes two of a kind, because a write to VPOSW can cut one field short. Until
+// then a field may end before its picture does: it is no frame.
 //
 // A 14 MHz pixel takes two clocks, and the colour can differ in the second: then
 // it is two pixels of ECS Denise's super high resolution, and the picture gets
@@ -27,17 +32,29 @@ module amiga_picture #(
     output logic [9:0]   frame_width, frame_height,
     output logic [6:0]   frame_beats
 );
+    logic         short_field, last_short;    // 262 or 263 lines instead of 312 or 313
+    logic [10:0]  line;                       // the line before this pixel
+    always_ff @(posedge clk)
+        if (rst) begin
+            short_field <= NTSC; last_short <= NTSC; line <= '0;
+        end else if (phase0) begin
+            line <= video_y;
+            if (video_y < line) begin
+                last_short <= line < 11'd288;
+                if (last_short == (line < 11'd288)) short_field <= last_short;
+            end
+        end
     // Horizontal blanking ends at x = 212, so the NTSC picture sits three pixels
     // to the right of the centre.
-    localparam logic [9:0] LEFT  = NTSC ? 10'd212 : 10'd214;
-    localparam logic [8:0] TOP   = NTSC ? 9'd21 : 9'd26;
-    localparam logic [6:0] BEATS = NTSC ? 7'd94 : 7'd92;
-    localparam logic [8:0] LINES = NTSC ? 9'd240 : 9'd286;
-    assign frame_width  = {BEATS, 3'b000};
-    assign frame_height = {1'b0, LINES};
-    assign frame_beats  = BEATS;
+    wire [9:0] left  = short_field ? 10'd212 : 10'd214;
+    wire [8:0] top   = short_field ? 9'd21 : 9'd26;
+    wire [6:0] beats = short_field ? 7'd94 : 7'd92;
+    wire [8:0] lines = short_field ? 9'd240 : 9'd286;
+    assign frame_width  = {beats, 3'b000};
+    assign frame_height = {1'b0, lines};
+    assign frame_beats  = beats;
 
-    wire [10:0] y = video_y - 11'(TOP);
+    wire [10:0] y = video_y - 11'(top);
     logic       start;                        // the pixel in half is the first of a line
     logic         running, last;
     logic [9:0]   count;                      // pixels of the line so far
@@ -54,7 +71,7 @@ module amiga_picture #(
     always_ff @(posedge clk)
         if (phase0) begin
             half <= now; half_y <= y[8:0];
-            start <= video_x == LEFT && video_y >= 11'(TOP) && y < 11'(LINES);
+            start <= video_x == left && video_y >= 11'(top) && y < 11'(lines);
         end
 
     always_ff @(posedge clk) begin
@@ -72,7 +89,7 @@ module amiga_picture #(
                 line_we   <= 1'b1;
                 line_beat <= at[9:3];
                 line_data <= {mean, pixels};
-                last      <= at[9:3] == BEATS - 7'd1 && line_y == frame_height - 10'd1;
+                last      <= at[9:3] == beats - 7'd1 && line_y == frame_height - 10'd1;
             end
         end
     end
