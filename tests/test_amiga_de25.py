@@ -55,7 +55,8 @@ class Component(unittest.TestCase):
             'fes_de25_amiga_standard_hw.tcl', 'fes_de25_amiga_standard.sv'}
         self.assertEqual(sorted(self.listed), sorted(staged))
         chips = ROOT / 'cores/fes-amiga/rtl'
-        rtl = {path.name for folder in (AMIGA, chips, ROOT / 'cores/fes-common/rtl/m68000', chips / 'cpu68020')
+        shared = ROOT / 'cores/fes-common/rtl'
+        rtl = {path.name for folder in (AMIGA, chips, shared / 'm68000', shared / 'm68020')
                for path in folder.glob('*.sv')}
         self.assertLessEqual(rtl, {Path(name).name for name in self.files})
 

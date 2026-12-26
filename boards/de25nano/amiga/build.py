@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 BOARD = "sources/misteross/boards/de25nano/"
 LOCAL = BOARD + "amiga/"
 CORE = "sources/misteross/cores/fes-amiga/rtl/"
-CPU = "sources/misteross/cores/fes-common/rtl/m68000/"
+CPU = "sources/misteross/cores/fes-common/rtl/"
 NAME = "Amiga"
 DIRECTORY = "amiga"
 CORE_ID = "fes.amiga"
@@ -47,11 +47,11 @@ def assignments(model=None):
 
 
 # In the order they compile in: a package comes before the files that use it.
-CPU_FILES = ("m68000_pkg.sv", "m68000_ucode.sv", "m68000_decode.sv", "m68000_alu.sv", "m68000_muldiv.sv",
-             "m68000_bus.sv", "m68000.sv")
-CORE_FILES = ("cpu68020/m68020_pkg.sv", "cpu68020/m68020_decode.sv",
-              "cpu68020/m68020_alu.sv", "cpu68020/m68020_muldiv.sv", "cpu68020/m68020_bus.sv",
-              "cpu68020/m68020_fetch.sv", "cpu68020/m68020.sv", "amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
+CPU_FILES = ("m68000/m68000_pkg.sv", "m68000/m68000_ucode.sv", "m68000/m68000_decode.sv",
+             "m68000/m68000_alu.sv", "m68000/m68000_muldiv.sv", "m68000/m68000_bus.sv", "m68000/m68000.sv",
+             "m68020/m68020_pkg.sv", "m68020/m68020_decode.sv", "m68020/m68020_alu.sv",
+             "m68020/m68020_muldiv.sv", "m68020/m68020_bus.sv", "m68020/m68020_fetch.sv", "m68020/m68020.sv")
+CORE_FILES = ("amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "lisa.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
               "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",
               "ata_drive.sv", "disk_rom.sv", "zorro.sv", "akiko.sv", "cd32_drive.sv", "eeprom_24c08.sv", "cd32_pad.sv",
@@ -140,7 +140,7 @@ def with_memory_clock(tcl):
 def component_files(sources, model=None):
     """The machine's own component files; the board adds the shared shell."""
     files = {name: sources[LOCAL + name] for name in BOARD_FILES}
-    files.update({name: sources[CPU + name] for name in CPU_FILES})
+    files.update({Path(name).name: sources[CPU + name] for name in CPU_FILES})
     files.update({Path(name).name: sources[CORE + name] for name in CORE_FILES})
     files.update({name: sources[BOARD + "shared-rtl/" + name] for name in SHARED_FILES})
     files["fes_hps_ddr_guard.v"] = sources[WINDOW_GUARD]
