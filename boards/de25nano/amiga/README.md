@@ -115,19 +115,21 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 
 | Model | Diagnostic | Other software |
 | --- | --- | --- |
-| `a500-pal` | Passed | Kickstart 1.3 and Workbench 1.3, from floppy and from hard disk, with the mouse |
-| `a500-ntsc` | Passed | None |
-| `a500plus-pal`, `a500plus-ntsc` | Passed | None |
-| `a600-pal`, `a600-ntsc` | Passed | None |
-| `a1200-pal` | Passed | Kickstart 3.1, Workbench 3.1 from floppy, and a level of a WHDLoad game from hard disk, with mouse and sound |
-| `a1200-ntsc` | Not run | None |
-| `cd32-pal` | Passed | Three discs: two games played with the pad and one with the mouse, with CD music under its effects |
-| `cd32-ntsc` | Not run | None |
+| `a500-pal` | Passed | Kickstart 1.2 and 1.3, Workbench 1.3 from floppy and hard disk, 13 floppy games |
+| `a500-ntsc` | Passed | Kickstart 1.2, Workbench 1.3 from floppy and hard disk, two floppy games |
+| `a500plus-pal` | Passed | Workbench 2.0 from floppy and hard disk, 3.1 from floppy, three floppy games |
+| `a500plus-ntsc` | Passed | The same Workbenches, one floppy game |
+| `a600-pal` | Passed | The same Workbenches, two floppy games |
+| `a600-ntsc` | Passed | The same Workbenches, one floppy game |
+| `a1200-pal` | Passed | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, four floppy games, a WHDLoad game and a 10.3 GB disk image |
+| `a1200-ntsc` | Not noted | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, two floppy games |
+| `cd32-pal` | Passed | Seven discs with the pad or the mouse, CD music, and a high score kept in the save memory |
+| `cd32-ntsc` | Not noted | The start screen and two discs |
 
-The processors have changed since some of these runs. With the 68000 from fes, `a500-pal`, `a500-ntsc`
-and `a600-pal` passed the diagnostic, before `fes_ref` moved to a smaller version of it. With the
-68EC020 from fes, `a1200-pal` and `cd32-pal` passed it. No Kickstart, Workbench or game in the table
-has run on a board with either.
+[Real software on a DE25-Nano](../../../cores/fes-amiga/docs/tested-software.md) lists every title,
+how far it was played, what failed and which build ran. Those builds have the 68000 and the 68EC020 from
+fes. Three fixes that came out of the tests are in all models' RTL since 51cfe14, and only `a1200-pal` and
+`cd32-pal` have run a build with all three.
 
 Pictures and sound were checked in the stream that the host sends over the network.
 
@@ -167,12 +169,10 @@ small program changes a page of it.
 
 ## Open
 
-- **Not tried on a board.** `a1200-ntsc` and `cd32-ntsc`; a Kickstart on an A500+ or an A600, and so
-  the A600's IDE port; a CD32's save memory; and a picture on a screen at the HDMI connector.
-- **Hard disks over 2 GiB.** They are refused. A build with a higher limit, which is not merged yet, has
-  started a 10.3 GB image on `a1200-pal` and run games from it.
-- **Builds with the processors from fes.** `a500plus-pal`, `a500plus-ntsc`, `a600-ntsc`, `a1200-ntsc`
-  and `cd32-ntsc` have not been built since the processors moved there.
+- **Not tried on a board.** Picture and sound on a screen at the HDMI connector, saves on an NTSC
+  CD32, and any game for longer than about a minute.
+- **Builds from 51cfe14.** Only `a1200-pal` and `cd32-pal` have run with all three fixes from the
+  software tests; the other eight need a new build and a run.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,
