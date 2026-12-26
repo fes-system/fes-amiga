@@ -57,7 +57,7 @@ $(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bu
 		> $(BUILD)/chips.log || { tail -40 $(BUILD)/chips.log; exit 1; }
 
 # The runs are independent, so they share the processors.
-CHIP_RUNS := 'beam cia contention copper inputs memory modes' 'audio diskport serial' disk keyboard '--count $(BLITS) blitter' \
+CHIP_RUNS := 'beam cia contention copper inputs memory modes' 'audio diskport serial' disk headchange keyboard '--count $(BLITS) blitter' \
 	'--count $(SCENES) --seed 1 display' '--count $(SCENES) --seed 1001 display'
 # The same as an A500+, without what no chip type changes.
 ECS_RUNS := 'ecs gayle' 'beam contention copper memory' '--count $(BLITS) blitter' '--count $(SCENES) --seed 1 display'

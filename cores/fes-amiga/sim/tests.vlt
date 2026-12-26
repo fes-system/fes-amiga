@@ -6,3 +6,5 @@ public_flat_rd -module "a500_machine" -var "pa_r"
 public_flat_rd -module "a500_machine" -var "dsk_wd"
 public_flat_rd -module "a500_machine" -var "dsk_wg"
 public_flat_rd -module "paula_disk" -var "int_blk"
+// Where the disk under the head is.
+public_flat_rd -module "floppy_drive" -var "off"
