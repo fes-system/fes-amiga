@@ -49,9 +49,10 @@ int main(int argc, char** argv) {
         if (rnd(2)) scroll[0] = scroll[1] = 0;
         auto con1_of = [](int s) { return (s >> 2 & 15) | (s & 3) << 8 | (s >> 6 & 3) << 10; };
         int con1 = con1_of(scroll[0]) | con1_of(scroll[1]) << 4 & 0xF0 | (con1_of(scroll[1]) & 0xF00) << 4;
-        // Lisa has the first fetch of all planes after plane 1's slot, and shows it when its counter comes past the scroll.
+        // Lisa has the first fetch of all planes after plane 1's slot, and shows it when its counter comes past the scroll,
+        // but not in the first low resolution pixel.
         int left[2], ready = (start + std::min(slots, 8)) * 8, period = bits * pixel;
-        for (int i = 0; i < 2; i++) left[i] = ready + 1 + ((4 + scroll[i] - ready - 1) % period + period) % period;
+        for (int i = 0; i < 2; i++) left[i] = ready + 4 + ((scroll[i] - ready) % period + period) % period;
         int mod[2]; for (int& m : mod) m = (int(rnd(9)) - 4) * 8;
         int prio = rnd(5);
         int stop_h = 0x1C1 * 4;
