@@ -97,7 +97,8 @@ window before the machine starts, and `amiga_save_memory.sv` loads the EEPROM wi
 transfer that the machine ends with a stop, the unit copies the whole EEPROM into the window, 0.1 ms
 or more, and names the copy. So the host always finds a complete one, and stores it when the core
 stops. If the machine writes again during a copy, the copy begins anew after that. A transfer that a
-hold cuts off is not copied; a copy that this transfer had broken is lost with it. The host keeps one
+hold cuts off is not copied. If it wrote during the copy of the transfer before, that one is lost too
+and the older copy stays. The host keeps one
 save memory for each game and disc, where a real CD32 has one for all.
 
 ## Run

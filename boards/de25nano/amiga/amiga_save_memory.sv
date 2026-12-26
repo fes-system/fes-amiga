@@ -36,13 +36,15 @@ module amiga_save_memory (
     enum logic [3:0] {TELL_SIZE, PAUSE, ASK, FETCH, LOAD, ANSWER, REST, READ, STORE, PUBLISH} state;
     logic [11:0]  wait_count;
     logic         image;                  // the host has one
-    logic         dirty;                  // written since the last copy began
+    logic         partial;                // a transfer that has written goes on
+    logic         dirty;                  // such a transfer has ended since the last copy began
+    logic         broken;                 // written since the last copy began, which can't be whole then
     logic         second;                 // of the two clocks that a byte takes to read
     logic [31:0]  number, value;          // of the copy that was published last
     logic [127:0] beat;
     wire  [31:0]  next = number + 32'd1;
 
-    assign busy     = dirty || state inside {READ, STORE, PUBLISH};
+    assign busy     = partial || dirty || state inside {READ, STORE, PUBLISH};
     assign req      = state inside {TELL_SIZE, ASK, FETCH, ANSWER, STORE, PUBLISH};
     assign we       = !(state inside {ASK, FETCH});
     assign nv_we    = state == LOAD;
@@ -62,7 +64,7 @@ module amiga_save_memory (
 
     always_ff @(posedge clk)
         if (rst) begin
-            state <= TELL_SIZE; {wait_count, image, dirty, second, number, beat, nv_addr} <= '0;
+            state <= TELL_SIZE; {wait_count, image, partial, dirty, broken, second, number, beat, nv_addr} <= '0;
         end else begin
             case (state)
                 TELL_SIZE: if (done) state <= PAUSE;
@@ -80,22 +82,25 @@ module amiga_save_memory (
                     if (&nv_addr[3:0]) state <= &nv_addr ? ANSWER : FETCH;
                 end
                 ANSWER: if (done) state <= REST;
-                REST: if (dirty && nv_idle) begin state <= READ; nv_addr <= '0; second <= 1'b0; dirty <= 1'b0; end
+                REST: if (dirty && !partial && nv_idle) begin state <= READ; nv_addr <= '0; second <= 1'b0; {dirty, broken} <= '0; end
                 // The memory reads for this port only while it is idle.
-                READ: if (dirty) state <= REST;
+                READ: if (broken) state <= REST;
                     else if (!second) second <= nv_idle;
                     else begin
                         second <= 1'b0; beat <= {nv_rdata, beat[127:8]};
                         if (&nv_addr[3:0]) state <= STORE; else nv_addr <= nv_addr + 10'd1;
                     end
                 STORE: if (done) begin
-                    nv_addr <= nv_addr + 10'd1; state <= &nv_addr ? PUBLISH : dirty ? REST : READ;
+                    nv_addr <= nv_addr + 10'd1; state <= &nv_addr ? PUBLISH : broken ? REST : READ;
                 end
                 PUBLISH: if (done) begin number <= next; state <= REST; end
                 default: state <= TELL_SIZE;
             endcase
-            if (held && !nv_idle) dirty <= 1'b0;
-            else if (nv_changed) dirty <= 1'b1;
+            if (nv_changed) broken <= 1'b1;
+            // A hold that cuts such a transfer off leaves nothing whole to copy.
+            if (held && (nv_changed || partial && !nv_idle)) {partial, dirty} <= '0;
+            else if (nv_changed) partial <= 1'b1;
+            else if (partial && nv_idle) begin partial <= 1'b0; dirty <= 1'b1; end
         end
 endmodule
 

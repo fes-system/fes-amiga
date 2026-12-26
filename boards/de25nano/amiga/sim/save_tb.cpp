@@ -66,7 +66,7 @@ struct Bench {
             for (int i = 0; i < 4; ++i) t.cd_wdata[i] = rng();
             t.eval();
         }
-        const bool taken = !t.win_waitrequest && (t.win_read || t.win_write);
+        const bool taken = !t.rst && !t.win_waitrequest && (t.win_read || t.win_write);
         bool saved = false;
         if (taken) {
             const uint32_t a = t.win_address;
@@ -122,6 +122,19 @@ struct Bench {
         line(0, 0); line(1, 0); line(1, 1);
     }
 
+    // Begins a page that the hold will cut off. Returns whether it has written a byte,
+    // which can be on the very clock before the hold.
+    bool torn(const Image& model) {
+        Image scratch = model;
+        const int whole = random(3) ? random(16) : 0;
+        page(scratch, random(1024), 16, whole);
+        if (random(2)) return whole > 0;
+        const int before = pace; pace = 1;
+        for (int v = rng(), i = 7; i >= 0; --i) bit(v >> i & 1);
+        pace = before;
+        return true;
+    }
+
     // Loads the core: the host has an image for it, or none.
     Image start(const Image* image) {
         t.rst = t.held = 1; t.scl = t.sda_i = 1; t.grant_valid = 0; t.cd_req = 0; cd_busy = false;
@@ -169,23 +182,34 @@ int main(int argc, char** argv) {
 
     for (int round = 0; round < 60; ++round) {
         b.slow = round % 3 ? 8 : 2; b.pace = round % 2 ? 4 : 60;
+        const Image restored = kept;
         Image model = b.start(&kept);
         const int pages = 1 + random(12);
         for (int i = 0; i < pages; ++i) {
             b.page(model, random(1024), 1 + random(16)); ++saves;
             b.run(random(3) ? random(300) : random(60000));  // the next one during the copy, or after it
         }
-        // Held at once, later, or in the middle of a transfer.
-        const int how = round % 3;
+        // Held at once, later, in the middle of a transfer, or in one that breaks a copy.
+        const int how = round % 4;
         if (how == 1) b.run(random(100000));
         if (how == 2) {
             for (int i = 0; i < 1000000 && b.t.busy; ++i) b.clock();
             check(!b.t.busy, "a copy comes to an end");
-            Image torn = model; b.page(torn, random(1024), 16, random(16)); ++cuts;
+            b.torn(model); ++cuts;
         }
-        const Image before = kept;
+        if (how == 3) {
+            // The image of an earlier transfer stays, or the restored one.
+            b.run(random(4000));
+            const bool copying = b.t.busy;
+            const bool wrote = b.torn(model); ++cuts;
+            b.hold(kept);
+            check(kept == (b.head ? b.held_images[b.published] : restored), "a whole transfer is kept", round, how);
+            check((copying && wrote) || kept == model, "the last whole transfer is kept if nothing breaks its copy", round, how);
+            copies += b.head;
+            continue;
+        }
         b.hold(kept);
-        check(b.head > 0 && kept != before, "a save is there", b.head);
+        check(b.head > 0 && kept != restored, "a save is there", b.head);
         check(kept == model, "the last whole transfer is kept", round, how);
         copies += b.head;
     }
