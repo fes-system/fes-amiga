@@ -1,0 +1,5 @@
+[
+{"name": "more-lemmings", "core": "fes.amiga-cd32", "rom": "cd32.rom", "cd": "more-lemmings.iso", "steps": [{"wait": 5, "shot": "s005"}, {"wait": 5, "shot": "s010"}, {"wait": 5, "shot": "s015"}, {"wait": 5, "shot": "s020"}, {"wait": 5, "shot": "s025"}, {"wait": 5, "shot": "s030"}, {"wait": 5, "shot": "s035"}, {"wait": 5, "shot": "s040"}, {"live": {"total": 330, "idle": 150}}]},
+{"name": "lemmings-cd-audio", "core": "fes.amiga-cd32", "rom": "cd32.rom", "cd": "lemmings-cd-audio/Lemmings CD32 CD Audio.cue", "steps": [{"wait": 5, "shot": "s005"}, {"wait": 5, "shot": "s010"}, {"wait": 5, "shot": "s015"}, {"wait": 5, "shot": "s020"}, {"wait": 5, "shot": "s025"}, {"wait": 5, "shot": "s030"}, {"wait": 5, "shot": "s035"}, {"wait": 5, "shot": "s040"}, {"live": {"total": 390, "idle": 150}}]},
+{"name": "diggers-oscar", "core": "fes.amiga-cd32", "rom": "cd32.rom", "cd": "diggers-oscar.iso", "steps": [{"wait": 5, "shot": "s005"}, {"wait": 5, "shot": "s010"}, {"wait": 5, "shot": "s015"}, {"wait": 5, "shot": "s020"}, {"wait": 5, "shot": "s025"}, {"wait": 5, "shot": "s030"}, {"wait": 5, "shot": "s035"}, {"wait": 5, "shot": "s040"}, {"live": {"total": 330, "idle": 150}}]}
+]
