@@ -50,8 +50,9 @@ commented there; these are the ones that need more than a line.
   256 KiB Kickstart goes in twice.
 - **Floppy images.** Each drive asks for one word of its ADF at a time and holds
   the request until `fd_ack`. The 256 words of a sector have to arrive within
-  25,000 clocks, while its header passes the head. What Paula writes goes back to
-  the image the same way; `fd_writing` is set while a track is on its way in.
+  23,000 clocks, while its header passes the head, also when the head changed
+  sides just before the sync words. What Paula writes goes back to the image the
+  same way; `fd_writing` is set while a track is on its way in.
 - **Expansion.** `exp_sel` claims a CPU cycle for a board by its address alone,
   and `exp_ready` ends it. `rtl/zorro.sv` goes there, with `rtl/ata_drive.sv`
   behind it. The drive asks for one sector at a time and passes it through a

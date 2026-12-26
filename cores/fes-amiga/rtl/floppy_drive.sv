@@ -104,13 +104,16 @@ module floppy_drive #(
         return r;
     endfunction
 
-    // Reader: load the sector and its checksum while the header goes past.
+    // Reader: load the sector and its checksum while the header goes past. After a
+    // step or a head change the new track is under the head at once, so the header
+    // follows it, and a sector whose data has yet to come is loaded again.
     logic [8:0]  load_n;                   // 256: loaded
-    logic        load_busy, valid;
+    logic        load_busy, stale;         // stale: the memory still answers for another track
+    logic        valid;                    // the sector's data is, or will be, right
     logic [7:0]  track_q;
     logic [31:0] sum;
     wire  [15:0] half = (mem_rdata ^ (mem_rdata >> 1)) & 16'h5555;
-    wire  [31:0] info = {8'hFF, track_q, 4'd0, sector, 4'd0, 4'd11 - sector};
+    wire  [31:0] info = {8'hFF, track, 4'd0, sector, 4'd0, 4'd11 - sector};
     wire  [31:0] info_sum = (info ^ (info >> 1)) & 32'h55555555;
 
     // The word that starts at the next word boundary.
@@ -123,11 +126,16 @@ module floppy_drive #(
         else if (in_gap) off_next = '0;
         else if (off == 10'(SECTOR_WORDS - 13'd1)) begin off_next = '0; sector_next = sector + 4'd1; end
     end
+    wire formatted = cyl < 7'd80;
+    wire sector_begins = turning && word_end && off_next == 0;
+    wire track_changes = turning && track != track_q && !sector_begins;
+    wire in_time = !in_gap && off < 10'd28;      // before the checksum and the data
+    wire load_start = !wr_gate && formatted && ((sector_begins && sector_next != 4'd11) || (track_changes && in_time));
     assign buf_ra = wr_gate ? widx : 8'(off_next - 10'd32);
     logic [15:0] plain;
     always_comb begin
         plain = 16'd0;
-        if (sector_next != 4'd11)
+        if (sector_next != 4'd11 && formatted)
             case (off_next)
                 10'd4:  plain = info[31:16] >> 1;
                 10'd5:  plain = info[15:0] >> 1;
@@ -141,9 +149,9 @@ module floppy_drive #(
                     if (off_next >= 10'd288) plain = buf_q;
                     else if (off_next >= 10'd32) plain = buf_q >> 1;
             endcase
-        if (!valid && off_next >= 10'd4) plain = 16'd0;
+        // Data that isn't right must not look right: zeros with a wrong checksum.
+        if (!valid && off_next >= 10'd28) plain = off_next < 10'd32 && formatted ? 16'hFFFF : 16'd0;
     end
-    wire formatted = cyl < 7'd80;
     wire sync_word = formatted && sector_next != 4'd11 && (off_next == 10'd2 || off_next == 10'd3);
 
     always_ff @(posedge clk) begin
@@ -159,10 +167,11 @@ module floppy_drive #(
             if (word_end) begin
                 word_n <= word_next; off <= off_next; sector <= sector_next;
                 sh <= sync_word ? 16'h4489 : mfm(plain, sh[15]);
-                if (off_next == 0) begin track_q <= track; valid <= formatted && sector_next != 4'd11; end
             end
-            // A step or a head change spoils the sector under the head.
-            if (track != track_q && !(word_end && off_next == 0)) valid <= 1'b0;
+            if (sector_begins || track_changes) begin
+                track_q <= track;
+                valid <= formatted && (sector_begins ? sector_next != 4'd11 : in_time);
+            end
             if (off >= 10'd28 && load_n != 9'd256) valid <= 1'b0;
         end
     end
@@ -216,7 +225,7 @@ module floppy_drive #(
     // Memory and buffer port. ---------------------------------------------------
     logic wait_ack;
     wire [10:0] track_base_q = {track_q, 3'b000} + {2'b00, track_q, 1'b0} + {3'b000, track_q};
-    assign buf_we = wr_gate ? (wword_end && woff >= 10'd28 && woff < 10'd284) : (load_busy && mem_ack && !mem_we);
+    assign buf_we = wr_gate ? (wword_end && woff >= 10'd28 && woff < 10'd284) : (load_busy && mem_ack && !mem_we && !stale);
     assign buf_wa = wr_gate ? widx : load_n[7:0];
     assign buf_d  = wr_gate ? wsh_next : mem_rdata;
     wire can_write = !write_protect && formatted;
@@ -224,9 +233,9 @@ module floppy_drive #(
     always_ff @(posedge clk) begin
         if (rst) begin
             load_n <= 9'd256; load_busy <= 1'b0; sum <= '0; mem_req <= 1'b0; mem_we <= 1'b0;
-            mem_addr <= '0; mem_wdata <= '0; wait_ack <= 1'b0;
+            mem_addr <= '0; mem_wdata <= '0; wait_ack <= 1'b0; stale <= 1'b0;
         end else begin
-            if (mem_ack) begin mem_req <= 1'b0; wait_ack <= 1'b0; end
+            if (mem_ack) begin mem_req <= 1'b0; wait_ack <= 1'b0; stale <= 1'b0; end
             if (wr_gate) begin
                 load_busy <= 1'b0;
                 load_n <= 9'd256;
@@ -234,8 +243,8 @@ module floppy_drive #(
                     mem_req <= 1'b1; mem_we <= 1'b1; wait_ack <= 1'b1;
                     mem_addr <= {11'(track_base + 11'(wsector)), wstore_i}; mem_wdata <= wstore_d;
                 end
-            end else if (turning && word_end && off_next == 0 && sector_next != 4'd11 && formatted) begin
-                load_n <= '0; load_busy <= 1'b1; sum <= '0;
+            end else if (load_start) begin
+                load_n <= '0; load_busy <= 1'b1; sum <= '0; stale <= wait_ack && !mem_ack;
             end else if (load_busy) begin
                 if (!wait_ack && !mem_req) begin
                     if (load_n == 9'd256) load_busy <= 1'b0;
@@ -243,7 +252,7 @@ module floppy_drive #(
                         mem_req <= 1'b1; mem_we <= 1'b0; wait_ack <= 1'b1;
                         mem_addr <= {11'(track_base_q + 11'(sector)), load_n[7:0]};
                     end
-                end else if (mem_ack && !mem_we) begin
+                end else if (mem_ack && !mem_we && !stale) begin
                     load_n <= load_n + 9'd1;
                     if (load_n[0]) sum[15:0] <= sum[15:0] ^ half; else sum[31:16] <= sum[31:16] ^ half;
                 end
