@@ -115,7 +115,8 @@ scenes: $(BUILD)/scenes/Va1200_sim_top
 # What a CD32 has beside an A1200, against models.
 cd32: $(BUILD)/cd32_chips/Vcd32_chips_top
 	@for seed in 1 2 3 4; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
-$(BUILD)/cd32_chips/Vcd32_chips_top: $(addprefix $(RTL)/,akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv) cd32_chips_top.sv cd32_chips_tb.cpp
+$(BUILD)/cd32_chips/Vcd32_chips_top: $(addprefix $(RTL)/,amiga_pkg.sv akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv \
+		paula.sv paula_audio.sv paula_disk.sv) cd32_chips_top.sv cd32_chips_tb.cpp
 	@mkdir -p $(BUILD)
 	$(VERILATOR) --cc --exe --build -j $(JOBS) -O3 $(WARNINGS) --x-assign unique --x-initial unique \
 		-CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2" --top-module cd32_chips_top --Mdir $(@D) \
