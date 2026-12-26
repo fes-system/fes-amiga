@@ -76,6 +76,9 @@ module lisa
     // BPL1DAT moves all words to the holding latches. A playfield loads its
     // serialisers when the counter reaches its scroll, which repeats after as
     // many pixels as one fetch holds. BPLCON1 has the eight bits in three places.
+    // The latches change at the end of the first low-resolution pixel after the
+    // write. So the three largest fine scrolls, whose load comes before that, still
+    // take the words before and show the picture a whole fetch later.
     logic [63:0] dat [8], hold [8], sh [8];
     logic [1:0]  pending, load, step;
     logic [7:0]  scroll [2];
@@ -96,10 +99,10 @@ module lisa
             step[i] = shres || (hires ? !d[0] : d[1:0] == 0);
         end
     end
-    wire bpl1_write = we && wa == R_BPL1DAT;
+    logic [2:0] bpl1_write;             // one to three clocks ago
     always_ff @(posedge clk)
         if (rst) begin
-            pending <= '0;
+            pending <= '0; bpl1_write <= '0;
             for (int i = 0; i < 8; i++) begin dat[i] <= '0; hold[i] <= '0; sh[i] <= '0; end
         end else begin
             for (int i = 0; i < 8; i++) begin
@@ -107,9 +110,10 @@ module lisa
                 if (load[i & 1] && 4'(i) < bpu) sh[i] <= keep(hold[i], fmode[1:0]);
                 else if (step[i & 1]) sh[i] <= sh[i] << 1;
                 if (we && wa == R_BPL1DAT + 8'(i)) dat[i] <= ww;
-                if (bpl1_write) hold[i] <= i == 0 ? ww : dat[i];
+                if (bpl1_write[2]) hold[i] <= dat[i];
             end
-            pending <= bpl1_write ? 2'b11 : pending & ~load;
+            bpl1_write <= {bpl1_write[1:0], we && wa == R_BPL1DAT};
+            pending <= bpl1_write[2] ? 2'b11 : pending & ~load;
         end
 
     // Display window. The border also covers a line until its first BPL1DAT.

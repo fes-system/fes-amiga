@@ -13,6 +13,7 @@
 // An A600 has no slow RAM either, and its hard disk is behind Gayle. An A1200 is
 // like it, but with a 68EC020, and with a clock of its own for the SDRAM. A CD32 is an
 // A1200 with twice the ROM and a CD, whose contents the bench tells it, and without disks.
+// Its save memory comes from the host, and goes back after a small program has written to it.
 #include "Vboard_top.h"
 #include "verilated.h"
 #include <array>
@@ -57,7 +58,8 @@ enum { W_STATUS = 0x08, W_COMMAND = 0x0c, W_BASE = 0x10, W_BASE_HI = 0x14, W_SPA
 // them for its other machines.
 constexpr uint32_t BASE = 0x80000000, SPAN = 0x10000000, MiB = 1 << 20;
 constexpr uint32_t PICTURES = 10 * MiB, SLOT = 2 * MiB, STRIDE = 1600, SOUND = 0x1005000, SOUND_HEAD = SOUND + 0x10000,
-                   FLOPPY = 24 * MiB, CD = 32 * MiB, PAGE = 128 * MiB, SECTOR = PAGE + 0x1000;
+                   FLOPPY = 24 * MiB, CD = 32 * MiB, PAGE = 128 * MiB, SECTOR = PAGE + 0x1000,
+                   SAVES = 48 * MiB;
 
 // In the SDRAM, in bytes; amiga_board_pkg has the same in halfwords.
 constexpr uint32_t RAM = 0, ROM = 0x300000;
@@ -130,6 +132,9 @@ public:
     uint16_t peek(uint32_t address) { t.peek_address = address / 2; t.eval(); return t.peek_data; }
 
     uint8_t *memory(uint32_t at) { return &memory_[at]; }
+
+    // A control record of the save memory; 0 until it is written.
+    uint32_t save(uint32_t at) const { return word(SAVES + at) == 0x4d564153 ? word(SAVES + at + 4) : 0; }
 
     // Puts a disk into a unit; its image is where it belongs already.
     void insert(int unit, const std::vector<uint16_t> &words) {
@@ -341,6 +346,31 @@ std::vector<uint8_t> load_hex(const std::string &path) {
     return rom;
 }
 
+// A ROM that writes a page to the CD32's save memory, by Akiko's register for the two lines.
+std::vector<uint8_t> save_rom(int page, const uint8_t *bytes) {
+    std::vector<uint32_t> lines;
+    int data = 1;
+    auto set = [&](int clock, int d) { data = d; lines.push_back(uint32_t(clock) << 31 | uint32_t(d) << 30 | 0xc000); };
+    auto bit = [&](int d) { set(0, data); set(0, d); set(1, d); };
+    auto byte = [&](int v) { for (int i = 7; i >= 0; i--) bit(v >> i & 1); bit(1); };
+    set(1, 1); set(1, 0);                                                  // the start
+    byte(0xa0 | page >> 4 << 1); byte(page << 4 & 0xff);
+    for (int i = 0; i < 16; i++) byte(bytes[i]);
+    bit(0); set(1, 1);                                                     // the stop
+    std::vector<uint8_t> rom(1 << 20, 0xff);
+    size_t at = 0;
+    auto word = [&](uint32_t v) { rom[at++] = v >> 8; rom[at++] = v; };
+    for (uint32_t v : {0x0000u, 0x4000u, 0x00f8u, 0x0008u,                 // stack and start
+                       0x41f9u, 0x00b8u, 0x0030u,                          // lea     $b80030,a0
+                       0x43f9u, 0x00f8u, 0x0100u,                          // lea     $f80100,a1
+                       0x303cu, uint32_t(lines.size() - 1),                // move.w  #count-1,d0
+                       0x2099u, 0x51c8u, 0xfffcu,                          // 1: move.l (a1)+,(a0); dbra d0,1b
+                       0x60feu}) word(v);                                  // 2: bra.s  2b
+    at = 0x100;
+    for (uint32_t v : lines) { word(v >> 16); word(v & 0xffff); }
+    return rom;
+}
+
 // The text on the diagnostic's screen, by its own font.
 class Screen {
 public:
@@ -444,9 +474,12 @@ int main(int argc, char **argv) {
     };
     b.all_clocks = false;
     uint64_t from = b.clocks;
-    header(ROM_BEGIN, rom.size(), crc32(rom.data(), rom.size()));
-    for (size_t i = 0; i < rom.size(); i += 2) b.ask(ROM_DATA, i / 2 & 0xff, rom[i] | rom[i + 1] << 8);
-    b.ask(ROM_COMMIT);
+    auto upload = [&](const std::vector<uint8_t> &image) {
+        header(ROM_BEGIN, image.size(), crc32(image.data(), image.size()));
+        for (size_t i = 0; i < image.size(); i += 2) b.ask(ROM_DATA, i / 2 & 0xff, image[i] | image[i + 1] << 8);
+        b.ask(ROM_COMMIT);
+    };
+    upload(rom);
     require(b.ask(ROM_INFO, 2) == 2, "the ROM is not accepted");
     for (size_t i = 0; i < rom.size(); i += 2)
         require(b.peek(ROM + i) == (rom[i] << 8 | rom[i + 1]), "the ROM differs in SDRAM at " + std::to_string(i));
@@ -455,11 +488,18 @@ int main(int argc, char **argv) {
     // A hard disk of 4 MB and a floppy, with noise in their sectors.
     auto noise = [&](size_t n) { std::vector<uint8_t> v(n); for (auto &x : v) x = b.random(); return v; };
     const auto hard_disk = b.hard_disk = cd32 ? std::vector<uint8_t>() : noise(4 * MiB);
+    auto saved = noise(1024);
     if (cd32) {
         b.refuses(2, DISK_CONTROL, 0, DISK_PREPARE, "a hard disk");
         b.ask(DISK_CONTROL, 3, DISK_PREPARE); b.cd = true; b.ask(DISK_CONTROL, 3, DISK_COMMIT_NOW);
         b.run(20000);
         require(b.ask(DISK_INFO, 29) == 3 && b.tables == 1, "the CD's contents are not read");
+        require(b.save(0) == 1024 && !b.save(0x20), "the save memory is not offered");
+        memcpy(b.memory(SAVES + 0x10000), saved.data(), 1024);
+        const uint32_t restore[4] = {0x4d564153, 2, 0, 0};
+        memcpy(b.memory(SAVES + 0x10), restore, 16);
+        b.run(60000);
+        require(b.save(0x20) == 2, "the save memory does not take the host's image");
     } else {
         b.insert(0, {8192, 0, 128, 2, 32, 0, 0, 0});
         const auto adf = noise(901120);
@@ -534,6 +574,23 @@ int main(int argc, char **argv) {
     b.ask(EXECUTION, 0, 1);
     b.run(12 * frame);
     require(b.pictures >= before + 10 && !done(), "the machine should start again");
+
+    // The program saves, and a hold leaves the window drained.
+    if (cd32) {
+        require(!b.save(0x30), "the diagnostic saves nothing");
+        b.ask(EXECUTION, 0, 0);
+        const auto page = noise(16);
+        std::copy(page.begin(), page.end(), saved.begin() + 0x2b * 16);
+        upload(save_rom(0x2b, page.data()));
+        b.restart();
+        b.ask(EXECUTION, 0, 1);
+        for (int i = 0; i < 8 && !b.save(0x30); i++) b.run(frame / 4);
+        require(b.save(0x30) == 1, "the save memory's image does not come");
+        require(!memcmp(b.memory(SAVES + 0x30000), saved.data(), 1024), "the save memory's image is wrong");
+        b.ask(EXECUTION, 0, 0);
+        for (int i = 0; (b.window(W_STATUS) & 6) != 6; i++) require(i < 1000, "the window doesn't drain");
+        printf("The save memory came from the host and went back with a page changed\n");
+    }
 
     require(b.window(W_FAULT) == 0 && b.read(TRANSPORT_FAULT) == 0, "the shell reports a fault");
     require(b.t.violations == 0, "the SDRAM saw broken timing rules");

@@ -24,6 +24,7 @@ module eeprom_24c08 (
     always_ff @(posedge clk) begin
         if (we || host_we) mem[we ? address : host_addr] <= we ? wbyte : host_wdata;
         rdata <= mem[raddr];
+        changed <= we;                    // a reset doesn't stop the write either
     end
 
     // n counts the clock pulses of a byte: eight bits and an acknowledge.
@@ -35,9 +36,9 @@ module eeprom_24c08 (
     assign idle = state == IDLE;
     always_ff @(posedge clk)
         if (rst) begin
-            {scl_q, sda_q, sda_o} <= '1; state <= IDLE; {n, shift, address, we, changed, wbyte, enough} <= '0;
+            {scl_q, sda_q, sda_o} <= '1; state <= IDLE; {n, shift, address, we, wbyte, enough} <= '0;
         end else begin
-            scl_q <= scl; sda_q <= sda_i; we <= 1'b0; changed <= we;
+            scl_q <= scl; sda_q <= sda_i; we <= 1'b0;
             if (we) address[3:0] <= address[3:0] + 4'd1;        // stays in its page of 16
             if (scl_q && sda_q && !sda_i) begin
                 state <= DEVICE; n <= '0; sda_o <= 1'b1;

@@ -68,6 +68,7 @@ module fes_amiga_core
     output logic [127:0] window_wdata,
     input  logic         window_done,
     input  logic [127:0] window_rdata,
+    output logic         save_busy,       // the save memory's copy is still under way
 
     output logic         sdram_clk, sdram_cke, sdram_cs_n, sdram_ras_n, sdram_cas_n, sdram_we_n,
     output logic [1:0]   sdram_ba, sdram_dqm,
@@ -241,7 +242,7 @@ module fes_amiga_core
             .cs_n(sdram_cs_n), .ras_n(sdram_ras_n), .cas_n(sdram_cas_n), .we_n(sdram_we_n), .ba(sdram_ba),
             .dqm(sdram_dqm), .a(sdram_a), .dq_o(sdram_dq_o), .dq_oe(sdram_dq_oe), .dq_i(sdram_dq_i));
         assign sdram_clk = ~clk;
-        assign cd_fitted = 1'b0;
+        assign {cd_fitted, save_busy} = '0;
         wire unused = &{1'b0, mem_clk};
     end else begin : a1200
         logic [31:0] cpu_addr, cpu_din, cpu_dout;
@@ -260,6 +261,9 @@ module fes_amiga_core
         logic [23:0] cd_toc_data;
         logic [19:0] cd_read_from;
         logic [31:0] cd_word;
+        logic        nv_we, nv_idle, nv_changed;
+        logic [9:0]  nv_addr;
+        logic [7:0]  nv_wdata, nv_rdata;
         // The clock is the PLL's (model_clocks.py).
         a1200_machine #(.DRIVES(2), .CD32(CD32), .CLOCK_HZ(NTSC ? 28_645_833 : 28_373_016)) machine (
             .clk, .rst(machine_reset), .ntsc(NTSC), .ext_rom(CD32), .phase, .cpu_clk_en_p, .cpu_clk_en_n,
@@ -277,7 +281,7 @@ module fes_amiga_core
             .mid_n(2'b11), .pot_pos(no_paddles),
             .cd_disc, .cd_first, .cd_last, .cd_toc_track, .cd_toc_data, .cd_read_start, .cd_read_stop, .cd_read_from,
             .cd_word_valid, .cd_word, .cd_word_take, .cd_read_error, .cd_led(),
-            .nv_we(1'b0), .nv_addr(10'd0), .nv_wdata(8'd0), .nv_rdata(), .nv_idle(), .nv_changed(),
+            .nv_we, .nv_addr, .nv_wdata, .nv_rdata, .nv_idle, .nv_changed,
             .pad_fitted({1'b1, pad_in_port0}), .pad0, .pad1,
             .ser_rxd(1'b1), .ser_dsr_n(1'b1), .ser_cts_n(1'b1), .ser_cd_n(1'b1), .ser_txd(), .ser_rts_n(),
             .ser_dtr_n(), .par_i(8'hFF), .par_o(), .par_oe(), .par_strobe_n(), .par_ack_n(1'b1), .par_busy(1'b1),
@@ -308,12 +312,26 @@ module fes_amiga_core
         assign sdram_clk = ~mem_clk;
         if (CD32) begin : cd32
             logic cd_busy;
+            // The CD's accesses to the window, and the save memory's.
+            logic [1:0]         user_req, user_we, user_done;
+            logic [1:0][27:4]   user_addr;
+            logic [1:0][15:0]   user_be;
+            logic [1:0][127:0]  user_wdata;
             amiga_cd_link link (
                 .clk, .rst(!memory_reset_n), .ready(cd_fitted), .busy(cd_busy), .disc(cd_disc), .first_track(cd_first),
                 .last_track(cd_last), .toc_track(cd_toc_track), .toc_data(cd_toc_data), .read_start(cd_read_start),
                 .read_stop(cd_read_stop), .read_from(cd_read_from), .word_valid(cd_word_valid), .word(cd_word),
-                .word_take(cd_word_take), .read_error(cd_read_error), .req(window_req), .we(window_we),
-                .addr(window_addr), .be(window_be), .wdata(window_wdata), .done(window_done), .rdata(window_rdata));
+                .word_take(cd_word_take), .read_error(cd_read_error), .req(user_req[0]), .we(user_we[0]),
+                .addr(user_addr[0]), .be(user_be[0]), .wdata(user_wdata[0]), .done(user_done[0]), .rdata(window_rdata));
+            amiga_save_memory save_memory (
+                .clk, .rst(!memory_reset_n), .held(machine_reset), .busy(save_busy), .nv_we, .nv_addr, .nv_wdata,
+                .nv_rdata, .nv_idle, .nv_changed, .req(user_req[1]), .we(user_we[1]), .addr(user_addr[1]),
+                .wdata(user_wdata[1]), .done(user_done[1]), .rdata(window_rdata));
+            assign user_be[1] = '1;
+            amiga_window_share share (
+                .clk, .rst(!memory_reset_n), .user_req, .user_we, .user_addr, .user_be, .user_wdata, .user_done,
+                .req(window_req), .we(window_we), .addr(window_addr), .be(window_be), .wdata(window_wdata),
+                .done(window_done));
             amiga_cd_unit unit (
                 .clk, .rst(!memory_reset_n), .request(storage_request), .opcode(storage_opcode), .index(storage_index),
                 .argument(storage_argument), .response_valid(storage_response_valid),
@@ -322,6 +340,7 @@ module fes_amiga_core
         end else begin : no_cd
             assign cd_fitted = 1'b0;
             assign {cd_disc, cd_first, cd_last, cd_toc_data, cd_word_valid, cd_word, cd_read_error} = '0;
+            assign {nv_we, nv_addr, nv_wdata, save_busy} = '0;
         end
         wire unused = &{1'b0, cpu_addr[31:24]};
     end

@@ -24,6 +24,7 @@ module paula
     input  logic        rxd, output logic txd,
     input  logic [3:0]  pot_btn_n,         // {right Y, right X, left Y, left X}
     input  logic [7:0]  pot_pos [4],
+    input  logic [3:0]  pot_driven,        // the device drives the pin, which START can't discharge
     output logic [3:0]  pot_low,           // the pins that Paula itself pulls low
     // Audio: signed products of sample and volume, two channels a side.
     output logic signed [14:0] audio_l, audio_r
@@ -164,6 +165,7 @@ module paula
             for (int i = 0; i < 4; i++)
                 if (!pot_btn_n[i])         pot_high[i] <= 1'b0;
                 else if (potgo[9+2*i])     pot_high[i] <= potgo[8+2*i];
+                else if (pot_driven[i])    pot_high[i] <= 1'b1;
                 else if (pot_dis)          pot_high[i] <= 1'b0;
                 else if (pot_pos[i] == 0 || (pot_pos[i] != 8'hFF && pot[i] >= pot_pos[i])) pot_high[i] <= 1'b1;
             if (line_start) begin

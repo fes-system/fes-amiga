@@ -6,10 +6,11 @@ same pixel. This page says what that rests on, where it is known to fail, and
 what had to be guessed. Most of it is about the original chips; the
 [A500+ and the A600](#the-ecs-chips) have a section of their own.
 
-The core has only run in simulation. It has not been compared side by side with
-an A500: the evidence below is material that others have published. It has booted
-AROS, and Kickstart 1.3 from a hard disk. Kickstart 2.04 and 3.1 on the A500+ and
-2.05 on the A600 reach the screen that asks for a disk.
+The core has not been compared side by side with an A500: the evidence below is
+material that others have published, and the comparisons with it ran in simulation.
+[What has run on a board](../../../boards/de25nano/amiga/README.md#what-has-run-on-a-board)
+is listed with the DE25-Nano layer. In simulation the core has booted AROS, and
+Kickstart 1.3 from a hard disk. Kickstart 2.04 and 3.1 on the A500+ and 2.05 on the A600 reach the screen that asks for a disk.
 
 ## The evidence
 

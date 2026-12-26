@@ -280,7 +280,7 @@ module fes_de25_amiga_standard #(
     logic [9:0]   line_y, frame_width, frame_height;
     logic [6:0]   line_beat, frame_beats;
     logic [127:0] line_data;
-    logic         disk_req, disk_we, disk_done, disk_idle;
+    logic         disk_req, disk_we, disk_done, disk_idle, save_busy;
     logic [27:4]  disk_addr;
     logic [15:0]  disk_be;
     logic [127:0] disk_wdata, disk_rdata;
@@ -296,7 +296,7 @@ module fes_de25_amiga_standard #(
         .display_response_error(cpu_hdmi ? cpu_hdmi_error : response_error),
         .display_response_data(cpu_hdmi ? cpu_hdmi_data : response_data), .display_quiesced,
         .window_req(disk_req), .window_we(disk_we), .window_addr(disk_addr), .window_be(disk_be),
-        .window_wdata(disk_wdata), .window_done(disk_done), .window_rdata(disk_rdata),
+        .window_wdata(disk_wdata), .window_done(disk_done), .window_rdata(disk_rdata), .save_busy,
         .sdram_clk(dram_clk), .sdram_cke(dram_cke), .sdram_cs_n(dram_cs_n[0]), .sdram_ras_n(dram_ras_n),
         .sdram_cas_n(dram_cas_n), .sdram_we_n(dram_we_n), .sdram_ba(dram_ba), .sdram_dqm(dram_dqm),
         .sdram_a(dram_addr), .sdram_dq_o(dram_dq_o), .sdram_dq_oe(dram_dq_oe), .sdram_dq_i(dram_dq_i));
@@ -351,7 +351,7 @@ module fes_de25_amiga_standard #(
         .byteenable(window_byteenable), .writedata(window_writedata), .readdata(window_readdata),
         .readdatavalid(window_readdatavalid), .writeresponsevalid(window_writeresponsevalid),
         .response(window_response), .waitrequest(window_waitrequest), .machine_clk, .machine_reset_n, .grant_valid,
-        .grant_base, .fault_clear, .machine_drained(window_idle && p0_drained && disk_idle), .machine_held(window_hold),
+        .grant_base, .fault_clear, .machine_drained(window_idle && p0_drained && disk_idle && !save_busy), .machine_held(window_hold),
         .fault_port, .fault_no_grant, .fault_outside);
 
     // HDMI: 4:3 in the middle of 1280 x 720. -----------------------------------------

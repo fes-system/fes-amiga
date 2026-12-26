@@ -451,6 +451,42 @@ static void disk() {
     CHECK(kept == a.disk, "a protected disk changed");
 }
 
+// The head changes sides at every point of a sector's start, and a read begins at once, as
+// loaders do that don't wait. The first sector that follows a sync word has to be whole. ------------------
+static void headchange() {
+    Amiga a(ntsc);
+    a.wb(A8520 + DDRA, 3); a.wb(A8520 + PRA, 2);
+    Random r(seed);
+    a.disk.resize(901120);
+    for (auto &b : a.disk) b = r.next();
+    motor_on(a);
+    seek(a, 0, 1, 0);
+    a.reg(ADKCON, 0x7fff); a.reg(ADKCON, 0x9500); a.reg(DSKSYNC, 0x4489);
+    const auto &off = a.t->rootp->a500_sim_top__DOT__machine__DOT__df__BRA__0__KET____DOT__drive__DOT__off;
+    int side = 0;
+    const int points[] = {542, 543, 0, 1, 2, 3, 4, 5, 6, 7, 8, 20, 27, 28, 29, 31, 32, 300};
+    for (int at : points) {
+        while (off == at) a.idle(8);
+        while (off != at) a.idle(8);
+        side ^= 1;
+        a.wb(B8520 + PRB, 0x77 & (side ? ~4 : ~0));
+        CHECK(transfer(a, 0x20000, mfm::SECTOR_WORDS + 16, false), "head change at word %d: no end of disk DMA", at);
+        std::vector<uint16_t> buffer(1, 0x4489), got;                // the read can start after one or two sync words
+        buffer.insert(buffer.end(), a.ram() + 0x10000, a.ram() + 0x10000 + mfm::SECTOR_WORDS + 16);
+        size_t head = 0;
+        while (buffer[head] == 0x4489) head++;
+        const int s = (buffer[head + 1] & 0x5555) << 1 >> 8 | (buffer[head + 3] & 0x5555) >> 8, track = 2 + side;
+        CHECK(mfm::decode(buffer, track, got) == 1, "head change at word %d: the first sector (%04x %04x %04x %04x) is not good",
+              at, buffer[head], buffer[head + 1], buffer[head + 2], buffer[head + 3]);
+        bool same = s < mfm::SECTORS;
+        for (int i = 0; same && i < 256; i++) {
+            const size_t from = (track * mfm::SECTORS + s) * 512 + 2 * i;
+            same = got[s * 256 + i] == (a.disk[from] << 8 | a.disk[from + 1]);
+        }
+        CHECK(same, "head change at word %d: sector %d is not the image's", at, s);
+    }
+}
+
 // Paula's side of the disk: its slots, how transfers end, and bytes read without DMA. -----------------------
 static void diskport() {
     Amiga a(ntsc);
@@ -991,8 +1027,8 @@ static void gayle() {
 int main(int argc, char **argv) {
     static const std::map<std::string, void (*)()> tests = {
         {"audio", audio}, {"beam", beam}, {"blitter", blitter}, {"cia", cia}, {"contention", contention}, {"copper", copper},
-        {"disk", disk}, {"diskport", diskport}, {"display", display}, {"ecs", ecs_chips}, {"gayle", gayle}, {"inputs", inputs}, {"keyboard", keyboard},
-        {"memory", memory}, {"modes", modes}, {"serial", serial}};
+        {"disk", disk}, {"diskport", diskport}, {"display", display}, {"ecs", ecs_chips}, {"gayle", gayle},
+        {"headchange", headchange}, {"inputs", inputs}, {"keyboard", keyboard}, {"memory", memory}, {"modes", modes}, {"serial", serial}};
     std::vector<std::string> names;
     for (int i = 1; i < argc; i++) {
         const std::string s = argv[i];

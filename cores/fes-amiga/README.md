@@ -4,8 +4,9 @@ A cycle-accurate Amiga 500 with the original chip set, and the A500+ and A600 wi
 the Enhanced Chip Set (ECS), PAL and NTSC, written for this repository. It contains
 no RTL from another core.
 
-It has only run in simulation. It has not been through Quartus and has not been
-on a board.
+All three have run on a DE25-Nano, in PAL and NTSC, and passed the diagnostic ROM there. The
+PAL A500 has also started Workbench 1.3. [What has run on a board](../../boards/de25nano/amiga/README.md#what-has-run-on-a-board)
+says what that covers.
 
 | Part | What is there |
 | --- | --- |
@@ -49,8 +50,9 @@ commented there; these are the ones that need more than a line.
   256 KiB Kickstart goes in twice.
 - **Floppy images.** Each drive asks for one word of its ADF at a time and holds
   the request until `fd_ack`. The 256 words of a sector have to arrive within
-  25,000 clocks, while its header passes the head. What Paula writes goes back to
-  the image the same way; `fd_writing` is set while a track is on its way in.
+  23,000 clocks, while its header passes the head, also when the head changed
+  sides just before the sync words. What Paula writes goes back to the image the
+  same way; `fd_writing` is set while a track is on its way in.
 - **Expansion.** `exp_sel` claims a CPU cycle for a board by its address alone,
   and `exp_ready` ends it. `rtl/zorro.sv` goes there, with `rtl/ata_drive.sv`
   behind it. The drive asks for one sector at a time and passes it through a
