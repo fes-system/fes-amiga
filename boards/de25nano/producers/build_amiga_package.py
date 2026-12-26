@@ -27,7 +27,7 @@ SOURCE_NOTICE = SourceNotice(
     ))
 DISKS = (('fes.media.ata-disk', 1, 0), ('fes.fabric.de25-ata-paged', 1, 0),
          ('fes.media.pc-floppy', 1, 0), ('fes.media.pc-floppy-adf', 1, 0))
-CD = (('fes.media.atapi-cd', 1, 0),)
+CD = (('fes.media.atapi-cd', 1, 0), ('fes.fabric.de25-save-memory', 1, 0))
 MACHINE = Machine(
     recipe=RECIPE, directory='amiga', core_id='fes.amiga', rom_id='amiga-kickstart',
     model_core_ids={'a500-ntsc': 'fes.amiga-ntsc', 'a500plus-pal': 'fes.amiga-500plus',

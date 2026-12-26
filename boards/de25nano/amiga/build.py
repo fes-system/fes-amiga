@@ -58,13 +58,14 @@ CORE_FILES = ("amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter
               "a1200_machine.sv", "a1200_fast_ram.sv")
 BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "a1200_sdram.sv", "amiga_firmware.sv", "amiga_picture.sv",
                "amiga_input.sv", "amiga_disks.sv", "amiga_disk_link.sv", "amiga_window.sv", "amiga_cd_link.sv", "amiga_cd_unit.sv",
-               "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
+               "amiga_save_memory.sv", "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
                "fes_de25_amiga_standard_hw.tcl")
 SHARED_FILES = ("fes_de25_hps_window_capture.v", "fes_de25_hps_window_control.v",
                 "fes_de25_raw_capture_dyn.v", "fes_de25_pcm_capture.v",
                 "generated/fes_de25_hps_window.vh")
 ATA_PAGED = BOARD + "pc386/generated/fes_de25_ata_paged.vh"
 ATAPI_CD = "sources/misteross/cores/fes-common/generated/fes_pc386_atapi_cd.vh"
+SAVE_MEMORY = "sources/misteross/cores/fes-common/generated/fes_de25_save_memory.vh"
 WINDOW_GUARD = "sources/misteross/cores/fes-common/rtl/fes_hps_ddr_guard.v"
 COMPUTER = BOARD + "zx81-hps/fes_de25_computer.v"
 
@@ -82,7 +83,7 @@ SOURCES = ({LOCAL + name for name in (*BOARD_FILES, "amiga-clocks.sdc", "signoff
                                       "model_clocks.py", "build.py")} |
            {LOCAL + clock["pll_ip"] for clock in CLOCKS.MODEL_CLOCKS.values()} |
            {CPU + name for name in CPU_FILES} | {CORE + name for name in CORE_FILES} |
-           {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {ATA_PAGED, ATAPI_CD, WINDOW_GUARD, COMPUTER})
+           {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {ATA_PAGED, ATAPI_CD, SAVE_MEMORY, WINDOW_GUARD, COMPUTER})
 
 
 def model_clock(model=None):
@@ -145,6 +146,7 @@ def component_files(sources, model=None):
     files["fes_hps_ddr_guard.v"] = sources[WINDOW_GUARD]
     files["generated/fes_de25_ata_paged.vh"] = sources[ATA_PAGED]
     files["generated/fes_pc386_atapi_cd.vh"] = sources[ATAPI_CD]
+    files["generated/fes_de25_save_memory.vh"] = sources[SAVE_MEMORY]
     files["fes_de25_computer_transport.v"], record = transport(sources[COMPUTER])
     if model_clock(model)["sdram_clocks"]:
         name = COMPONENT + "_hw.tcl"

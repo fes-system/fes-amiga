@@ -307,7 +307,7 @@ class Package(unittest.TestCase):
             self.assertEqual(manifest['core']['name'], 'Amiga')
             self.assertEqual(manifest['abi'], {'id': 'fes.computer', 'major': 1, 'minor': 1})
             self.assertEqual({item['id'] for item in manifest['interfaces']},
-                             self.INTERFACES | ({'fes.media.atapi-cd'} if machine == 'cd32' else self.DISKS))
+                             self.INTERFACES | ({'fes.media.atapi-cd', 'fes.fabric.de25-save-memory'} if machine == 'cd32' else self.DISKS))
             self.assertEqual(manifest['source']['license'], 'GPL-3.0-or-later')
             self.assertEqual(json.loads(producer.MACHINE.rom_map(record, self.payload))['source_size'], firmware)
         self.assertEqual(len(identities), len(MODELS))
