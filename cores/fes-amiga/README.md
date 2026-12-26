@@ -4,8 +4,9 @@ A cycle-accurate Amiga 500 with the original chip set, and the A500+ and A600 wi
 the Enhanced Chip Set (ECS), PAL and NTSC, written for this repository. It contains
 no RTL from another core.
 
-It has only run in simulation. It has not been through Quartus and has not been
-on a board.
+All three have run on a DE25-Nano, in PAL and NTSC, and passed the diagnostic ROM there. The
+PAL A500 has also started Workbench 1.3. [What has run on a board](../../boards/de25nano/amiga/README.md#what-has-run-on-a-board)
+says what that covers.
 
 | Part | What is there |
 | --- | --- |
