@@ -20,7 +20,7 @@ on a board.
 | Around it | Keyboard controller with its handshake, 1 to 4 floppy drives that read and write ADF images, the analogue audio filters |
 
 `rtl/a1200_machine.sv` is an Amiga 1200 with the AGA chips, for the
-[68EC020](rtl/cpu68020/README.md): [docs/a1200.md](docs/a1200.md). It is a CD32 too:
+[shared 68EC020](https://github.com/fes-system/fes/blob/main/sources/misteross/cores/fes-common/rtl/m68020/README.md): [docs/a1200.md](docs/a1200.md). It is a CD32 too:
 [docs/cd32.md](docs/cd32.md).
 
 Not there: the real-time clock of the A501, the light pen and genlock. [docs/accuracy.md](docs/accuracy.md) says what the timing is
@@ -103,8 +103,10 @@ emulators make them without a Rigid Disk Block, is one partition, DH0. Kickstart
 ## Tests
 
 They need Verilator and a C++ compiler. `machine` and `vats` also need the 68000 from
-fes: run them in an [assembled tree](../../boards/de25nano/amiga/README.md#run), or add
-`M68000=<a clone of fes>/sources/misteross/cores/fes-common/rtl/m68000`.
+fes, and `a1200`, `boot` and `boot-cd32` its 68EC020: run them in an
+[assembled tree](../../boards/de25nano/amiga/README.md#run), or add
+`M68000=<a clone of fes>/sources/misteross/cores/fes-common/rtl/m68000` and
+`M68020=` with the `m68020` folder beside it.
 
 ```sh
 make -C cores/fes-amiga/sim test      # everything but vats
