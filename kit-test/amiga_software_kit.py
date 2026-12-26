@@ -291,7 +291,10 @@ class Run:
             if "swap" in step:
                 drive, adf = step["swap"]
                 disk = self.install(adf)
-                game = self.entry(f"Amiga disk {adf}", f"{drive + 1}:floppy", disk)
+                title = f"Amiga disk {adf} for DF{drive}"  # a second entry of one title is refused (STALE_REVISION)
+                if title not in self.named:
+                    self.named[title] = self.entry(title, f"{drive + 1}:floppy", disk)
+                game = self.named[title]
                 self.cli("eject-floppy", "AB"[drive])
                 time.sleep(2)
                 self.cli("insert-floppy", "AB"[drive], game, disk)
