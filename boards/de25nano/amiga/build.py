@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 BOARD = "sources/misteross/boards/de25nano/"
 LOCAL = BOARD + "amiga/"
 CORE = "sources/misteross/cores/fes-amiga/rtl/"
+CPU = "sources/misteross/cores/fes-common/rtl/m68000/"
 NAME = "Amiga"
 DIRECTORY = "amiga"
 CORE_ID = "fes.amiga"
@@ -33,11 +34,22 @@ FIRMWARE_BYTES = {model: {"a500": 262144, "cd32": 1048576}.get(model.split("-")[
 # The reset register of the whole machine: without copies its fan-out trips the sign-off's Design
 # Assistant rule TMC-20602, as the Atari ST's did.
 ASSIGNMENTS = (("MAX_FANOUT", "256", "core|machine_reset"),)
+# The shared 68000 leaves its data registers out of the reset branch. Quartus then uses the CPU's reset as a
+# clock enable for some and as a synchronous clear for others (LNT-30010), and opcode bits as clears in both
+# polarities (LNT-30023). These keep both in look-up tables, as in the Atari ST. An A1200 and a CD32 have no 68000.
+CPU_ASSIGNMENTS = (("AUTO_CLOCK_ENABLE_RECOGNITION", "OFF", "core|a500.cpu"),
+                   ("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a500.cpu"))
+
+
+def assignments(model=None):
+    """One model's synthesis assignments, as machine/board.py takes them."""
+    return ASSIGNMENTS + (() if (model or "").startswith(("a1200-", "cd32-")) else CPU_ASSIGNMENTS)
+
 
 # In the order they compile in: a package comes before the files that use it.
-CORE_FILES = ("cpu68000/m68000_pkg.sv", "cpu68000/m68000_ucode.sv", "cpu68000/m68000_decode.sv",
-              "cpu68000/m68000_alu.sv", "cpu68000/m68000_muldiv.sv", "cpu68000/m68000_bus.sv",
-              "cpu68000/m68000.sv", "cpu68020/m68020_pkg.sv", "cpu68020/m68020_decode.sv",
+CPU_FILES = ("m68000_pkg.sv", "m68000_ucode.sv", "m68000_decode.sv", "m68000_alu.sv", "m68000_muldiv.sv",
+             "m68000_bus.sv", "m68000.sv")
+CORE_FILES = ("cpu68020/m68020_pkg.sv", "cpu68020/m68020_decode.sv",
               "cpu68020/m68020_alu.sv", "cpu68020/m68020_muldiv.sv", "cpu68020/m68020_bus.sv",
               "cpu68020/m68020_fetch.sv", "cpu68020/m68020.sv", "amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "lisa.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
@@ -69,7 +81,7 @@ board = load(HERE.parent / "machine/board.py", "de25_amiga_machine_board")
 SOURCES = ({LOCAL + name for name in (*BOARD_FILES, "amiga-clocks.sdc", "signoff_bases.py",
                                       "model_clocks.py", "build.py")} |
            {LOCAL + clock["pll_ip"] for clock in CLOCKS.MODEL_CLOCKS.values()} |
-           {CORE + name for name in CORE_FILES} |
+           {CPU + name for name in CPU_FILES} | {CORE + name for name in CORE_FILES} |
            {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {ATA_PAGED, ATAPI_CD, WINDOW_GUARD, COMPUTER})
 
 
@@ -127,6 +139,7 @@ def with_memory_clock(tcl):
 def component_files(sources, model=None):
     """The machine's own component files; the board adds the shared shell."""
     files = {name: sources[LOCAL + name] for name in BOARD_FILES}
+    files.update({name: sources[CPU + name] for name in CPU_FILES})
     files.update({Path(name).name: sources[CORE + name] for name in CORE_FILES})
     files.update({name: sources[BOARD + "shared-rtl/" + name] for name in SHARED_FILES})
     files["fes_hps_ddr_guard.v"] = sources[WINDOW_GUARD]

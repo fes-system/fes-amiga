@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Simulations of the FES Amiga chipset. Run from anywhere: make -C <this directory> TARGET
+# machine and vats need FES's shared 68000, which an assembled FES tree has. Elsewhere, name
+# it: M68000=<a clone of fes>/sources/misteross/cores/fes-common/rtl/m68000
 #   test       lint, chips, ata and machine; needs only Verilator and a C++ compiler
 #   lint       Verilator lint of the machine, the hard disk and the expansion boards
 #   chips      each chip against software models, as a PAL and an NTSC machine (chips_tb.cpp)
@@ -26,7 +28,8 @@ SCENES ?= 16
 
 RTL := ../rtl
 CHIPS := $(RTL)/amiga_pkg.sv $(filter-out $(RTL)/amiga_pkg.sv, $(wildcard $(RTL)/*.sv))
-CPU := $(addprefix $(RTL)/cpu68000/, m68000_pkg.sv m68000_ucode.sv m68000_decode.sv m68000_alu.sv \
+M68000 ?= ../../fes-common/rtl/m68000
+CPU := $(addprefix $(M68000)/, m68000_pkg.sv m68000_ucode.sv m68000_decode.sv m68000_alu.sv \
 	m68000_muldiv.sv m68000_bus.sv m68000.sv)
 WARNINGS := -Wall -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY
 # Newer versions warn about a register with a power-up value; older ones don't know the warning.

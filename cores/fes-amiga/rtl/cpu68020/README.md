@@ -12,7 +12,7 @@ board, and no machine uses it yet.
 is the same part with 24 address pins, so leave the upper lines open.
 
 - **Clock.** One `clk` and two enables, as for the
-  [FES 68000](../cpu68000/README.md). `clk_en_p` marks the rising edges of the CPU
+  [FES 68000](https://github.com/fes-system/fes/blob/main/sources/misteross/cores/fes-common/rtl/m68000/README.md). `clk_en_p` marks the rising edges of the CPU
   clock and `clk_en_n` the falling ones. They have to alternate; the number of
   `clk` cycles between them is free and may vary.
 - **Bus.** Asynchronous cycles of three clocks, S0 to S5. S0, S2 and S4 start at

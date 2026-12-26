@@ -55,7 +55,7 @@ class Component(unittest.TestCase):
             'fes_de25_amiga_standard_hw.tcl', 'fes_de25_amiga_standard.sv'}
         self.assertEqual(sorted(self.listed), sorted(staged))
         chips = ROOT / 'cores/fes-amiga/rtl'
-        rtl = {path.name for folder in (AMIGA, chips, chips / 'cpu68000', chips / 'cpu68020')
+        rtl = {path.name for folder in (AMIGA, chips, ROOT / 'cores/fes-common/rtl/m68000', chips / 'cpu68020')
                for path in folder.glob('*.sv')}
         self.assertLessEqual(rtl, {Path(name).name for name in self.files})
 
@@ -67,6 +67,13 @@ class Component(unittest.TestCase):
                 used += 1
                 self.assertLess(order.index(package.decode() + '.sv'), order.index(name), name)
         self.assertGreater(used, 10)
+
+    def test_only_machines_with_a_68000_have_its_assignments(self):
+        core = self.files['fes_amiga_core.sv'].decode()
+        self.assertRegex(core, r'begin : a500\n(?:(?!begin : )[\s\S])*\n        m68000 cpu \(')
+        for model in MODELS:
+            nodes = [node for _, _, node in self.build.assignments(model)]
+            self.assertEqual(nodes.count('core|a500.cpu'), 0 if model.startswith(('a1200', 'cd32')) else 2, model)
 
     def test_only_aga_machines_have_a_clock_for_its_memory(self):
         files, _, _ = self.build.board.component_files(self.build, self.build.board.capture(self.build), model='a1200-pal')
@@ -223,11 +230,11 @@ class Signoff(unittest.TestCase):
         bus = [f'{core}a1200.cpu|bus|left[{bit}]' for bit in range(3)]
         (entry,) = review(tension(*machine, *bus, machine[0] + '~DUPLICATE'), 'TMC-20602')
         self.assertEqual((entry['violations'], entry['groups'][0]['rows']), (10, 10))
-        for name in (machine[3], core + 'a500.cpu|cpu_rst'):
-            self.assertEqual(review(both(name), 'LNT-30010')[0]['violations'], 1)
+        self.assertEqual(review(both(machine[3]), 'LNT-30010')[0]['violations'], 1)
         for text, rule in ((tension(core + 'a1200.cpu|bus|a[1]'), 'TMC-20602'),
                            (tension(machine[0].replace('|core|', '|display|')), 'TMC-20602'),
                            (both(core + 'a1200.machine|sys_rst'), 'LNT-30010'),
+                           (both(core + 'a500.cpu|cpu_rst'), 'LNT-30010'),
                            (both(machine[3], core + 'c|CLRN', 1), 'LNT-30010')):
             with self.assertRaises(machine_findings.BuildError):
                 review(text, rule)

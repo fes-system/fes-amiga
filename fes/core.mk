@@ -1,13 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Amiga family's make targets. FES's misteross Makefile includes this file.
 
-.PHONY: sim-fes-amiga sim-fes-amiga-cpu68000 sim-fes-amiga-cpu68020 sim-fes-amiga-chips sim-fes-amiga-machine sim-fes-amiga-a1200 sim-fes-amiga-de25
-sim-fes-amiga: sim-fes-amiga-cpu68000 sim-fes-amiga-cpu68020 sim-fes-amiga-chips sim-fes-amiga-machine sim-fes-amiga-a1200 sim-fes-amiga-de25
-
-# The 68000 against recorded processors and its bus protocol.
-sim-fes-amiga-cpu68000:
-	$(require_local_sim)
-	$(MAKE) -C cores/fes-amiga/sim/cpu68000 test VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga-cpu68000"
+.PHONY: sim-fes-amiga sim-fes-amiga-cpu68020 sim-fes-amiga-chips sim-fes-amiga-machine sim-fes-amiga-a1200 sim-fes-amiga-de25
+sim-fes-amiga: sim-fes-amiga-cpu68020 sim-fes-amiga-chips sim-fes-amiga-machine sim-fes-amiga-a1200 sim-fes-amiga-de25
 
 # The 68EC020 against QEMU's 68020, a directed program and Motorola's clock counts.
 sim-fes-amiga-cpu68020:

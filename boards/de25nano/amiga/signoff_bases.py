@@ -132,9 +132,8 @@ TENSION = ('Placement advisory: a register with thousands of timing endpoints, s
            '(A1200) of setup.')
 RESET_AND_ENABLE = ('Lint advisory: a register that fans out to synchronous clears and to clock enables. Synthesis '
                     'maps ordinary synchronous logic onto those pins; no asynchronous reset is involved, which '
-                    'the match requires. phase_q[0] is the lowest bit of the colour clock\'s counter, and cpu_rst is '
-                    'the 68000\'s registered reset (m68000.sv). Both drive the machine clock\'s own registers, so '
-                    'setup and hold cover every pin.')
+                    'the match requires. phase_q[0] is the lowest bit of the colour clock\'s counter. It drives '
+                    'the machine clock\'s own registers, so setup and hold cover every pin.')
 
 BASES = (
     {'rule': 'CDC-50001', 'name': 'window-base', 'count': None, 'sdc': WINDOW_BASE_SDC,
@@ -203,7 +202,7 @@ BASES = (
              CORE + r'(?:a(?:500|1200)\.machine\|phase_q\[[0-2]\]|a1200\.cpu\|bus\|left\[[0-2]\])' + COPY, TENSION),
     {'rule': 'LNT-30010', 'name': 'synchronous-reset-and-enable', 'count': None, 'sdc': (),
      'qualifier': RESET_AND_ENABLE,
-     'match': {0: CORE + r'(?:a(?:500|1200)\.machine\|phase_q\[0\]|a500\.cpu\|cpu_rst)' + COPY,
+     'match': {0: CORE + r'a(?:500|1200)\.machine\|phase_q\[0\]' + COPY,
                1: '--', 4: '0'}},
 )
 

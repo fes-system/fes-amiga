@@ -127,7 +127,7 @@ while the bus is busy (`dmatoggle1`, `sprdiscpu1`, `stack1`).
   real machine loses the write in more places than the core.
 - **Interrupts during a division.** The 68000 looks for them at its last prefetch and
   the emulator at the start of the instruction (`DIVS1`, `DIVU1`). No photograph
-  either; the 68000's own [notes](../rtl/cpu68000/README.md) say what its timing
+  either; the 68000's own [notes](https://github.com/fes-system/fes/blob/main/sources/misteross/cores/fes-common/rtl/m68000/README.md) say what its timing
   is based on.
 - **Interrupts during STOP.** The 68000 looks for them every four clocks, as in
   Motorola's patent [US 4,325,121](https://patents.google.com/patent/US4325121), and
