@@ -172,9 +172,9 @@ int main(int argc, char** argv) {
                 int since = ((h - 4 - scroll[p & 1]) % period + period) % period;      // pixels since a loading position
                 const Line::Fetch* f = nullptr; int x = 0;
                 for (int back = 0; back < 3 && !f; back++) {
-                    int at = t - since - back * period;               // loaded for pixel at, if a write arrived in the period before
+                    int at = t - since - back * period;               // loaded for pixel at, if a write was there a pixel before, for up to a period
                     for (auto& g : l.fetches)
-                        if ((g.slot + 2) * 8 < at + 0 && (g.slot + 2) * 8 >= at - period) f = &g;
+                        if ((g.slot + 2) * 8 + 3 < at && (g.slot + 2) * 8 + 3 >= at - period) f = &g;
                     if (f) x = (since + back * period) / l.pixel();
                 }
                 if (f && x < l.width()) bp |= int(f->plane[p] >> (63 - x) & 1) << p;
