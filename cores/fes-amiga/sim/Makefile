@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Simulations of the FES Amiga chipset. Run from anywhere: make -C <this directory> TARGET
-# machine and vats need FES's shared 68000, which an assembled FES tree has. Elsewhere, name
-# it: M68000=<a clone of fes>/sources/misteross/cores/fes-common/rtl/m68000
+# machine and vats need FES's shared 68000, and a1200, boot and boot-cd32 its 68EC020. An
+# assembled FES tree has them. Elsewhere, name them: M68000 and M68020 are
+# <a clone of fes>/sources/misteross/cores/fes-common/rtl/m68000 and .../m68020
 #   test       lint, chips, ata and machine; needs only Verilator and a C++ compiler
 #   lint       Verilator lint of the machine, the hard disk and the expansion boards
 #   chips      each chip against software models, as a PAL and an NTSC machine (chips_tb.cpp)
@@ -88,7 +89,8 @@ machine: $(BUILD)/machine/Va500_sim_top
 # The A1200. Lisa alone against a model and beside Denise, then random scenes with
 # DMA and the 68EC020. boot runs a Kickstart, which is not in the repository.
 A1200_RTL := $(filter-out %/a500_machine.sv %/gary.sv %/denise.sv, $(CHIPS))
-CPU020 := $(addprefix $(RTL)/cpu68020/, m68020_pkg.sv m68020_decode.sv m68020_alu.sv m68020_muldiv.sv m68020_bus.sv \
+M68020 ?= ../../fes-common/rtl/m68020
+CPU020 := $(addprefix $(M68020)/, m68020_pkg.sv m68020_decode.sv m68020_alu.sv m68020_muldiv.sv m68020_bus.sv \
 	m68020_fetch.sv m68020.sv)
 LISA_LINES ?= 2000
 A1200_SCENES ?= 20

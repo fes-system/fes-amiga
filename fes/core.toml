@@ -4,7 +4,7 @@ family = "amiga"
 cores = ["fes.amiga", "fes.amiga-ntsc", "fes.amiga-500plus", "fes.amiga-500plus-ntsc",
          "fes.amiga-600", "fes.amiga-600-ntsc", "fes.amiga-1200", "fes.amiga-1200-ntsc",
          "fes.amiga-cd32", "fes.amiga-cd32-ntsc"]
-fes_ref = "d5211761ad7be37e20e7b44a66b573700de1b584"
+fes_ref = "816f4545f8ef55935cd28b6225b1da8417aadf87"
 
 [de25]
 producer = "boards/de25nano/producers/build_amiga_package.py"
@@ -14,7 +14,6 @@ signoff_bases = "boards/de25nano/amiga/signoff_bases.py"
 # Each target takes a few minutes, so there is no smaller set for pull requests.
 [simulations.amiga]
 full = [
-    "sim-fes-amiga-cpu68020",
     "sim-fes-amiga-chips",
     "sim-fes-amiga-machine",
     "sim-fes-amiga-a1200",

@@ -5,9 +5,8 @@ the DE25-Nano behind the same shell as FES's other computers there: the board
 recipe's computer mailbox, the Kickstart uploaded at launch, the machine in
 the board's SDRAM, and pictures and sound handed to the host's CPU.
 
-**It has only been simulated.** It has not been through Quartus, so timing, size
-on the device, pin timing and the sign-off are all open. See
-[Open](#open).
+Every model has been through Quartus, and most have run on a board:
+[What has run on a board](#what-has-run-on-a-board). What is left is under [Open](#open).
 
 PAL and NTSC run on different clocks, so each machine is two cores with a bitstream
 each:
@@ -98,8 +97,48 @@ ring in the window. The link asks for the table of contents when a disc goes in,
 raw sectors from where the machine reads to the end of the disc; a new read ends the one before.
 Music comes the same way as data, so it needs no other path. A disc can be changed at any time.
 
-**Saves.** A CD32's save memory lasts as long as the core is loaded, resets included. FES has no
-interface that would keep 1 KiB for a game: `fes.persistence.words` ends at 512 bytes.
+**Saves.** `fes.fabric.de25-save-memory`, on the CD32 alone. The host puts a game's 1 KiB into the
+window before the machine starts, and `amiga_save_memory.sv` loads the EEPROM with it. After each
+transfer that the machine ends with a stop, the unit copies the whole EEPROM into the window, 0.1 ms
+or more, and names the copy. So the host always finds a complete one, and stores it when the core
+stops. If the machine writes again during a copy, the copy begins anew after that. A transfer that a
+hold cuts off is not copied. If it wrote during the copy of the transfer before, that one is lost too
+and the older copy stays. The host keeps one
+save memory for each game and disc, where a real CD32 has one for all.
+
+## What has run on a board
+
+As of 26 December 2026. A package is only built if it meets timing at every corner and passes
+FES's sign-off, and every model has had one. "Diagnostic" is the
+[open ROM](../../../cores/fes-amiga/README.md#tests) reporting "Every test passed" on a
+DE25-Nano. A result belongs to the build that ran, so a later change to the RTL has to earn it again.
+
+| Model | Diagnostic | Other software |
+| --- | --- | --- |
+| `a500-pal` | Passed | Kickstart 1.3 and Workbench 1.3, from floppy and from hard disk, with the mouse |
+| `a500-ntsc` | Passed | None |
+| `a500plus-pal`, `a500plus-ntsc` | Passed | None |
+| `a600-pal`, `a600-ntsc` | Passed | None |
+| `a1200-pal` | Passed | Kickstart 3.1, Workbench 3.1 from floppy, and a level of a WHDLoad game from hard disk, with mouse and sound |
+| `a1200-ntsc` | Not run | None |
+| `cd32-pal` | Passed | Three discs: two games played with the pad and one with the mouse, with CD music under its effects |
+| `cd32-ntsc` | Not run | None |
+
+The processors have changed since some of these runs. With the 68000 from fes, `a500-pal`, `a500-ntsc`
+and `a600-pal` passed the diagnostic, before `fes_ref` moved to a smaller version of it. With the
+68EC020 from fes, `a1200-pal` and `cd32-pal` passed it. No Kickstart, Workbench or game in the table
+has run on a board with either.
+
+Pictures and sound were checked in the stream that the host sends over the network.
+
+The whole design takes this much of the device's 46,800 ALMs:
+
+| Model | ALMs | Built from |
+| --- | --- | --- |
+| `a500-pal`, `a500-ntsc` | 14,712 and 14,720 | 627efd3 |
+| `a600-pal` | 15,016 | 627efd3 |
+| `a1200-pal` | 19,017 | eddb1c3 |
+| `cd32-pal` | 18,957 | eddb1c3 |
 
 ## Run
 
@@ -123,25 +162,23 @@ host: it uploads the open diagnostic ROM through the mailbox, releases the
 machine, and compares every picture and every sound sample that arrives in the
 host's memory with what the machine sent. It serves a hard disk, which the
 diagnostic reads and writes, and a floppy. The A500+, the A600, the A1200 and
-the CD32 run in PAL, the last without disks.
+the CD32 run in PAL, the last without disks. The CD32 also gets a save memory from the host, and a
+small program changes a page of it.
 
 ## Open
 
-- **Quartus.** No build exists. The Yosys synthesis for Cyclone V that stands in
-  for one gives about 13,000 look-up tables and 6,200 registers for
-  `fes_amiga_core` as an A500, with no latches. It says nothing about timing. The
-  A1200 has not been measured; its processor and Lisa are much larger.
-- **Clock review.** `parent_sha256` in `model_clocks.py` is empty until Quartus has
-  generated the peripheral subsystem. In fes, `scanout/audio_reference.py` needs
-  a `PER_MODEL_PLLS` entry for each core id that points to
-  `model_clocks.py`, and all of them in `STEREO_AUDIO_CORES`. Without them the
-  package producer only passes with `--compile-only`.
-- **Sign-off.** `signoff_bases.py` holds the reviewed bases of the Atari ST, which
-  has the same shared modules under the same constraints. The first fit of the
-  Amiga has to be held against them.
+- **Not tried on a board.** `a1200-ntsc` and `cd32-ntsc`; a Kickstart on an A500+ or an A600, and so
+  the A600's IDE port; a CD32's save memory; and a picture on a screen at the HDMI connector.
+- **Hard disks over 2 GiB.** They are refused. A build with a higher limit, which is not merged yet, has
+  started a 10.3 GB image on `a1200-pal` and run games from it.
+- **Builds with the processors from fes.** `a500plus-pal`, `a500plus-ntsc`, `a600-ntsc`, `a1200-ntsc`
+  and `cd32-ntsc` have not been built since the processors moved there.
+- **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
+  built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,
-  17 ns, on either side of the read capture. That is unproven on the board. The A1200's
+  17 ns, on either side of the read capture. The A1200's
   has 5.9 ns from a command to the chip's clock edge, 2 of them for its setup time, and
   samples 17.5 ns after a word leaves the chip, where FES's RAM tester found the data
-  valid. Whether a fit reaches that is open.
-- **Catalogue.** The rows of the eight ids belong in fes.
+  valid. Both work on the boards that ran them; the margin there has not been measured.
+- **Catalogue.** The rows for the A500, A500+, A600 and A1200 are in fes-distribution, held back
+  from users. The CD32 has none.

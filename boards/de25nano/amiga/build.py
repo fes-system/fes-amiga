@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 BOARD = "sources/misteross/boards/de25nano/"
 LOCAL = BOARD + "amiga/"
 CORE = "sources/misteross/cores/fes-amiga/rtl/"
-CPU = "sources/misteross/cores/fes-common/rtl/m68000/"
+CPU = "sources/misteross/cores/fes-common/rtl/"
 NAME = "Amiga"
 DIRECTORY = "amiga"
 CORE_ID = "fes.amiga"
@@ -47,24 +47,25 @@ def assignments(model=None):
 
 
 # In the order they compile in: a package comes before the files that use it.
-CPU_FILES = ("m68000_pkg.sv", "m68000_ucode.sv", "m68000_decode.sv", "m68000_alu.sv", "m68000_muldiv.sv",
-             "m68000_bus.sv", "m68000.sv")
-CORE_FILES = ("cpu68020/m68020_pkg.sv", "cpu68020/m68020_decode.sv",
-              "cpu68020/m68020_alu.sv", "cpu68020/m68020_muldiv.sv", "cpu68020/m68020_bus.sv",
-              "cpu68020/m68020_fetch.sv", "cpu68020/m68020.sv", "amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
+CPU_FILES = ("m68000/m68000_pkg.sv", "m68000/m68000_ucode.sv", "m68000/m68000_decode.sv",
+             "m68000/m68000_alu.sv", "m68000/m68000_muldiv.sv", "m68000/m68000_bus.sv", "m68000/m68000.sv",
+             "m68020/m68020_pkg.sv", "m68020/m68020_decode.sv", "m68020/m68020_alu.sv",
+             "m68020/m68020_muldiv.sv", "m68020/m68020_bus.sv", "m68020/m68020_fetch.sv", "m68020/m68020.sv")
+CORE_FILES = ("amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "lisa.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
               "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",
               "ata_drive.sv", "disk_rom.sv", "zorro.sv", "akiko.sv", "cd32_drive.sv", "eeprom_24c08.sv", "cd32_pad.sv",
               "a1200_machine.sv", "a1200_fast_ram.sv")
 BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "a1200_sdram.sv", "amiga_firmware.sv", "amiga_picture.sv",
                "amiga_input.sv", "amiga_disks.sv", "amiga_disk_link.sv", "amiga_window.sv", "amiga_cd_link.sv", "amiga_cd_unit.sv",
-               "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
+               "amiga_save_memory.sv", "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
                "fes_de25_amiga_standard_hw.tcl")
 SHARED_FILES = ("fes_de25_hps_window_capture.v", "fes_de25_hps_window_control.v",
                 "fes_de25_raw_capture_dyn.v", "fes_de25_pcm_capture.v",
                 "generated/fes_de25_hps_window.vh")
 ATA_PAGED = BOARD + "pc386/generated/fes_de25_ata_paged.vh"
 ATAPI_CD = "sources/misteross/cores/fes-common/generated/fes_pc386_atapi_cd.vh"
+SAVE_MEMORY = "sources/misteross/cores/fes-common/generated/fes_de25_save_memory.vh"
 WINDOW_GUARD = "sources/misteross/cores/fes-common/rtl/fes_hps_ddr_guard.v"
 COMPUTER = BOARD + "zx81-hps/fes_de25_computer.v"
 
@@ -82,7 +83,7 @@ SOURCES = ({LOCAL + name for name in (*BOARD_FILES, "amiga-clocks.sdc", "signoff
                                       "model_clocks.py", "build.py")} |
            {LOCAL + clock["pll_ip"] for clock in CLOCKS.MODEL_CLOCKS.values()} |
            {CPU + name for name in CPU_FILES} | {CORE + name for name in CORE_FILES} |
-           {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {ATA_PAGED, ATAPI_CD, WINDOW_GUARD, COMPUTER})
+           {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {ATA_PAGED, ATAPI_CD, SAVE_MEMORY, WINDOW_GUARD, COMPUTER})
 
 
 def model_clock(model=None):
@@ -139,12 +140,13 @@ def with_memory_clock(tcl):
 def component_files(sources, model=None):
     """The machine's own component files; the board adds the shared shell."""
     files = {name: sources[LOCAL + name] for name in BOARD_FILES}
-    files.update({name: sources[CPU + name] for name in CPU_FILES})
+    files.update({Path(name).name: sources[CPU + name] for name in CPU_FILES})
     files.update({Path(name).name: sources[CORE + name] for name in CORE_FILES})
     files.update({name: sources[BOARD + "shared-rtl/" + name] for name in SHARED_FILES})
     files["fes_hps_ddr_guard.v"] = sources[WINDOW_GUARD]
     files["generated/fes_de25_ata_paged.vh"] = sources[ATA_PAGED]
     files["generated/fes_pc386_atapi_cd.vh"] = sources[ATAPI_CD]
+    files["generated/fes_de25_save_memory.vh"] = sources[SAVE_MEMORY]
     files["fes_de25_computer_transport.v"], record = transport(sources[COMPUTER])
     if model_clock(model)["sdram_clocks"]:
         name = COMPONENT + "_hw.tcl"

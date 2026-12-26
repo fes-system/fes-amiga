@@ -11,11 +11,15 @@ are built from the same parts.
 [How accurate it is](cores/fes-amiga/docs/accuracy.md) has a page of its own. The
 [DE25-Nano layer](boards/de25nano/amiga/README.md) puts it on the first board.
 
-All of it has only run in simulation. No bitstream has been built.
+All ten models, five machines in PAL and NTSC, have been built for the DE25-Nano. Eight have
+run there and passed the open diagnostic ROM; the NTSC A1200 and CD32 have only been simulated and
+built. Workbench has run there on the A500 and the A1200, and games on the A1200 and the CD32.
+[What has run on a board](boards/de25nano/amiga/README.md#what-has-run-on-a-board) has the
+details and what is still untried.
 
 | Directory | Contents |
 | --- | --- |
-| `cores/fes-amiga/rtl` | The machine; the A1200's 68EC020 is in `cpu68020/` |
+| `cores/fes-amiga/rtl` | The machine |
 | `cores/fes-amiga/sim` | Its tests |
 | `cores/fes-amiga/diagnostic` | An open ROM that tests the machine from inside |
 | `boards/de25nano` | The DE25-Nano layer and its package producer |

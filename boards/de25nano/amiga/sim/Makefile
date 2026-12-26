@@ -7,6 +7,7 @@
 #   a1200-memory   the same for the A1200's memory controller
 #   disks      hard disk and floppies between the host's operations and its memory
 #   cd         the CD32's disc between the same two
+#   save       the CD32's save memory between its machine and the host's memory
 #   input      keyboard, mouse and pads
 #   picture    the picture through switches between 50 and 60 Hz
 #   pal, ntsc  the whole board: takes the diagnostic ROM from the host, boots it
@@ -25,7 +26,7 @@ FES := $(MISTEROSS)/boards/de25nano
 CHIP := $(MISTEROSS)/cores/fes-common/sim/sdram/fes_sdram_chip.v
 AMIGA := $(MISTEROSS)/cores/fes-amiga
 RTL := $(wildcard ../*.sv) $(wildcard $(AMIGA)/rtl/*.sv) $(wildcard $(MISTEROSS)/cores/fes-common/rtl/m68000/*.sv) \
-	$(wildcard $(AMIGA)/rtl/cpu68020/*.sv)
+	$(wildcard $(MISTEROSS)/cores/fes-common/rtl/m68020/*.sv)
 STAGE := $(BUILD)/component
 DIAGNOSTIC := --rom $(AMIGA)/diagnostic/a500_diag.hex --font $(AMIGA)/diagnostic/font.txt
 
@@ -48,8 +49,8 @@ a1200_run := --a1200
 cd32_model := -DFES_AMIGA_CD32
 cd32_run := --cd32
 
-.PHONY: test lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-cd32 memory a1200-memory disks cd input picture pal ntsc plus a600 a1200 cd32 clean
-test: lint memory a1200-memory disks cd input picture pal ntsc plus a600 a1200 cd32
+.PHONY: test lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-cd32 memory a1200-memory disks cd save input picture pal ntsc plus a600 a1200 cd32 clean
+test: lint memory a1200-memory disks cd save input picture pal ntsc plus a600 a1200 cd32
 
 # The files are written again only where they differ, so their ages stay right.
 $(STAGE)/sources.f: stage.py ../build.py ../fes_de25_amiga_standard_hw.tcl $(RTL)
@@ -91,6 +92,13 @@ $(BUILD)/cd/Vcd_top: ../amiga_cd_unit.sv ../amiga_cd_link.sv cd_top.sv cd_tb.cpp
 	@mkdir -p $(BUILD)
 	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) --x-assign unique --x-initial unique -I$(MISTEROSS)/cores/fes-common/generated \
 		--top-module cd_top --Mdir $(@D) $(filter %.sv, $^) $(HERE)/cd_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+save: $(BUILD)/save/Vsave_top
+	@for seed in 1 2 3 4; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
+$(BUILD)/save/Vsave_top: ../amiga_save_memory.sv ../amiga_window.sv $(AMIGA)/rtl/eeprom_24c08.sv save_top.sv save_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) --x-assign unique --x-initial unique -I$(MISTEROSS)/cores/fes-common/generated \
+		--top-module save_top --Mdir $(@D) $(filter %.sv, $^) $(HERE)/save_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 input: $(BUILD)/input/Vamiga_input $(BUILD)/input_cd32/Vamiga_input
 	$<
