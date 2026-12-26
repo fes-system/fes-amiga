@@ -26,6 +26,7 @@ SOURCE_NOTICE = SourceNotice(
         'The Kickstart is uploaded at launch and is not part of this package.',
     ))
 DISKS = (('fes.media.ata-disk', 1, 0), ('fes.fabric.de25-ata-paged', 1, 0),
+         ('fes.fabric.de25-ata-paged-large', 1, 0, False),
          ('fes.media.pc-floppy', 1, 0), ('fes.media.pc-floppy-adf', 1, 0))
 CD = (('fes.media.atapi-cd', 1, 0),)
 MACHINE = Machine(

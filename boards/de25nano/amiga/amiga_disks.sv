@@ -42,8 +42,11 @@ module amiga_disks
     localparam logic [15:0] E_INDEX    = 16'(`FES_COMPUTER_ERROR_INVALID_INDEX),
                             E_ARGUMENT = 16'(`FES_COMPUTER_ERROR_INVALID_ARGUMENT),
                             E_STATE    = 16'(`FES_COMPUTER_ERROR_INVALID_STATE);
+    // DiskInfo's maximum has 32 bits and stays at the paged disk's 2 GiB. The
+    // disk takes more, as fes.fabric.de25-ata-paged-large says in the manifest.
     localparam logic [31:0] MIN_BYTES = `FES_DE25_ATA_PAGED_MIN_BYTES, MAX_BYTES = `FES_DE25_ATA_PAGED_MAX_BYTES,
-                            ADF_BYTES = {12'd0, ADF_SECTORS, 9'd0};
+                            ADF_BYTES = {12'd0, ADF_SECTORS, 9'd0},
+                            MAX_SECTORS = `FES_DE25_ATA_PAGED_LARGE_MAX_SECTORS;
     typedef enum logic [2:0] {
         EMPTY     = 3'(`FES_COMPUTER_MEDIA_STATE_EMPTY),
         LOADING   = 3'(`FES_COMPUTER_MEDIA_STATE_LOADING),
@@ -68,7 +71,7 @@ module amiga_disks
     logic [4:0]  next_heads;
     logic [5:0]  next_spt;
     logic        next_protect;
-    logic [24:0] capacity;                // cylinders * heads * sectors per track
+    logic [25:0] capacity;                // cylinders * heads * sectors per track
 
     // The request.
     wire is_info    = opcode == 7'(`FES_COMPUTER_OPCODE_DISK_INFO);
@@ -96,8 +99,8 @@ module amiga_disks
             3'd0: word_ok = hard || argument == {5'd0, ADF_SECTORS};
             3'd1: word_ok = !hard ? argument == 16'd0 :
                             {argument, next_sectors[15:0]} >= MIN_BYTES >> 9 &&
-                            {argument, next_sectors[15:0]} <= MAX_BYTES >> 9;
-            3'd2: word_ok = hard ? argument != 0 && argument <= 16'(`FES_COMPUTER_ATA_DISK_MAX_CYLINDERS)
+                            {argument, next_sectors[15:0]} <= MAX_SECTORS;
+            3'd2: word_ok = hard ? argument != 0 // up to FES_DE25_ATA_PAGED_LARGE_MAX_CYLINDERS
                                  : argument == 16'd80;
             3'd3: word_ok = hard ? argument != 0 && argument <= 16'(`FES_COMPUTER_ATA_DISK_MAX_HEADS)
                                  : argument == 16'd2;
@@ -223,9 +226,9 @@ module amiga_disks
                 // A disk's cylinders, heads and sectors must fit into its size.
                 SHAPE: begin
                     settle <= settle + 3'd1;
-                    capacity <= 25'(next_cylinders[13:0] * next_heads) * 25'(next_spt);
+                    capacity <= 26'(next_cylinders * next_heads) * 26'(next_spt);
                     if (settle == 3'd2) begin
-                        if ({7'd0, capacity} <= next_sectors) answer(1'b0, 16'd0);
+                        if ({6'd0, capacity} <= next_sectors) answer(1'b0, 16'd0);
                         else begin staged <= 4'd4; answer(1'b1, E_ARGUMENT); end
                     end
                 end

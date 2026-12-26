@@ -324,16 +324,28 @@ int main(int argc, char **argv) {
     b.ask(CONTROL, 0, PREPARE);
     require(b.info(0, STATE) == LOADING, "Prepare should leave the unit loading");
     b.refuses(BAD_INDEX, COMMIT_WORD, 1, 0);
-    b.ask(COMMIT_WORD, 0, 2047); b.refuses(BAD_ARGUMENT, COMMIT_WORD, 1, 0); b.refuses(BAD_ARGUMENT, COMMIT_WORD, 1, 0x41);
+    b.ask(COMMIT_WORD, 0, 2047); b.refuses(BAD_ARGUMENT, COMMIT_WORD, 1, 0); b.refuses(BAD_ARGUMENT, COMMIT_WORD, 1, 0x1000);
     b.ask(COMMIT_WORD, 1, 1);
     b.refuses(BAD_INDEX, COMMIT_WORD, 0, 0);
-    b.refuses(BAD_ARGUMENT, COMMIT_WORD, 2, 0); b.refuses(BAD_ARGUMENT, COMMIT_WORD, 2, 16384); b.ask(COMMIT_WORD, 2, 100);
+    b.refuses(BAD_ARGUMENT, COMMIT_WORD, 2, 0); b.ask(COMMIT_WORD, 2, 100);
     b.refuses(BAD_ARGUMENT, COMMIT_WORD, 3, 17); b.ask(COMMIT_WORD, 3, 16);
     b.refuses(BAD_ARGUMENT, COMMIT_WORD, 4, 64);
     b.refuses(BAD_ARGUMENT, COMMIT_WORD, 4, 43);                    // 100 * 16 * 43 is more than 67583
     b.ask(COMMIT_WORD, 4, 42); b.ask(COMMIT_WORD, 5, 0); b.ask(COMMIT_WORD, 6, 0);
     b.refuses(BAD_STATE, CONTROL, 0, COMMIT);
     b.refuses(BAD_ARGUMENT, COMMIT_WORD, 7, 4);
+    // Large disks: 19,914 cylinders of 16 * 63, one sector short and exactly, and
+    // the most cylinders in the most sectors and one short of what they need.
+    const auto shape = [&b](uint32_t sectors, uint32_t cylinders) {
+        b.ask(CONTROL, 0, PREPARE);
+        b.ask(COMMIT_WORD, 0, sectors & 0xffff); b.ask(COMMIT_WORD, 1, sectors >> 16);
+        b.ask(COMMIT_WORD, 2, cylinders); b.ask(COMMIT_WORD, 3, 16);
+    };
+    shape(20073311, 19914); b.refuses(BAD_ARGUMENT, COMMIT_WORD, 4, 63);
+    shape(20073312, 19914); b.ask(COMMIT_WORD, 4, 63);
+    shape(66059279, 65535); b.refuses(BAD_ARGUMENT, COMMIT_WORD, 4, 63);
+    shape(0x0fffffff, 65535); b.ask(COMMIT_WORD, 4, 63);
+    require(b.info(0, 2) == 0 && b.info(0, 3) == 0x8000, "DiskInfo should still say 2 GiB");
     b.ask(CONTROL, 1, PREPARE);
     b.refuses(BAD_ARGUMENT, COMMIT_WORD, 8, 1440);
 
