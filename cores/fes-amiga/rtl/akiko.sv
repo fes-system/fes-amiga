@@ -8,6 +8,8 @@
 //   00  identification: C0CACAFE
 //   04  interrupts, 08 which of them reach the processor (INT2)
 //         31 subcode of a sector is there      cleared by writing 18
+//         30 28 takes a byte for the drive     without DMA
+//         29 a byte from the drive is at 28    without DMA; reading 28 takes it
 //         28 receive index reached 1F          cleared by writing 1F
 //         27 transmit index is at 1D
 //         26 a sector is in memory             cleared by writing 20
@@ -17,7 +19,8 @@
 //   19  byte: transmit index       1D  byte: where transmitting ends
 //   1A  byte: receive index        1F  byte: receive index that interrupts
 //   20  word: slots that may be filled; writing sets bits
-//   24  switches: 31 subcode, 26 sectors, any of 30 to 27 the drive's bytes
+//   24  switches: 31 subcode, 26 sectors, any of 30, 29 and 27 DMA for the drive's bytes
+//   28  byte: to and from the drive, without DMA
 //   30  I2C: 31 clock, 30 data, 15 and 14 drive them
 //   38  chunky to planar: eight longs in, eight planes out
 module akiko (
@@ -62,7 +65,7 @@ module akiko (
     // The processor's side. Write data is there two clocks into a cycle. A read that
     // moves something on does it when the cycle is over.
     logic [1:0] on;
-    logic       written, read_plane;
+    logic       written, read_plane, read_byte;
     always_ff @(posedge clk)
         if (rst || !sel) {on, written} <= '0;
         else begin on <= {on[0], 1'b1}; written <= on[1]; end
@@ -78,13 +81,12 @@ module akiko (
     logic [15:0] slots;
     logic [7:0]  tx_index, tx_end, rx_index, rx_stop;
     logic        sub_half, int_sub, int_rx, int_sec;
-    wire  [31:0] intreq = {int_sub, 2'b00, int_rx, tx_index == tx_end, int_sec, 26'd0};
-    wire         talk   = |control[30:27];
+    wire         talk   = |{control[30:29], control[27]};       // by DMA
     assign int2_n = !(|(intreq & inten));
 
     // DMA: whoever comes first in this list goes first.
     enum logic [2:0] {NOBODY, SECTOR, COUNTER, SUBCODE, RECEIVE, TRANSMIT} who;
-    logic        sub_busy, tx_have;
+    logic        sub_busy, tx_have, tx_by_hand;
     logic [12:0] tx_wait;                 // until the next byte is fetched
     logic [4:0]  sub_at, count;           // count: sectors since the switch was set
     logic [9:0]  sec_at;
@@ -92,26 +94,29 @@ module akiko (
     logic [31:0] sec_hold;
     logic [7:0]  rx_hold;
     logic        rx_have;
+    wire  [31:0] intreq = {int_sub, !talk && !tx_have && tx_wait == 0, !talk && rx_have, int_rx, tx_index == tx_end, int_sec, 26'd0};
     wire  [3:0]  slot = count[3:0];
     wire         sec_on = control[26];
     assign sec_open  = sec_on && slots[slot] && !sec_end && sec_at == 0;
     // With the switch off, what is left of a sector goes nowhere.
     assign sec_ready = !sec_put && !sec_end;
-    assign rx_ready  = talk && !rx_have;
+    assign rx_ready  = !rx_have;
     assign tx_valid  = tx_have;
 
     always_ff @(posedge clk)
         if (rst) begin
             {inten, control, i2c, sectors, buffers, slots, tx_index, tx_end, rx_index, rx_stop} <= '0;
             {sub_half, int_sub, int_rx, int_sec, sub_busy, sub_at, count, sec_at, sec_live, sec_put, sec_end, sec_hold} <= '0;
-            {rx_hold, rx_have, tx_have, tx_wait, tx_data, dma_req, dma_we, dma_addr, dma_wdata, dma_be} <= '0;
+            {rx_hold, rx_have, tx_have, tx_by_hand, tx_wait, tx_data, read_byte, dma_req, dma_we, dma_addr, dma_wdata, dma_be} <= '0;
             who <= NOBODY;
         end else begin
-            if (tx_valid && tx_ready) begin tx_have <= 1'b0; tx_index <= tx_index + 8'd1; end
+            if (tx_valid && tx_ready) begin tx_have <= 1'b0; if (!tx_by_hand) tx_index <= tx_index + 8'd1; end
             // Bytes go out in a serial line's time. The first one waits longer: CD32Load's
             // driver sets 1D before it has written the command (docs/cd32.md).
-            if (!talk || tx_index == tx_end) tx_wait <= '1;
+            if (talk && tx_index == tx_end) tx_wait <= '1;
             else if (!tx_have && tx_wait != 0) tx_wait <= tx_wait - 13'd1;
+            read_byte <= sel && rw && at == 6'h28 && be[3];
+            if (read_byte && !sel && !talk) rx_have <= 1'b0;
             if (rx_valid && rx_ready) begin rx_have <= 1'b1; rx_hold <= rx_data; end
             if (sec_valid && sec_ready) begin
                 sec_hold <= sec_data;
@@ -143,7 +148,7 @@ module akiko (
                             if (rx_index + 8'd1 == rx_stop) int_rx <= 1'b1;
                         end
                         TRANSMIT: begin
-                            tx_have <= 1'b1; tx_wait <= 13'd4095;
+                            tx_have <= 1'b1; tx_by_hand <= 1'b0; tx_wait <= 13'd4095;
                             tx_data <= dma_rdata[{~tx_index[1:0], 3'd0} +: 8];
                         end
                         default: ;
@@ -159,7 +164,7 @@ module akiko (
                 end else if (sub_busy) begin
                     // R to W are only on CD+G discs, and no image has them.
                     who <= SUBCODE; dma_addr <= {buffers, 2'b01, !sub_half, sub_at}; dma_wdata <= '0;
-                end else if (rx_have) begin
+                end else if (talk && rx_have) begin
                     who <= RECEIVE; dma_addr <= {buffers, 2'b00, rx_index[7:2]}; dma_wdata <= {4{rx_hold}};
                     dma_be <= 4'b1000 >> rx_index[1:0];
                 end else if (talk && !tx_have && tx_index != tx_end && tx_wait == 0) begin
@@ -187,6 +192,10 @@ module akiko (
                     6'h24: begin
                         control <= merge(control, wdata, be);
                         if (be[3] && wdata[26] && !control[26]) count <= '0;
+                        if (!talk) tx_wait <= '1;
+                    end
+                    6'h28: if (be[3] && intreq[30]) begin
+                        tx_have <= 1'b1; tx_by_hand <= 1'b1; tx_data <= wdata[31:24]; tx_wait <= 13'd4095;
                     end
                     6'h30: i2c <= merge(i2c, wdata, be);
                     default: ;
@@ -227,6 +236,7 @@ module akiko (
             6'h1C:   rdata = {8'd0, tx_end, 8'd0, rx_stop};
             6'h20:   rdata = {slots, 16'd0};
             6'h24:   rdata = control;
+            6'h28:   rdata = {rx_hold, 24'd0};
             6'h30:   rdata = {scl_o, sda_o && sda_i, 14'd0, i2c[15:14], 14'd0};
             6'h38:   rdata = plane;
             default: rdata = '0;

@@ -22,8 +22,8 @@ bool check(bool ok, const char* what, long got = 0, long want = 0) {
     return ok;
 }
 enum { ID = 0x00, INTREQ = 0x04, INTENA = 0x08, SECTORS = 0x10, BUFFERS = 0x14, INDEX = 0x18, ENDS = 0x1c, SLOTS = 0x20,
-       SWITCHES = 0x24, I2C = 0x30, C2P = 0x38 };
-enum : uint32_t { SUBCODE = 1u << 31, RECEIVED = 1 << 28, SENT = 1 << 27, SECTOR = 1 << 26 };
+       SWITCHES = 0x24, BYTE = 0x28, I2C = 0x30, C2P = 0x38 };
+enum : uint32_t { SUBCODE = 1u << 31, TAKES = 1 << 30, HAS = 1 << 29, RECEIVED = 1 << 28, SENT = 1 << 27, SECTOR = 1 << 26 };
 constexpr uint32_t SECTOR_BASE = 0x30000, BUFFER_BASE = 0x4c400;
 int bcd(int v) { return v / 10 << 4 | v % 10; }
 struct Msf { int m, s, f; explicit Msf(int n) : m(n / 4500), s(n / 75 % 60), f(n % 75) {} };    // from the lead-in
@@ -199,6 +199,62 @@ void pad(Bench& b) {
     b.t.pin5_low = 0; b.t.pin6_out = 0;
 }
 
+// The table of the disc below.
+void table_entry(const std::vector<uint8_t>& e, int k) {
+    const int point[6] = {0xa0, 0xa1, 0xa2, 1, 2, 3}, start[6] = {0, 0, 1000, 150, 400, 700}, control[6] = {4, 0, 0, 4, 0, 0};
+    Msf m(start[k]); if (k < 2) m.m = k ? 3 : 1;
+    check(e[0] == 6 && e[5] == point[k] && e[3] == (control[k] << 4 | 1), "an entry of the table", e[5], point[k]);
+    check(e[10] == bcd(m.m) && e[11] == bcd(m.s) && e[12] == bcd(m.f), "a time in the table", e[11] << 8 | e[12], bcd(m.s) << 8 | bcd(m.f));
+}
+
+// CD32Load's music player has no DMA: the processor moves every byte, and what comes interrupts it.
+void by_hand(Bench& b) {
+    const int tx = int(b.get(INDEX) >> 16 & 255), rx = int(b.get(INDEX) >> 8 & 255);
+    b.put(INTENA, HAS); b.put(SWITCHES, b.get(SWITCHES) & 0x11800000);
+    std::vector<uint8_t> in;
+    auto poll = [&] {
+        while (b.get(INTREQ) & HAS) { check(!b.t.int2_n, "a byte interrupts"); in.push_back(uint8_t(b.get(BYTE) >> 24)); }
+    };
+    auto send = [&](std::vector<uint8_t> c) {
+        b.sequence = b.sequence % 15 + 1; c[0] |= uint8_t(b.sequence << 4);
+        int sum = 0; for (int v : c) sum += v;
+        c.push_back(uint8_t(~sum));
+        for (int v : c) {
+            for (long end = b.clocks + 200000; !(b.get(INTREQ) & TAKES) && b.clocks < end;) poll();
+            check(b.get(INTREQ) & TAKES, "a byte is taken"); b.put8(BYTE, v);
+            check(!(b.get(INTREQ) & TAKES), "one at a time");
+        }
+    };
+    auto answer = [&](int length) {
+        for (long end = b.clocks + 400000; int(in.size()) < length && b.clocks < end;) poll();
+        if (!check(int(in.size()) >= length, "an answer comes by hand", long(in.size()), length)) in.resize(size_t(length));
+        std::vector<uint8_t> a(in.begin(), in.begin() + length); in.erase(in.begin(), in.begin() + length);
+        int sum = 0; for (int v : a) sum += v;
+        check((sum & 255) == 255, "its sum", sum & 255, 255);
+        return a;
+    };
+    for (int i = 0; i < 7; ++i) { send({5, 0}); send({5, 1}); }
+    send({4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0});
+    auto a = answer(3); check(a[0] == (b.sequence << 4 | 4) && a[1] == 1, "the table is on its way", a[1], 1);
+    for (int i = 0; i < 8; ++i) table_entry(answer(16), i % 6);
+    // The answer to the next command waits for the entry that is on its way.
+    auto expect = [&](int status, const char* what) {
+        do {
+            for (long end = b.clocks + 400000; in.empty() && b.clocks < end;) poll();
+            a = answer(!in.empty() && in[0] == 6 ? 16 : 3);
+        } while (a[0] == 6);
+        check(a[0] >> 4 == b.sequence && a[1] == status, what, a[0] << 8 | a[1], b.sequence << 12 | status);
+    };
+    Msf from(400), to(402);
+    send({4, uint8_t(bcd(from.m)), uint8_t(bcd(from.s)), uint8_t(bcd(from.f)), uint8_t(bcd(to.m)), uint8_t(bcd(to.s)), uint8_t(bcd(to.f)), 0, 0, 0, 4, 0});
+    expect(9, "music"); send({3}); expect(9, "off the pause");
+    a = answer(3); check(a[0] == 4 && a[1] == 1, "the music is over", a[0] << 8 | a[1], 0x401);
+    send({2}); expect(1, "a pause"); b.run(20000); poll(); check(in.empty(), "nothing else comes", long(in.size()));
+    check((b.get(INDEX) >> 8 & 0xffff) == uint32_t(tx << 8 | rx), "the rings stay where they were", b.get(INDEX) >> 8 & 0xffff, tx << 8 | rx);
+    b.put(INTENA, 0); b.put(SWITCHES, 0x79000000);
+    b.send({3}); b.short_answer(1, "a command by DMA again");
+}
+
 void drive(Bench& b) {
     b.put(SECTORS, SECTOR_BASE); b.put(BUFFERS, BUFFER_BASE);
     b.put(SWITCHES, 0x79000000);
@@ -222,14 +278,7 @@ void drive(Bench& b) {
     b.t.first_track = 1; b.t.last_track = 3; b.t.disc = 1;
     auto news = b.answer(3); check(news[0] == 0x0a && news[1] == 1, "a disc is news", news[0], 0x0a);
     b.play(0, 0, 3, 0); b.short_answer(1, "the table is on its way");
-    b.send({3}); b.short_answer(1, "off the pause");
-    for (int i = 0; i < 12; ++i) {
-        auto e = b.answer(16); const int k = i % 6;
-        const int point[6] = {0xa0, 0xa1, 0xa2, 1, 2, 3}, start[6] = {0, 0, 1000, 150, 400, 700}, control[6] = {4, 0, 0, 4, 0, 0};
-        Msf m(start[k]); if (k < 2) m.m = k ? 3 : 1;
-        check(e[0] == 6 && e[5] == point[k] && e[3] == (control[k] << 4 | 1), "an entry of the table", e[5], point[k]);
-        check(e[10] == bcd(m.m) && e[11] == bcd(m.s) && e[12] == bcd(m.f), "a time in the table", e[11] << 8 | e[12], bcd(m.s) << 8 | bcd(m.f));
-    }
+    for (int i = 0; i < 12; ++i) table_entry(b.answer(16), i % 6);          // in a pause all the same
     b.send({2}); b.run(300000);                                             // an entry may be on its way
     b.received = int(b.get(INDEX) >> 8 & 255);
     check(b.ram[BUFFER_BASE + ((b.received - 3) & 255)] == (b.sequence << 4 | 2), "the last answer is the pause's", b.ram[BUFFER_BASE + ((b.received - 3) & 255)], b.sequence << 4 | 2);
@@ -320,6 +369,8 @@ void drive(Bench& b) {
     check(k == want.size(), "samples of the music in order", long(k), long(want.size()));
     check(b.sound.size() <= want.size() + 6, "and no others", long(b.sound.size()), long(want.size()));
     b.run(1000); check(b.t.audio_l == 0 && b.t.audio_r == 0, "silence after it");
+
+    by_hand(b);
 
     // The disc goes out in the middle of a play.
     b.play(400, 1000, 0, 0); b.short_answer(9, "music"); b.send({3}); b.short_answer(9, "off the pause"); b.run(20000);
