@@ -92,8 +92,13 @@ ring in the window. The link asks for the table of contents when a disc goes in,
 raw sectors from where the machine reads to the end of the disc; a new read ends the one before.
 Music comes the same way as data, so it needs no other path. A disc can be changed at any time.
 
-**Saves.** A CD32's save memory lasts as long as the core is loaded, resets included. FES has no
-interface that would keep 1 KiB for a game: `fes.persistence.words` ends at 512 bytes.
+**Saves.** `fes.fabric.de25-save-memory`, on the CD32 alone. The host puts a game's 1 KiB into the
+window before the machine starts, and `amiga_save_memory.sv` loads the EEPROM with it. After each
+transfer that the machine ends with a stop, the unit copies the whole EEPROM into the window, 0.1 ms
+or more, and names the copy. So the host always finds a complete one, and stores it when the core
+stops. If the machine writes again during a copy, the copy begins anew after that. A transfer that a
+hold cuts off is not copied; a copy that this transfer had broken is lost with it. The host keeps one
+save memory for each game and disc, where a real CD32 has one for all.
 
 ## Run
 
@@ -117,7 +122,8 @@ host: it uploads the open diagnostic ROM through the mailbox, releases the
 machine, and compares every picture and every sound sample that arrives in the
 host's memory with what the machine sent. It serves a hard disk, which the
 diagnostic reads and writes, and a floppy. The A500+, the A600, the A1200 and
-the CD32 run in PAL, the last without disks.
+the CD32 run in PAL, the last without disks. The CD32 also gets a save memory from the host, and a
+small program changes a page of it.
 
 ## Open
 
