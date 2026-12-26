@@ -9,6 +9,7 @@
 #   cd         the CD32's disc between the same two
 #   save       the CD32's save memory between its machine and the host's memory
 #   input      keyboard, mouse and pads
+#   picture    the picture through switches between 50 and 60 Hz
 #   pal, ntsc  the whole board: takes the diagnostic ROM from the host, boots it
 #              from SDRAM and compares every picture and sound sample that
 #              reaches the host's memory (board_tb.cpp)
@@ -48,8 +49,8 @@ a1200_run := --a1200
 cd32_model := -DFES_AMIGA_CD32
 cd32_run := --cd32
 
-.PHONY: test lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-cd32 memory a1200-memory disks cd save input pal ntsc plus a600 a1200 cd32 clean
-test: lint memory a1200-memory disks cd save input pal ntsc plus a600 a1200 cd32
+.PHONY: test lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-cd32 memory a1200-memory disks cd save input picture pal ntsc plus a600 a1200 cd32 clean
+test: lint memory a1200-memory disks cd save input picture pal ntsc plus a600 a1200 cd32
 
 # The files are written again only where they differ, so their ages stay right.
 $(STAGE)/sources.f: stage.py ../build.py ../fes_de25_amiga_standard_hw.tcl $(RTL)
@@ -106,6 +107,15 @@ $(BUILD)/input_cd32/Vamiga_input: INPUT := "-GCD32=1'b1" -CFLAGS -DCD32=1
 $(BUILD)/input/Vamiga_input $(BUILD)/input_cd32/Vamiga_input: ../amiga_input.sv input_tb.cpp
 	@mkdir -p $(BUILD)
 	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) $(INPUT) --top-module amiga_input --Mdir $(@D) $< $(HERE)/input_tb.cpp \
+		> $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+picture: $(BUILD)/picture/Vamiga_picture $(BUILD)/picture_ntsc/Vamiga_picture
+	$<
+	$(BUILD)/picture_ntsc/Vamiga_picture
+$(BUILD)/picture_ntsc/Vamiga_picture: PICTURE := "-GNTSC=1'b1" -CFLAGS -DNTSC=1
+$(BUILD)/picture/Vamiga_picture $(BUILD)/picture_ntsc/Vamiga_picture: ../amiga_picture.sv picture_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) $(PICTURE) --top-module amiga_picture --Mdir $(@D) $< $(HERE)/picture_tb.cpp \
 		> $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 # The simulation top leaves ports open; lint checks the component on its own.

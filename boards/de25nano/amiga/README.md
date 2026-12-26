@@ -61,7 +61,9 @@ the 512 KiB of the later ones, before it releases the machine. A CD32 takes 1 Mi
 Kickstart, and behind it the extended ROM. The package contains no ROM.
 
 **Picture.** Each field goes to the host as one frame of 14 MHz pixels, 52 µs by
-286 lines for PAL and 52.5 µs by 240 lines for NTSC. The host scales it. Super high
+286 lines for PAL and 52.5 µs by 240 lines for NTSC. The host scales it. When software
+switches an ECS or AGA machine to the other of the two (`BEAMCON0`), the frames follow.
+A mode with its own line length (`VARBEAMEN`) gives no proper picture. Super high
 resolution has twice as many pixels, and each frame pixel is the mean of two. The
 frame is RGB565, so an A1200's 24-bit colours lose their low bits on the way.
 
