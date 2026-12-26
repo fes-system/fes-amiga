@@ -303,13 +303,13 @@ module a1200_machine
     logic signed [14:0] pa_l, pa_r;
     logic signed [15:0] paula_l, paula_r;
     logic        akiko_int2_n;
-    logic [3:0]  pot_btn_n, pot_low;
+    logic [3:0]  pot_btn_n, pot_driven, pot_low;
     logic [7:0]  pot_charge [4];
     paula paula_i (.clk, .rst(chip_rst), .phase, .rga, .rga_we, .rga_dma, .cpu_read(cpu_reg_read), .cdb,
         .reg_dout(paula_dout), .dmaen, .dmacon_low, .dmal, .dsk_take, .dsk_word, .int_vertb, .int_blit,
         .line_start, .int2_n(int2_n && exp_int2_n && gayle_int2_n && akiko_int2_n), .int6_n(int6_n && exp_int6_n),
         .ipl_n(cpu_ipl_n), .dsk_rd_n, .dsk_wd, .dsk_wg, .rxd(ser_rxd), .txd(ser_txd),
-        .pot_btn_n, .pot_pos(pot_charge), .pot_low, .audio_l(pa_l), .audio_r(pa_r));
+        .pot_btn_n, .pot_pos(pot_charge), .pot_driven, .pot_low, .audio_l(pa_l), .audio_r(pa_r));
     a500_audio audio_i (.clk, .rst, .cck_end, .led_filter(power_led), .in_l(pa_l), .in_r(pa_r),
         .out_l(paula_l), .out_r(paula_r));
 
@@ -441,14 +441,15 @@ module a1200_machine
             audio_r <= mix(paula_r, pa0 && !overlay ? cd_r : 16'sd0);
         end
 
-        logic [1:0] pad_fire_n, pad_9;
+        logic [1:0] pad_fire_n, pad_9, pad_drives;
         for (genvar i = 0; i < 2; i++) begin : port
             cd32_pad pad (.clk, .rst, .buttons(i == 0 ? pad0 : pad1), .pin5_low(pot_low[2*i]), .pin6_out(a_pa_oe[6+i]), .pin6(a_pa_o[6+i]),
-                .fire_n(pad_fire_n[i]), .pin9(pad_9[i]));
+                .fire_n(pad_fire_n[i]), .pin9(pad_9[i]), .pin9_driven(pad_drives[i]));
         end
         assign fire_n    = {pad_fitted[1] ? pad_fire_n[1] : fire1_n[0], pad_fitted[0] ? pad_fire_n[0] : fire0_n[0]};
         assign pot_btn_n = {pad_fitted[1] ? pad_9[1] : fire1_n[1], mid_n[1], pad_fitted[0] ? pad_9[0] : fire0_n[1], mid_n[0]};
-        // A pad drives pin 9 both ways, so the pin is high again as soon as a bit is.
+        assign pot_driven = {pad_fitted[1] && pad_drives[1], 1'b0, pad_fitted[0] && pad_drives[0], 1'b0};
+        // A pad's pin 9 is high again as soon as its button is up.
         assign pot_charge = '{pot_pos[0], pad_fitted[0] ? 8'd0 : pot_pos[1], pot_pos[2], pad_fitted[1] ? 8'd0 : pot_pos[3]};
     end else begin : plain
         assign ovl = pa0;
@@ -457,6 +458,7 @@ module a1200_machine
         assign fire_n    = {fire1_n[0], fire0_n[0]};
         assign pot_btn_n = {fire1_n[1], mid_n[1], fire0_n[1], mid_n[0]};
         assign pot_charge = pot_pos;
+        assign pot_driven = '0;
         assign {dma_req, dma_we, dma_addr, dma_wdata, dma_be} = '0;
         assign {cd_toc_track, cd_read_start, cd_read_stop, cd_read_from, cd_word_take, cd_led, nv_rdata, nv_idle, nv_changed} = '0;
         wire unused_cd32 = &{1'b0, is_akiko, dma_grant, pot_low, cd_disc, cd_first, cd_last, cd_toc_data, cd_word_valid, cd_word,

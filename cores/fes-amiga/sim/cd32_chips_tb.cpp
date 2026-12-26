@@ -184,19 +184,23 @@ void saves(Bench& b) {
     int v = b.in(false); check(v == 0x5a, "a byte from the host", v, 0x5a); b.end();
 }
 
+void potgo(Bench& b, int v) { b.t.potgo = v; b.t.potgo_we = 1; b.run(8); b.t.potgo_we = 0; b.run(3); }
 void pad(Bench& b) {
     for (int held = 0; held < 128; held += held < 8 ? 1 : 1 + int(any(9))) {
-        b.t.buttons = held; b.t.pin5_low = 0; b.t.pin6_out = 0; b.t.pin6 = 0; b.run(3);
-        check(b.t.fire_n == !(held & 2) && b.t.pin9 == !(held & 1), "a joystick's two buttons");
-        b.t.pin5_low = 1; b.t.pin6_out = 1; b.t.pin6 = 1; b.run(3);
+        b.t.buttons = held; b.t.pin6_out = 0; b.t.pin6 = 0; potgo(b, 0xff00);
+        check(b.t.fire_n == !(held & 2) && (b.t.potinp >> 14 & 1) == !(held & 1), "a joystick's two buttons");
+        // Some programs set START, which discharges the pins for the next eight lines.
+        const int start = held & 1 ? 0 : 0xff;
+        b.t.pin6_out = 1; b.t.pin6 = 1; potgo(b, 0xff00 | start); potgo(b, 0x6f00 | (any(4) ? 0 : start));
         int got = 0;
         for (int i = 0; i < 10; ++i) {
-            got |= b.t.pin9 << i;
+            got |= (b.t.potinp >> 14 & 1) << i;
             b.t.pin6 = 0; b.run(3); b.t.pin6 = 1; b.run(3);
         }
         check(got == ((~held & 127) | 128), "a pad's bits", got, (~held & 127) | 128);
+        b.run(9 * 227 * 8);                                  // the discharge ends
     }
-    b.t.pin5_low = 0; b.t.pin6_out = 0;
+    potgo(b, 0xff00); b.t.pin6_out = 0;
 }
 
 // The table of the disc below.
@@ -281,7 +285,9 @@ void drive(Bench& b) {
     for (int i = 0; i < 12; ++i) table_entry(b.answer(16), i % 6);          // in a pause all the same
     b.send({2}); b.run(300000);                                             // an entry may be on its way
     b.received = int(b.get(INDEX) >> 8 & 255);
-    check(b.ram[BUFFER_BASE + ((b.received - 3) & 255)] == (b.sequence << 4 | 2), "the last answer is the pause's", b.ram[BUFFER_BASE + ((b.received - 3) & 255)], b.sequence << 4 | 2);
+    // That entry comes before the answer or right behind it.
+    auto pause_at = [&](int back) { return b.ram[BUFFER_BASE + ((b.received - back) & 255)] == (b.sequence << 4 | 2); };
+    check(pause_at(3) || (pause_at(3 + 16) && b.ram[BUFFER_BASE + ((b.received - 16) & 255)] == 6), "the pause's answer, and one entry at most");
 
     // Data, at both speeds, into the slots that are free.
     for (int speed = 0; speed < 2; ++speed) {
@@ -388,7 +394,7 @@ int main(int argc, char** argv) {
     auto bench = new Bench; auto& b = *bench;
     auto& t = b.t;
     t.sel = t.dma_ack = t.disc = t.first_track = t.last_track = t.read_error = t.host_we = t.host_addr = 0;
-    t.buttons = t.pin5_low = t.pin6_out = t.pin6 = 0;
+    t.buttons = t.potgo_we = t.potgo = t.pin6_out = t.pin6 = 0;
     t.rst = 1; t.rw = 1; b.run(5); b.t.rst = 0; b.run(5);
     check(b.get(ID) == 0xc0cacafe, "the identification", b.get(ID), 0xc0cacafe);
     planes(b); saves(b); pad(b); drive(b);
