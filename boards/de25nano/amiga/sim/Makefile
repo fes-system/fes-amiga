@@ -25,7 +25,7 @@ FES := $(MISTEROSS)/boards/de25nano
 CHIP := $(MISTEROSS)/cores/fes-common/sim/sdram/fes_sdram_chip.v
 AMIGA := $(MISTEROSS)/cores/fes-amiga
 RTL := $(wildcard ../*.sv) $(wildcard $(AMIGA)/rtl/*.sv) $(wildcard $(MISTEROSS)/cores/fes-common/rtl/m68000/*.sv) \
-	$(wildcard $(AMIGA)/rtl/cpu68020/*.sv)
+	$(wildcard $(MISTEROSS)/cores/fes-common/rtl/m68020/*.sv)
 STAGE := $(BUILD)/component
 DIAGNOSTIC := --rom $(AMIGA)/diagnostic/a500_diag.hex --font $(AMIGA)/diagnostic/font.txt
 
