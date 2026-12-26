@@ -1,5 +1,8 @@
 """scenarios.py MODEL > scenarios.json: Kickstart, Workbench and games for one model."""
 import json, sys
+games_only = "--games-only" in sys.argv
+if games_only:
+    sys.argv.remove("--games-only")
 model = sys.argv[1]
 machine, tv = model.rsplit("-", 1)
 core = "fes.amiga" + {"a500": "", "a500plus": "-500plus", "a600": "-600", "a1200": "-1200", "cd32": "-cd32"}[machine] \
@@ -38,9 +41,11 @@ elif machine == "a1200":
 else:
     k = "cd32"
     out = [scene("no-disc", k, (5, 15, 30))]
+if games_only:
+    out = []
 # games/<name>/<file> below AMIGA_FILES, named on the command line: NAME=DISK1[,DISK2] or, on a CD32, NAME=IMAGE
 for arg in sys.argv[2:]:
     name, _, files = arg.partition("=")
     files = ["games/" + name + "/" + f for f in files.split(",")]
-    out.append(scene(name, k, (10, 25, 40), 300, **({"cd": files[0]} if machine == "cd32" else {"floppies": files[:2]})))
+    out.append(scene(name, k, (10, 25, 40), 420, **({"cd": files[0]} if machine == "cd32" else {"floppies": files[:2]})))
 json.dump(out, sys.stdout, indent=1)

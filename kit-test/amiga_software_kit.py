@@ -13,6 +13,7 @@ Steps (one object may hold several; "wait" always comes first):
   {"audio": s, "label": name}      records the sound and logs its level
   {"swap": [drive, "disk2.adf"]}   puts another floppy into DF0 (0) or DF1 (1)
   {"live": {"total": s, "idle": s}}  takes step lists from AMIGA_LIVE/<scenario>/N.json
+"same_as": name  instead of the files: launch an earlier scenario's game again.
 File names are relative to AMIGA_FILES, a private folder.
 Everything the run stages on the kit is deleted from it again; a file that was
 there before the run is left alone.
@@ -95,7 +96,7 @@ class Run:
         self.out = Path(a.out)
         self.out.mkdir(parents=True, exist_ok=True)
         self.files = Path(os.environ["AMIGA_FILES"])
-        self.log, self.media, self.games, self.checks = [], {}, [], {}
+        self.log, self.media, self.games, self.named, self.checks = [], {}, [], {}, {}
         # Kits other than CBL and D25 are reached by the last letters too.
         self.kit = a.kit
         self.games_file = Path(os.environ["AMIGA_GAMES"])
@@ -229,18 +230,22 @@ class Run:
     def scenario(self, s, rom_id, launch=True):
         name, dest = s["name"], self.out / s["name"]
         dest.mkdir(exist_ok=True)
-        rom = self.install(s["rom"])
-        media = []
-        if s.get("hard_disk"):
-            media += ["0:hard-disk", self.install(s["hard_disk"], True)]
-        for unit, adf in enumerate(s.get("floppies", []), 1):
-            media += [f"{unit}:floppy", self.install(adf)]
-        if s.get("cd"):
-            media += ["3:cd", self.install(s["cd"], cd=True)]
-        game = self.entry(f"Amiga test {name}", *media, ids=[rom])
-        self.req(f"/api/v1/library/core-entries/{urllib.parse.quote(game)}/rom",
-                 {"package_id": self.a.package_id, "rom_id": rom_id, "expected_media_id": "", "media_id": rom},
-                 method="PUT")
+        if "same_as" in s:  # the library game of an earlier scenario, with what it has saved
+            game = self.named[s["same_as"]]
+        else:
+            rom = self.install(s["rom"])
+            media = []
+            if s.get("hard_disk"):
+                media += ["0:hard-disk", self.install(s["hard_disk"], True)]
+            for unit, adf in enumerate(s.get("floppies", []), 1):
+                media += [f"{unit}:floppy", self.install(adf)]
+            if s.get("cd"):
+                media += ["3:cd", self.install(s["cd"], cd=True)]
+            game = self.entry(f"Amiga test {name}", *media, ids=[rom])
+            self.req(f"/api/v1/library/core-entries/{urllib.parse.quote(game)}/rom",
+                     {"package_id": self.a.package_id, "rom_id": rom_id, "expected_media_id": "", "media_id": rom},
+                     method="PUT")
+            self.named[name] = game
         if not launch:
             return "entry created"
         self.stop()
@@ -253,6 +258,7 @@ class Run:
         session = self.req("/api/v1/session")
         self.note(name + " session at end", session)
         self.stop()
+        self.note(name + " session after stop", self.req("/api/v1/session"))
         if session.get("state") == "idle" or not shas - {""}:
             raise RuntimeError(f"no running session or no picture at the end; {notes}")
         return f"{len(shas - {''})} different pictures; " + "; ".join(notes)
