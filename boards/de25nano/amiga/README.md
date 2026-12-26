@@ -79,7 +79,11 @@ window. An A600 or A1200 has it on its IDE port, the A1200 with 8 MiB of fast RA
 With a disk the others get the [controller](../../../cores/fes-amiga/README.md#hard-disk)
 and 8 MiB of fast RAM, for what starts from it. Without one it is a plain A500, as
 games on floppies expect. The disk goes in while the machine is held. It needs
-Kickstart 1.3 or later.
+Kickstart 1.3 or later. With `fes.fabric.de25-ata-paged-large` it takes images
+under 128 GiB. Kickstart 3.1's driver addresses a disk by cylinder, so 65,535 cylinders of
+16 heads and 63 sectors, 31.5 GiB, are what it reaches. Past 4 GB the file system
+must also use SCSI commands, as PFS3 can, because the driver's own have 32-bit byte
+offsets.
 
 **Floppy.** DF0 and DF1 are `fes.media.pc-floppy`'s drives with
 `fes.media.pc-floppy-adf` beside it, which makes them take ADF images of 901,120
