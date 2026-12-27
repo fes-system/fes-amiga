@@ -73,11 +73,11 @@ class Component(unittest.TestCase):
     def test_only_machines_with_a_68000_have_its_assignments(self):
         core = self.files['fes_amiga_core.sv'].decode()
         self.assertRegex(core, r'begin : card\n(?:(?!begin : )[\s\S])*\n            a1230_card card \(')
-        self.assertRegex((ROOT / 'cores/fes-amiga/rtl/a1230_card.sv').read_text(), r'\blogic [^;]*\ben_n\b')
+        self.assertRegex((ROOT / 'cores/fes-amiga/rtl/a1230_card.sv').read_text(), r'\blogic [^;]*\ben_p\b')
         self.assertRegex(core, r'begin : a500\n(?:(?!begin : )[\s\S])*\n        m68000 cpu \(')
         for model in MODELS:
             nodes = [node for _, _, node in self.build.assignments(model)]
-            self.assertEqual(nodes.count('core|a1200.card.card|en_n'), model.startswith('a1230'), model)
+            self.assertEqual(nodes.count('core|a1200.card.card|en_p'), model.startswith('a1230'), model)
             self.assertEqual(nodes.count('core|a500.cpu'), 0 if model.startswith(('a1200', 'a1230', 'cd32')) else 2, model)
 
     def test_only_aga_machines_have_a_clock_for_its_memory(self):

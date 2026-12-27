@@ -51,11 +51,10 @@ module a1230_card (
     localparam logic [7:0]  PRODUCT = 8'd81;
 
     // Clocks. phase0 changes at the edges that both clocks have. -------------------------
-    logic phase0_q = 1'b0, en_p = 1'b0, en_n = 1'b1;
+    logic phase0_q = 1'b0, en_p = 1'b0;
     always_ff @(posedge cpu_clk) begin
         phase0_q <= phase0;
-        en_n <= phase0 != phase0_q;       // the next edge is one of both
-        en_p <= phase0 == phase0_q;
+        en_p <= phase0 == phase0_q;       // the next edge is not one of both: the processor's clock rises
     end
 
     // The processor. ---------------------------------------------------------------------
@@ -63,7 +62,7 @@ module a1230_card (
     logic [2:0]  fc;
     logic [1:0]  siz, dsack_n;
     logic        as_n, rw, sterm_n, ciin_n, berr_n, avec_n, reset_out;
-    m68030 cpu (.clk(cpu_clk), .rst, .clk_en_p(en_p), .clk_en_n(en_n), .addr, .fc, .siz, .as_n, .ds_n(), .rw, .rmc_n(),
+    m68030 cpu (.clk(cpu_clk), .rst, .clk_en_p(en_p), .clk_en_n(!en_p), .addr, .fc, .siz, .as_n, .ds_n(), .rw, .rmc_n(),
         .data_in(din), .data_out(dout), .data_oe(), .dsack_n, .berr_n, .avec_n, .sterm_n, .ciin_n, .cback_n(1'b0), .cbreq_n(),
         .ciout_n(), .ipl_n(board_ipl_n), .br_n(1'b1), .bg_n(), .bus_oe(), .cdis_n(1'b1), .reset_in_n(board_reset_in_n),
         .halt_in_n(board_reset_in_n), .reset_out, .halt_out(halted));

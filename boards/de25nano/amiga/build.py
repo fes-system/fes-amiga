@@ -40,8 +40,8 @@ ASSIGNMENTS = (("MAX_FANOUT", "256", "core|machine_reset"),)
 # polarities (LNT-30023). These keep both in look-up tables, as in the Atari ST. An A1200 and a CD32 have no 68000.
 CPU_ASSIGNMENTS = (("AUTO_CLOCK_ENABLE_RECOGNITION", "OFF", "core|a500.cpu"),
                    ("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a500.cpu"))
-# The 68030 card's enable for the falling edges of its processor's clock has the same trouble as the reset.
-CARD_ASSIGNMENTS = (("MAX_FANOUT", "64", "core|a1200.card.card|en_n"),)
+# The 68030 card's enable for its processor's clock has the same trouble as the reset.
+CARD_ASSIGNMENTS = (("MAX_FANOUT", "64", "core|a1200.card.card|en_p"),)
 
 
 def assignments(model=None):
