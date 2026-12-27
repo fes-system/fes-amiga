@@ -82,7 +82,7 @@ MACHINE = Machine(
     abi_minor=1, source_notice=SOURCE_NOTICE)
 
 
-def _require_clean_source(root, *, identity_version=2, pinned_inputs=(RECIPE, ABI)):
+def _require_clean_source(root, *, identity_version=2, model=None, pinned_inputs=(RECIPE, ABI)):
     return MACHINE.require_clean_source(root)
 
 
