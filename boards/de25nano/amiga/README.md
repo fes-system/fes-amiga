@@ -130,7 +130,7 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `a1200-ntsc` | Not noted | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, two floppy games |
 | `a1230-pal` | Passed, with all 64 MiB of fast RAM | Kickstart 3.1, Workbench 3.1 from hard disk |
 | `a1230-ntsc` | Passed, with all 64 MiB of fast RAM | None |
-| `a1230fpu-pal`, `a1230fpu-ntsc` | Not run | None |
+| `a1230fpu-pal`, `a1230fpu-ntsc` | Passed, with the FPU and all 64 MiB of fast RAM | None |
 | `cd32-pal` | Passed | Seven discs with the pad or the mouse, CD music, and a high score kept in the save memory |
 | `cd32-ntsc` | Not noted | The start screen and two discs |
 
@@ -186,7 +186,7 @@ CD32 also gets a save memory from the host, and a small program changes a page o
 - **The 68030 card.** No game has run with it, and Workbench only stood at its desktop for a minute,
   without input. The diagnostic ran without a floppy or a hard disk. The 68030's clock has 0.70 ns
   to spare in PAL and 0.62 ns in NTSC, and that changes from fit to fit: an earlier one had 0.003 ns.
-- **The FPU.** Neither model with it has run on a board. The 68030's clock has 0.63 ns to spare
+- **The FPU.** Only the diagnostic has used it on a board, without a floppy or a hard disk. The 68030's clock has 0.63 ns to spare
   in PAL and 0.47 ns in NTSC, and the FPU isn't what limits it.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
