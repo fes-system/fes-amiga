@@ -27,6 +27,7 @@ MODELS = {'a500-pal': 'fes.amiga', 'a500-ntsc': 'fes.amiga-ntsc',
           'a600-pal': 'fes.amiga-600', 'a600-ntsc': 'fes.amiga-600-ntsc',
           'a1200-pal': 'fes.amiga-1200', 'a1200-ntsc': 'fes.amiga-1200-ntsc',
           'a1230-pal': 'fes.amiga-1200-030', 'a1230-ntsc': 'fes.amiga-1200-030-ntsc',
+          'a1230fpu-pal': 'fes.amiga-1200-030-fpu', 'a1230fpu-ntsc': 'fes.amiga-1200-030-fpu-ntsc',
           'cd32-pal': 'fes.amiga-cd32', 'cd32-ntsc': 'fes.amiga-cd32-ntsc'}
 
 
@@ -58,7 +59,7 @@ class Component(unittest.TestCase):
         self.assertEqual(sorted(self.listed), sorted(staged))
         chips = ROOT / 'cores/fes-amiga/rtl'
         shared = ROOT / 'cores/fes-common/rtl'
-        rtl = {path.name for folder in (AMIGA, chips, shared / 'm68000', shared / 'm68020')
+        rtl = {path.name for folder in (AMIGA, chips, shared / 'm68000', shared / 'm68020', shared / 'm68882')
                for path in folder.glob('*.sv')} - {'m68ec030.sv'}   # no model has it
         self.assertLessEqual(rtl, {Path(name).name for name in self.files})
 
@@ -73,12 +74,17 @@ class Component(unittest.TestCase):
 
     def test_only_machines_with_a_68000_have_its_assignments(self):
         core = self.files['fes_amiga_core.sv'].decode()
-        self.assertRegex(core, r'begin : card\n(?:(?!begin : )[\s\S])*\n            a1230_card card \(')
-        self.assertRegex((ROOT / 'cores/fes-amiga/rtl/a1230_card.sv').read_text(), r'\blogic [^;]*\ben_p\b')
+        self.assertRegex(core, r'begin : card\n(?:(?!begin : )[\s\S])*\n            a1230_card #\(.FPU\(FPU\)\) card \(')
+        card = (ROOT / 'cores/fes-amiga/rtl/a1230_card.sv').read_text()
+        self.assertRegex(card, r'\blogic [^;]*\ben_p\b')
+        self.assertRegex(card, r'\n    m68030 #\(.COPROCESSOR\(FPU\)\) cpu \(')
+        self.assertRegex(card, r'begin : fpu\n(?:(?!begin : )[\s\S])*\n        m68882 chip \(')
         self.assertRegex(core, r'begin : a500\n(?:(?!begin : )[\s\S])*\n        m68000 cpu \(')
         for model in MODELS:
             nodes = [node for _, _, node in self.build.assignments(model)]
             self.assertEqual(nodes.count('core|a1200.card.card|en_p'), model.startswith('a1230'), model)
+            for chip in ('cpu', 'fpu.chip'):
+                self.assertEqual(nodes.count('core|a1200.card.card|' + chip), model.startswith('a1230fpu'), model)
             self.assertEqual(nodes.count('core|a500.cpu'), 0 if model.startswith(('a1200', 'a1230', 'cd32')) else 2, model)
 
     def test_only_aga_machines_have_a_clock_for_its_memory(self):
@@ -143,12 +149,12 @@ class Clocks(unittest.TestCase):
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             vco = Fraction(self.clocks.REFERENCE_HZ * entry['m'], entry['n'])
             # The A1200's third clock, exactly three times the machine's, costs accuracy.
-            aga = model.startswith(('a1200-', 'a1230-', 'cd32-'))
+            aga = model.startswith(('a1200-', 'a1230', 'cd32-'))
             speed, audio = {'pal': (80, 230), 'ntsc': (340, 920)}[model.split('-')[1]] if aga else (10, 400)
             self.assertLess(abs(vco / entry['c0'] / self.AMIGA_HZ[model.split('-')[1]] - 1), Fraction(speed, 1_000_000), model)
             self.assertLess(abs(vco / entry['c1'] / 12_288_000 - 1), Fraction(audio, 1_000_000), model)
             self.assertEqual(entry.get('c2'), entry['c0'] // 3 if aga else None)
-            self.assertEqual(entry.get('c3'), entry['c0'] // 2 if model.startswith('a1230-') else None)
+            self.assertEqual(entry.get('c3'), entry['c0'] // 2 if model.startswith('a1230') else None)
             # Between the VCOs that FES's reviewed DE25 PLLs have.
             self.assertTrue(2_400_000_000 <= vco <= 4_300_000_000, model)
 
@@ -159,7 +165,7 @@ class Clocks(unittest.TestCase):
         four_clocks = (FES / 'cdi/machine_pll.ip').read_text()
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             path = AMIGA / entry['pll_ip']
-            a1200, card = model.startswith(('a1200-', 'cd32-')), model.startswith('a1230-')
+            a1200, card = model.startswith(('a1200-', 'cd32-')), model.startswith('a1230')
             self.assertEqual(path.name, 'machine_pll_%s%s.ip' % ('a1230_' if card else 'a1200_' if a1200 else '', model.split('-')[1]))
             self.assertEqual(sha256(path), entry['pll_ip_sha256'])
             clock = self.build.model_clock(model)
@@ -323,7 +329,7 @@ class Package(unittest.TestCase):
             self.assertEqual(parameters['firmware_delivery'], 'gp-firmware-upload-v1')
             self.assertEqual(parameters['guest_memory'], 'hps-window')
             self.assertEqual(parameters['machine_clock_hz'],
-                             ({'pal': 28373016, 'ntsc': 28645833} if machine in ('a1200', 'a1230', 'cd32') else
+                             ({'pal': 28373016, 'ntsc': 28645833} if machine in ('a1200', 'a1230', 'a1230fpu', 'cd32') else
                               {'pal': 28375000, 'ntsc': 28636364})[model.split('-')[1]])
             manifest = tomllib.loads(producer.manifest(record, self.payload, root=self.root).decode())
             self.assertEqual(manifest['core']['id'], core_id)

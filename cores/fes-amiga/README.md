@@ -22,7 +22,7 @@ says what that covers.
 
 `rtl/a1200_machine.sv` is an Amiga 1200 with the AGA chips, for the
 [shared 68EC020](https://github.com/fes-system/fes/blob/main/sources/misteross/cores/fes-common/rtl/m68020/README.md): [docs/a1200.md](docs/a1200.md). It is a CD32 too:
-[docs/cd32.md](docs/cd32.md). `rtl/a1230_card.sv` gives it a 68030 instead: [docs/a1200-68030.md](docs/a1200-68030.md).
+[docs/cd32.md](docs/cd32.md). `rtl/a1230_card.sv` gives it a 68030 instead, with or without a 68882 FPU: [docs/a1200-68030.md](docs/a1200-68030.md).
 
 Not there: the real-time clock of the A501, the light pen and genlock. [docs/accuracy.md](docs/accuracy.md) says what the timing is
 based on and where it is known to differ from a real A500.
@@ -105,7 +105,7 @@ emulators make them without a Rigid Disk Block, is one partition, DH0. Kickstart
 ## Tests
 
 They need Verilator and a C++ compiler. `machine` and `vats` also need the 68000 from
-fes, and `a1200`, `boot`, `boot-030` and `boot-cd32` its 68EC020 or 68030: run them in an
+fes, and `a1200`, `boot`, `boot-030`, `boot-030fpu` and `boot-cd32` its 68EC020 or 68030: run them in an
 [assembled tree](../../boards/de25nano/amiga/README.md#run), or add
 `M68000=<a clone of fes>/sources/misteross/cores/fes-common/rtl/m68000` and
 `M68020=` with the `m68020` folder beside it.

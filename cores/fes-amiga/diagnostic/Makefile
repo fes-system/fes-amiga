@@ -13,10 +13,11 @@ CFLAGS := -m68000 -Os -std=gnu11 -fomit-frame-pointer -ffreestanding -fno-builti
 hex: a500_diag.hex
 rom: ../fes/smoke.rom
 
-$(BUILD)/a500_diag.bin: start.S main.c link.ld font.txt mkfont.py Makefile
+$(BUILD)/a500_diag.bin: start.S main.c fpu.S link.ld font.txt mkfont.py Makefile
 	@mkdir -p $(BUILD)
 	$(PYTHON) mkfont.py font.txt > $(BUILD)/font.h
-	$(CROSS)gcc $(CFLAGS) -I$(BUILD) -o $(BUILD)/a500_diag.elf start.S main.c
+	$(CROSS)as -m68030 -m68881 -o $(BUILD)/fpu.o fpu.S
+	$(CROSS)gcc $(CFLAGS) -I$(BUILD) -o $(BUILD)/a500_diag.elf start.S main.c $(BUILD)/fpu.o
 	$(CROSS)objcopy -O binary -j .text $(BUILD)/a500_diag.elf $@
 
 a500_diag.hex: $(BUILD)/a500_diag.bin mkrom.py

@@ -24,6 +24,7 @@ MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC",
           "a600-pal": "FES_AMIGA_600", "a600-ntsc": "FES_AMIGA_600_NTSC",
           "a1200-pal": "FES_AMIGA_1200", "a1200-ntsc": "FES_AMIGA_1200_NTSC",
           "a1230-pal": "FES_AMIGA_1200_030", "a1230-ntsc": "FES_AMIGA_1200_030_NTSC",
+          "a1230fpu-pal": "FES_AMIGA_1200_030_FPU", "a1230fpu-ntsc": "FES_AMIGA_1200_030_FPU_NTSC",
           "cd32-pal": "FES_AMIGA_CD32", "cd32-ntsc": "FES_AMIGA_CD32_NTSC"}
 WINDOW = True
 MINIMAL_SCANOUT = True
@@ -42,12 +43,16 @@ CPU_ASSIGNMENTS = (("AUTO_CLOCK_ENABLE_RECOGNITION", "OFF", "core|a500.cpu"),
                    ("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a500.cpu"))
 # The 68030 card's enable for its processor's clock has the same trouble as the reset.
 CARD_ASSIGNMENTS = (("MAX_FANOUT", "64", "core|a1200.card.card|en_p"),)
+# Beside an FPU, Quartus uses that enable as a synchronous clear in the processor, too, and in the FPU one
+# state of its sequencer as both (LNT-30010 again). Without clear pins there are only enables.
+FPU_ASSIGNMENTS = CARD_ASSIGNMENTS + (("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1200.card.card|cpu"),
+                                      ("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1200.card.card|fpu.chip"))
 
 
 def assignments(model=None):
     """One model's synthesis assignments, as machine/board.py takes them."""
     machine = (model or "").split("-")[0]
-    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a1230": CARD_ASSIGNMENTS}.get(machine, CPU_ASSIGNMENTS)
+    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a1230": CARD_ASSIGNMENTS, "a1230fpu": FPU_ASSIGNMENTS}.get(machine, CPU_ASSIGNMENTS)
 
 
 # In the order they compile in: a package comes before the files that use it.
@@ -56,7 +61,7 @@ CPU_FILES = ("m68000/m68000_pkg.sv", "m68000/m68000_ucode.sv", "m68000/m68000_de
              "m68020/m68020_pkg.sv", "m68020/m68020_decode.sv", "m68020/m68020_alu.sv",
              "m68020/m68020_muldiv.sv", "m68020/m68020_bus.sv", "m68020/m68020_fetch.sv", "m68020/m68030_clocks.sv",
              "m68020/m68030_ram.sv", "m68020/m68030_mmu.sv", "m68020/m68030_bus.sv", "m68020/m680x0.sv", "m68020/m68020.sv",
-             "m68020/m68030.sv")
+             "m68020/m68030.sv", "m68882/m68882_rom.sv", "m68882/m68882_engine.sv", "m68882/m68882.sv")
 CORE_FILES = ("amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "lisa.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
               "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",

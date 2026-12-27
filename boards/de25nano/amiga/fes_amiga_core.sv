@@ -16,7 +16,8 @@
 // Kickstart that the host uploads, 256 or 512 KiB.
 //
 // CARD, with AGA, gives the A1200 a processor card: a 68030 at twice the speed, on cpu_clk, and 64 MiB
-// of fast RAM in the board's second SDRAM chip. The machine beside it does not change.
+// of fast RAM in the board's second SDRAM chip. The machine beside it does not change. FPU gives that
+// card a 68882.
 //
 // CD32, with AGA, makes the A1200 a CD32: the upload is its Kickstart and then its extended
 // ROM, 512 KiB each. It has no floppies and no hard disk. Its disc is fes.media.atapi-cd,
@@ -33,6 +34,7 @@ module fes_amiga_core
     parameter bit AGA = 1'b0,
     parameter bit CD32 = 1'b0,
     parameter bit CARD = 1'b0,
+    parameter bit FPU = 1'b0,
     parameter bit ECS = 1'b0,
     parameter bit GAYLE = 1'b0,
     parameter logic [1:0] CHIP_MASK = 2'b00,
@@ -307,7 +309,7 @@ module fes_amiga_core
             logic [25:2] line_addr;
             logic [3:0]  line_be, fast_valid;
             logic [31:0] line_wdata, fast_line [4];
-            a1230_card card (
+            a1230_card #(.FPU(FPU)) card (
                 .clk, .cpu_clk, .rst(cpu_reset), .phase0(phase[0]), .board_reset_in_n(cpu_reset_in_n), .board_reset_out(cpu_reset_out),
                 .board_addr(cpu_addr), .board_as_n(cpu_as_n), .board_rw(cpu_rw), .board_fc(cpu_fc), .board_siz(cpu_siz),
                 .board_dout(cpu_dout), .board_din(cpu_din), .board_dsack_n(cpu_dsack_n), .board_ipl_n(cpu_ipl_n),
