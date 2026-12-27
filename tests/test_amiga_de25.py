@@ -298,6 +298,15 @@ class Package(unittest.TestCase):
         return producer.create_build_record(self.root, self.REPOSITORY, self.revision, tools,
                                             {'toolchain': 'quartus', 'fixture': True}, self.captured[model], model=model)
 
+    def test_the_producer_takes_every_recipes_options(self):
+        # core_dev.py prepare hands them to both functions.
+        contract = tomllib.loads((ROOT / 'cores/fes-amiga/fes/core.toml').read_text())
+        for recipe in contract['recipes']:
+            options = dict(recipe.get('producer_options', {}), identity_version=2)
+            with self.subTest(core=recipe['core_id']):
+                self.assertEqual(producer._require_clean_source(self.root, **options), (self.REPOSITORY, self.revision))
+                self.assertEqual(MODELS[options.get('model', 'a500-pal')], recipe['core_id'])
+
     def test_each_model_is_a_package_of_its_own(self):
         identities = set()
         for model, core_id in MODELS.items():
