@@ -57,7 +57,7 @@ class Component(unittest.TestCase):
         chips = ROOT / 'cores/fes-amiga/rtl'
         shared = ROOT / 'cores/fes-common/rtl'
         rtl = {path.name for folder in (AMIGA, chips, shared / 'm68000', shared / 'm68020')
-               for path in folder.glob('*.sv')}
+               for path in folder.glob('*.sv')} - {'m68ec030.sv', 'm68030.sv'}   # no model has them
         self.assertLessEqual(rtl, {Path(name).name for name in self.files})
 
     def test_packages_come_before_the_files_that_use_them(self):
@@ -228,11 +228,11 @@ class Signoff(unittest.TestCase):
             return machine_findings.review(text, '', bases)
 
         machine = [f'{core}{model}.machine|phase_q[{bit}]' for model in ('a500', 'a1200') for bit in range(3)]
-        bus = [f'{core}a1200.cpu|bus|left[{bit}]' for bit in range(3)]
+        bus = [f'{core}a1200.cpu|cpu|g_020.bus|left[{bit}]' for bit in range(3)]
         (entry,) = review(tension(*machine, *bus, machine[0] + '~DUPLICATE'), 'TMC-20602')
         self.assertEqual((entry['violations'], entry['groups'][0]['rows']), (10, 10))
         self.assertEqual(review(both(machine[3]), 'LNT-30010')[0]['violations'], 1)
-        for text, rule in ((tension(core + 'a1200.cpu|bus|a[1]'), 'TMC-20602'),
+        for text, rule in ((tension(core + 'a1200.cpu|cpu|g_020.bus|a[1]'), 'TMC-20602'),
                            (tension(machine[0].replace('|core|', '|display|')), 'TMC-20602'),
                            (both(core + 'a1200.machine|sys_rst'), 'LNT-30010'),
                            (both(core + 'a500.cpu|cpu_rst'), 'LNT-30010'),

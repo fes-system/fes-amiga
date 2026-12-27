@@ -50,7 +50,8 @@ def assignments(model=None):
 CPU_FILES = ("m68000/m68000_pkg.sv", "m68000/m68000_ucode.sv", "m68000/m68000_decode.sv",
              "m68000/m68000_alu.sv", "m68000/m68000_muldiv.sv", "m68000/m68000_bus.sv", "m68000/m68000.sv",
              "m68020/m68020_pkg.sv", "m68020/m68020_decode.sv", "m68020/m68020_alu.sv",
-             "m68020/m68020_muldiv.sv", "m68020/m68020_bus.sv", "m68020/m68020_fetch.sv", "m68020/m68020.sv")
+             "m68020/m68020_muldiv.sv", "m68020/m68020_bus.sv", "m68020/m68020_fetch.sv", "m68020/m68030_clocks.sv",
+             "m68020/m68030_ram.sv", "m68020/m68030_mmu.sv", "m68020/m68030_bus.sv", "m68020/m680x0.sv", "m68020/m68020.sv")
 CORE_FILES = ("amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "lisa.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
               "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",
