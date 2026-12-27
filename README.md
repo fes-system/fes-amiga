@@ -15,7 +15,7 @@ Ten models, five machines in PAL and NTSC, have been built for the DE25-Nano. Al
 have run games there, and those with disks Workbench.
 [Real software on a DE25-Nano](cores/fes-amiga/docs/tested-software.md) lists the titles, and
 [What has run on a board](boards/de25nano/amiga/README.md#what-has-run-on-a-board) has the
-details and what is still untried. The 68030 has only run in simulation.
+details and what is still untried. With the 68030 only the diagnostic and Workbench 3.1 have run.
 
 | Directory | Contents |
 | --- | --- |
