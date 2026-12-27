@@ -6,6 +6,7 @@
 module a1200_sim_top
     import amiga_pkg::*;
 #(
+    parameter bit FPU = 1'b0,             // on the 68030 card
     parameter bit CD32 = 1'b0             // with the extension ROM in the upper half of rom
 ) (
     input  logic        clk, rst, ntsc,
@@ -202,7 +203,7 @@ module a1200_sim_top
         .halt_in_n(reset_in_n), .reset_out, .halt_out(o_halted));
 `else
     assign addr[31:24] = '0;
-    a1230_card card (.clk, .cpu_clk, .rst(held), .phase0(phase[0]), .board_reset_in_n(reset_in_n), .board_reset_out(reset_out),
+    a1230_card #(.FPU(FPU)) card (.clk, .cpu_clk, .rst(held), .phase0(phase[0]), .board_reset_in_n(reset_in_n), .board_reset_out(reset_out),
         .board_addr(addr[23:0]), .board_as_n(as_n), .board_rw(rw), .board_fc(fc), .board_siz(siz), .board_dout(dout), .board_din(din),
         .board_dsack_n(dsack_n), .board_ipl_n(ipl_n), .halted(o_halted), .*);
     assign {c_addr, c_as_n, c_rw, c_din, c_dout, c_fc} = {card.a, card.as_n, card.a_rw, card.din, card.wdata, card.a_fc};

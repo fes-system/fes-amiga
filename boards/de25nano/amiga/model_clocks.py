@@ -59,5 +59,7 @@ MODEL_CLOCKS.update({
                    "pll_ip_sha256": "6a891344632c148be8edf2099f11655ce71ebe02757e71d8ed7a500ad4876f19",
                    "pll_outputs": ".outclk_2(machine_sdram_mem_clk), .outclk_3(machine_sdram_cpu_clk),"},
 })
+# With an FPU beside the 68030 the clocks stay the same.
+MODEL_CLOCKS.update({"a1230fpu-" + tv: dict(MODEL_CLOCKS["a1230-" + tv]) for tv in ("pal", "ntsc")})
 # A CD32 is an A1200 with a CD drive.
 MODEL_CLOCKS.update({"cd32-" + tv: dict(MODEL_CLOCKS["a1200-" + tv]) for tv in ("pal", "ntsc")})

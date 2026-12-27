@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A processor card for the A1200: a 68030 with its MMU at twice the speed of the board's
 // 68EC020, and 64 MiB of 32-bit fast RAM beside it. The A1200 (a1200_machine.sv) is the same
-// as without the card and sees a 68EC020's bus cycles.
+// as without the card and sees a 68EC020's bus cycles. With FPU there is a 68882, too.
 //
 // cpu_clk is twice clk, and they rise together. The falling edges of the 68030's clock are those
 // that both have, so what goes between the card and the board has a whole clock of clk.
@@ -16,7 +16,9 @@
 //
 // The fast RAM is a Zorro III board to the operating system, because a Zorro II one can't be
 // larger than 8 MiB. The manufacturer and product numbers are those of the other boards here.
-module a1230_card (
+module a1230_card #(
+    parameter bit FPU = 1'b0
+) (
     input  logic        clk, cpu_clk,
     input  logic        rst,              // on clk
     input  logic        phase0,           // changes with every clk; the board's processor clock falls when it is 0
@@ -61,8 +63,8 @@ module a1230_card (
     logic [31:0] addr, din, dout;
     logic [2:0]  fc;
     logic [1:0]  siz, dsack_n;
-    logic        as_n, rw, sterm_n, ciin_n, berr_n, avec_n, reset_out;
-    m68030 cpu (.clk(cpu_clk), .rst, .clk_en_p(en_p), .clk_en_n(!en_p), .addr, .fc, .siz, .as_n, .ds_n(), .rw, .rmc_n(),
+    logic        as_n, ds_n, rw, sterm_n, ciin_n, berr_n, avec_n, reset_out;
+    m68030 #(.COPROCESSOR(FPU)) cpu (.clk(cpu_clk), .rst, .clk_en_p(en_p), .clk_en_n(!en_p), .addr, .fc, .siz, .as_n, .ds_n, .rw, .rmc_n(),
         .data_in(din), .data_out(dout), .data_oe(), .dsack_n, .berr_n, .avec_n, .sterm_n, .ciin_n, .cback_n(1'b0), .cbreq_n(),
         .ciout_n(), .ipl_n(board_ipl_n), .br_n(1'b1), .bg_n(), .bus_oe(), .cdis_n(1'b1), .reset_in_n(board_reset_in_n),
         .halt_in_n(board_reset_in_n), .reset_out, .halt_out(halted));
@@ -137,18 +139,35 @@ module a1230_card (
             endcase
         end
 
-    // How a cycle ends, and its data. Interrupts have automatic vectors; there is no FPU. --------
+    // The FPU: coprocessor 1, a 32-bit port on the processor's own bus. -------------------
+    logic        fpu_ready;
+    logic [31:0] fpu_out;
+    wire is_fpu = FPU && cpu_space && a[19:13] == {4'h2, 3'd1};
+    generate if (FPU) begin : fpu
+        logic reset;
+        always_ff @(posedge cpu_clk) reset <= rst || !board_reset_in_n || reset_out;
+        m68882 chip (.clk(cpu_clk), .rst(reset), .cs(is_fpu && !as_n && (a_rw || !ds_n)), .rw(a_rw), .addr(a[4:0]), .wdata,
+            .rdata(fpu_out), .ready(fpu_ready));
+    end else begin : no_fpu
+        assign {fpu_ready, fpu_out} = '0;
+        wire unused = ds_n;
+    end endgenerate
+
+    // How a cycle ends, and its data. Interrupts have automatic vectors. An FPU that isn't there
+    // ends in a bus error, as on a card with an empty socket. --------
     logic [3:0] nibble;
     always_comb begin
         dsack_n = 2'b11;
         if (cycle && !is_fast) dsack_n = !is_board ? 2'b00 : answered ? answer_n : 2'b11;
+        if (is_fpu && fpu_ready) dsack_n = 2'b00;
     end
     wire iack = !as_n && cpu_space && a[19:16] == 4'hF;
     assign avec_n = !iack;
-    assign berr_n = !(!as_n && cpu_space && a[19:16] != 4'hF);
+    assign berr_n = !(!as_n && cpu_space && a[19:16] != 4'hF && !is_fpu);
     assign ciin_n = is_fast || (is_board && a[23:19] == 5'b11111);
     always_comb begin
-        if (is_fast)        din = fast_line[word];
+        if (is_fpu)         din = fpu_out;
+        else if (is_fast)   din = fast_line[word];
         else if (is_board)  din = answer;
         else if (is_config) din = {2{nibble, 12'hFFF}};
         else                din = '1;

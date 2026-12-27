@@ -63,6 +63,8 @@ enum { WHITE = 1, GREEN, RED };
 
 static u16 ntsc, ecs, aga;                          // ecs: Agnus is ECS or later; aga: an A1200 or CD32, with a 68EC020
 static u16 card;                                    // an A1200 with the 68030 card
+static u16 fpu_found;                               // and its FPU: 1, or 2 if that gets something wrong
+extern u32 fpu(void);
 
 // The compiler calls these for arrays and structures.
 void *memset(void *to, int c, u32 n) { for (u8 *p = to; n--;) *p++ = c; return to; }
@@ -430,6 +432,7 @@ static void find_card(void) {
     asm volatile(".word 0x4e7a,0x0002\n\tmove.l %%d0,%0" : "=d"(bits) : : "d0");
     cache(CLEAR_DATA);
     card = bits == DATA;
+    fpu_found = card ? fpu() : 0;
 }
 
 static u16 test_processor(void) {
@@ -447,7 +450,8 @@ static u16 test_processor(void) {
         // The card needs half the time, so it gets four times the rounds: reading the clock varies by some E.
         const u16 expected = card ? 5994 : 3006, fast = near(took, expected, card ? 16 : 8);
         if (!fast) { add_dec(took); add(" E, not "); add_dec(expected); }
-        else if (card) add(ntsc ? "28.65 MHz" : "28.37 MHz"); else add(ntsc ? "14.32 MHz" : "14.19 MHz");
+        else if (fpu_found == 2) { add("the FPU is wrong"); return FAILED; }
+        else if (card) { add(ntsc ? "28.65 MHz" : "28.37 MHz"); if (fpu_found) add(" and 68882"); } else add(ntsc ? "14.32 MHz" : "14.19 MHz");
         return fast;
     }
     const u16 ok = near(took, 10006, 8);
@@ -1084,6 +1088,7 @@ int main(void) {
     configure_boards();
 
     show(1, 0, WHITE, akiko ? "Amiga CD32 with a 68EC020 and the AGA chip set" :
+                            fpu_found ? "Amiga 1200 with a 68030 and FPU card and the AGA chip set" :
                             card ? "Amiga 1200 with a 68030 card and the AGA chip set" :
                             aga ? "Amiga 1200 with a 68EC020 and the AGA chip set" :
                             gayle ? "Cycle-accurate Amiga 600 with a 68000 and the Enhanced Chip Set" :
