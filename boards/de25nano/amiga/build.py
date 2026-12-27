@@ -40,11 +40,14 @@ ASSIGNMENTS = (("MAX_FANOUT", "256", "core|machine_reset"),)
 # polarities (LNT-30023). These keep both in look-up tables, as in the Atari ST. An A1200 and a CD32 have no 68000.
 CPU_ASSIGNMENTS = (("AUTO_CLOCK_ENABLE_RECOGNITION", "OFF", "core|a500.cpu"),
                    ("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a500.cpu"))
+# The 68030 card's enable for the falling edges of its processor's clock has the same trouble as the reset.
+CARD_ASSIGNMENTS = (("MAX_FANOUT", "64", "core|a1200.card.card|en_n"),)
 
 
 def assignments(model=None):
     """One model's synthesis assignments, as machine/board.py takes them."""
-    return ASSIGNMENTS + (() if (model or "").startswith(("a1200-", "a1230-", "cd32-")) else CPU_ASSIGNMENTS)
+    machine = (model or "").split("-")[0]
+    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a1230": CARD_ASSIGNMENTS}.get(machine, CPU_ASSIGNMENTS)
 
 
 # In the order they compile in: a package comes before the files that use it.
