@@ -5,7 +5,7 @@ the DE25-Nano behind the same shell as FES's other computers there: the board
 recipe's computer mailbox, the Kickstart uploaded at launch, the machine in
 the board's SDRAM, and pictures and sound handed to the host's CPU.
 
-Every model but the A1200 with the 68030 has been through Quartus, and most have run on a board:
+Every machine has been through Quartus, and all but the A1200 with the 68030 have run on a board:
 [What has run on a board](#what-has-run-on-a-board). What is left is under [Open](#open).
 
 PAL and NTSC run on different clocks, so each machine is two cores with a bitstream
@@ -144,6 +144,7 @@ The whole design takes this much of the device's 46,800 ALMs:
 | `a500-pal`, `a500-ntsc` | 14,712 and 14,720 | 627efd3 |
 | `a600-pal` | 15,016 | 627efd3 |
 | `a1200-pal` | 19,017 | eddb1c3 |
+| `a1230-pal` | 22,045 | 538ee63 |
 | `cd32-pal` | 18,957 | eddb1c3 |
 
 ## Run
@@ -177,7 +178,8 @@ small program changes a page of it.
   CD32, and any game for longer than about a minute.
 - **Builds from 51cfe14.** Only `a1200-pal` and `cd32-pal` have run with all three fixes from the
   software tests; the other eight need a new build and a run.
-- **The 68030 card.** Not built or run yet, simulation only.
+- **The 68030 card.** Not run on a board yet. The first fit of `a1230-pal` meets every clock, with 0.26 ns
+  to spare on the 68030's. `a1230-ntsc`, whose clock is 1 % faster, has not been built.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,

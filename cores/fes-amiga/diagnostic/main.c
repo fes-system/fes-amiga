@@ -436,15 +436,16 @@ static u16 test_processor(void) {
     irq_off();
     REG(DMACON) = BITPLANES | COPPER;               // where both are busy, reading the clock waits for them
     if (aga) cache(CODE);
-    const u32 t = now();
-    spin(9999);                                     // 10000 rounds of ten clocks, and the call
+    const u32 rounds = card ? 39999 : 9999, t = now();
+    spin(rounds);                                   // 10000 rounds of ten clocks, and the call
     if (aga) cache(0);                              // as it was when the lag was measured
     const u32 took = since(t);
     irq_on();
     wait_frame();
     REG(COPJMP1) = 0; REG(DMACON) = SET | BITPLANES | COPPER;
     if (aga) {                                      // six clocks from the cache, twice as many clocks to an E cycle
-        const u16 expected = card ? 1503 : 3006, fast = near(took, expected, 8);
+        // The card needs half the time, so it gets four times the rounds: reading the clock varies by some E.
+        const u16 expected = card ? 5994 : 3006, fast = near(took, expected, card ? 16 : 8);
         if (!fast) { add_dec(took); add(" E, not "); add_dec(expected); }
         else if (card) add(ntsc ? "28.65 MHz" : "28.37 MHz"); else add(ntsc ? "14.32 MHz" : "14.19 MHz");
         return fast;
