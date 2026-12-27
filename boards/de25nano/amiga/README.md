@@ -112,7 +112,7 @@ save memory for each game and disc, where a real CD32 has one for all.
 
 ## What has run on a board
 
-As of 26 December 2026. A package is only built if it meets timing at every corner and passes
+As of 27 December 2026. A package is only built if it meets timing at every corner and passes
 FES's sign-off, and every model has had one. "Diagnostic" is the
 [open ROM](../../../cores/fes-amiga/README.md#tests) reporting "Every test passed" on a
 DE25-Nano. A result belongs to the build that ran, so a later change to the RTL has to earn it again.
@@ -127,6 +127,7 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `a600-ntsc` | Passed | The same Workbenches, one floppy game |
 | `a1200-pal` | Passed | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, four floppy games, a WHDLoad game and a 10.3 GB disk image |
 | `a1200-ntsc` | Not noted | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, two floppy games |
+| `a1230-pal`, `a1230-ntsc` | Not run | None |
 | `cd32-pal` | Passed | Seven discs with the pad or the mouse, CD music, and a high score kept in the save memory |
 | `cd32-ntsc` | Not noted | The start screen and two discs |
 
@@ -144,7 +145,7 @@ The whole design takes this much of the device's 46,800 ALMs:
 | `a500-pal`, `a500-ntsc` | 14,712 and 14,720 | 627efd3 |
 | `a600-pal` | 15,016 | 627efd3 |
 | `a1200-pal` | 19,017 | eddb1c3 |
-| `a1230-pal` | 22,045 | 538ee63 |
+| `a1230-pal`, `a1230-ntsc` | 22,057 and 22,031 | 989dc92 |
 | `cd32-pal` | 18,957 | eddb1c3 |
 
 ## Run
@@ -178,8 +179,9 @@ small program changes a page of it.
   CD32, and any game for longer than about a minute.
 - **Builds from 51cfe14.** Only `a1200-pal` and `cd32-pal` have run with all three fixes from the
   software tests; the other eight need a new build and a run.
-- **The 68030 card.** Not run on a board yet. The first fit of `a1230-pal` meets every clock, with 0.26 ns
-  to spare on the 68030's. `a1230-ntsc`, whose clock is 1 % faster, has not been built.
+- **The 68030 card.** Both models have packages from 989dc92 that passed sign-off, and neither has run on
+  a board. The 68030's clock has 0.70 ns to spare in PAL and 0.62 ns in NTSC, and that changes from fit to
+  fit: an earlier one had 0.003 ns.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,
