@@ -199,7 +199,7 @@ BASES = (
         + re.escape('soc_inst|subsys_periph|fes_win_cdc|fes_win_cdc|rsp_fifo|') + r'[^ ]+)(?:\|[^ ]+)?'),
         'Platform Designer mm_ccb clock-crossing FIFOs for fes_win_cdc.'),
     advisory('TMC-20602', 'colour-clock-and-bus-tension', 0,
-             CORE + r'(?:a(?:500|1200)\.machine\|phase_q\[[0-2]\]|a1200\.cpu\|bus\|left\[[0-2]\])' + COPY, TENSION),
+             CORE + r'(?:a(?:500|1200)\.machine\|phase_q\[[0-2]\]|a1200\.cpu\|cpu\|g_020\.bus\|left\[[0-2]\])' + COPY, TENSION),
     {'rule': 'LNT-30010', 'name': 'synchronous-reset-and-enable', 'count': None, 'sdc': (),
      'qualifier': RESET_AND_ENABLE,
      'match': {0: CORE + r'a(?:500|1200)\.machine\|phase_q\[0\]' + COPY,

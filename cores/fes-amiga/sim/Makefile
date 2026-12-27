@@ -91,7 +91,7 @@ machine: $(BUILD)/machine/Va500_sim_top
 A1200_RTL := $(filter-out %/a500_machine.sv %/gary.sv %/denise.sv, $(CHIPS))
 M68020 ?= ../../fes-common/rtl/m68020
 CPU020 := $(addprefix $(M68020)/, m68020_pkg.sv m68020_decode.sv m68020_alu.sv m68020_muldiv.sv m68020_bus.sv \
-	m68020_fetch.sv m68020.sv)
+	m68020_fetch.sv m68030_clocks.sv m68030_ram.sv m68030_mmu.sv m68030_bus.sv m680x0.sv m68020.sv)
 LISA_LINES ?= 2000
 A1200_SCENES ?= 20
 
