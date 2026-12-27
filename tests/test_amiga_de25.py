@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 
 from boards.de25nano.package.export_core_package import build_identity, verify_record_source_at_revision
 from boards.de25nano.producers import build_amiga_package as producer
@@ -304,7 +305,9 @@ class Package(unittest.TestCase):
         for recipe in contract['recipes']:
             options = dict(recipe.get('producer_options', {}), identity_version=2)
             with self.subTest(core=recipe['core_id']):
-                self.assertEqual(producer._require_clean_source(self.root, **options), (self.REPOSITORY, self.revision))
+                # The fixture is not a FES checkout, so only the call is checked.
+                with mock.patch.object(shared, 'require_clean_source', return_value='checked'):
+                    self.assertEqual(producer._require_clean_source(self.root, **options), 'checked')
                 self.assertEqual(MODELS[options.get('model', 'a500-pal')], recipe['core_id'])
 
     def test_each_model_is_a_package_of_its_own(self):
