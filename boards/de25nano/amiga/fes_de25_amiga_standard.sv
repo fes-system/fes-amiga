@@ -16,12 +16,20 @@
 // registers that cross between the clocks, so they keep the names they have
 // there.
 //
-// A model is one define: the television standard, and an A500, an A500+, an A600, an A1200 or a CD32.
+// A model is one define: the television standard, and an A500, an A500+, an A600, an A1200, one with a
+// 68030 card, or a CD32.
 `ifdef FES_AMIGA_CD32_NTSC
   `define FES_AMIGA_CD32
   `define FES_AMIGA_1200_NTSC
 `endif
 `ifdef FES_AMIGA_CD32
+  `define FES_AMIGA_1200
+`endif
+`ifdef FES_AMIGA_1200_030_NTSC
+  `define FES_AMIGA_1200_030
+  `define FES_AMIGA_1200_NTSC
+`endif
+`ifdef FES_AMIGA_1200_030
   `define FES_AMIGA_1200
 `endif
 `ifdef FES_AMIGA_1200_NTSC
@@ -34,6 +42,9 @@ module fes_de25_amiga_standard #(
     input  logic         clk_sys, machine_clk, pixel_clk,
 `ifdef FES_AMIGA_1200
     input  logic         sdram_mem_clk,       // three times machine_clk, for the SDRAM
+`endif
+`ifdef FES_AMIGA_1200_030
+    input  logic         sdram_cpu_clk,       // twice machine_clk, for the 68030
 `endif
     input  logic         reset_n, scanout_reset_n, pixel_reset_n, machine_reset_n,
     input  logic         video_ready, stream_ready, clock_fault,
@@ -86,7 +97,7 @@ module fes_de25_amiga_standard #(
     output logic         video_de, video_hs, video_vs,
     output logic signed [15:0] audio_left, audio_right,
     output logic         exec_reset,
-    // The board's SDRAM: two chips, of which the machine uses the first.
+    // The board's SDRAM: two chips. The machine uses the first and the 68030 card the second.
     output logic         dram_clk, dram_cke,
     output logic [12:0]  dram_addr,
     output logic [1:0]   dram_ba, dram_cs_n, dram_dqm,
@@ -103,6 +114,13 @@ module fes_de25_amiga_standard #(
     localparam bit AGA = 1'b0;
     localparam bit CD32 = 1'b0;
     wire mem_clk = 1'b0;
+`endif
+`ifdef FES_AMIGA_1200_030
+    localparam bit CARD = 1'b1;
+    wire cpu_clk = sdram_cpu_clk;
+`else
+    localparam bit CARD = 1'b0;
+    wire cpu_clk = 1'b0;
 `endif
 `ifdef FES_AMIGA_600_NTSC
   `define FES_AMIGA_600
@@ -284,9 +302,9 @@ module fes_de25_amiga_standard #(
     logic [27:4]  disk_addr;
     logic [15:0]  disk_be;
     logic [127:0] disk_wdata, disk_rdata;
-    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .CD32(CD32), .ECS(ECS), .GAYLE(GAYLE),
+    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .CD32(CD32), .CARD(CARD), .ECS(ECS), .GAYLE(GAYLE),
         .CHIP_MASK(CHIP_MASK), .SLOW_RAM(SLOW_RAM), .FIRMWARE_BYTES(FIRMWARE_BYTES)) core (
-        .clk(machine_clk), .mem_clk, .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
+        .clk(machine_clk), .mem_clk, .cpu_clk, .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
         .gpo(machine_gpo), .gpi(machine_gpi), .exec_reset(mailbox_exec_reset), .machine_held(exec_reset),
         .cap_line_we(line_we), .cap_line_y(line_y), .cap_line_beat(line_beat), .cap_line_data(line_data),
         .cap_frame_done(frame_done), .cap_frame_width(frame_width), .cap_frame_height(frame_height),
@@ -297,10 +315,9 @@ module fes_de25_amiga_standard #(
         .display_response_data(cpu_hdmi ? cpu_hdmi_data : response_data), .display_quiesced,
         .window_req(disk_req), .window_we(disk_we), .window_addr(disk_addr), .window_be(disk_be),
         .window_wdata(disk_wdata), .window_done(disk_done), .window_rdata(disk_rdata), .save_busy,
-        .sdram_clk(dram_clk), .sdram_cke(dram_cke), .sdram_cs_n(dram_cs_n[0]), .sdram_ras_n(dram_ras_n),
+        .sdram_clk(dram_clk), .sdram_cke(dram_cke), .sdram_cs_n(dram_cs_n), .sdram_ras_n(dram_ras_n),
         .sdram_cas_n(dram_cas_n), .sdram_we_n(dram_we_n), .sdram_ba(dram_ba), .sdram_dqm(dram_dqm),
         .sdram_a(dram_addr), .sdram_dq_o(dram_dq_o), .sdram_dq_oe(dram_dq_oe), .sdram_dq_i(dram_dq_i));
-    assign dram_cs_n[1] = 1'b1;
 
     // Picture and sound to the window. -----------------------------------------------
     logic [63:0]  clocks = '0;

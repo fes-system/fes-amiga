@@ -2,7 +2,7 @@
 // The whole board as its host sees it: a mailbox to command it, and memory in
 // which its picture and sound arrive.
 //
-//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200 | --cd32] [--seed N]
+//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200 | --card | --cd32] [--seed N]
 //
 // The diagnostic ROM goes in through the mailbox and tests the machine from the
 // inside. The bench reads the results off the Amiga's screen, moves the
@@ -78,7 +78,7 @@ public:
     bool all_clocks = true;                   // or only the machine's, and the bus's while it is in use
 
     Board(bool ntsc, bool a1200, int seed) : random(seed), ntsc(ntsc), a1200(a1200) {
-        t.clk_sys = t.machine_clk = t.mem_clk = t.pixel_clk = t.reset_n = 0;
+        t.clk_sys = t.machine_clk = t.mem_clk = t.cpu_clk = t.pixel_clk = t.reset_n = 0;
         t.computer_read = t.computer_write = t.window_read = t.window_write = 0;
         t.computer_address = t.window_address = 0; t.computer_writedata = t.window_writedata = 0;
         t.win_waitrequest = t.win_readdatavalid = t.win_writeresponsevalid = 0; t.peek_address = 0;
@@ -208,6 +208,7 @@ private:
             if (a1200) {
                 sixth_ = (sixth_ + 1) % 6;
                 t.mem_clk = sixth_ % 2 == 0;
+                t.cpu_clk = sixth_ % 3 == 0;                             // the 68030 card's: two of them
                 if (sixth_ == 3) t.machine_clk = 0;
                 if (sixth_ == 0) machine_clock(); else t.eval();
             } else if (t.machine_clk) { t.machine_clk = 0; t.eval(); } else machine_clock();
@@ -429,7 +430,7 @@ private:
 
 int main(int argc, char **argv) {
     std::string rom_path, font;
-    bool ntsc = false, plus = false, a600 = false, a1200 = false, cd32 = false;
+    bool ntsc = false, plus = false, a600 = false, a1200 = false, card = false, cd32 = false;
     int seed = 1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -437,6 +438,7 @@ int main(int argc, char **argv) {
         else if (a == "--plus") plus = true;
         else if (a == "--a600") plus = a600 = true;
         else if (a == "--a1200") plus = a600 = a1200 = true;
+        else if (a == "--card") plus = a600 = a1200 = card = true;
         else if (a == "--cd32") plus = a600 = a1200 = cd32 = true;
         else if (a == "--rom" && i + 1 < argc) rom_path = argv[++i];
         else if (a == "--font" && i + 1 < argc) font = argv[++i];

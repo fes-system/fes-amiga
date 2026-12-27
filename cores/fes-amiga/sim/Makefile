@@ -14,6 +14,7 @@
 #   cd32       Akiko, the drive, the save memory and the pad against models (cd32_chips_tb.cpp)
 #   boot-cd32  the CD32 with its two ROMs and a disc (cd32_tb.cpp)
 #   boot       a 512 KB Kickstart on the A1200: make boot ROM=<file> (a1200_tb.cpp)
+#   boot-030   the same with the 68030 card, and its SDRAM on the DE25-Nano (boards/de25nano/amiga)
 #   vats       the test disks of vAmigaTS against the vAmiga emulator's pictures (vats.py), on an
 #              A500, one with an ECS Agnus and an A500+:
 #              make vats VATS=<a clone of vAmigaTS> [PATTERNS='Copper/ bltint'] [VATS_CHIPS=ocs]
@@ -28,7 +29,8 @@ BLITS ?= 1500
 SCENES ?= 16
 
 RTL := ../rtl
-CHIPS := $(RTL)/amiga_pkg.sv $(filter-out $(RTL)/amiga_pkg.sv, $(wildcard $(RTL)/*.sv))
+# The 68030 card needs its processor, so only the runs that have that take it.
+CHIPS := $(RTL)/amiga_pkg.sv $(filter-out $(RTL)/amiga_pkg.sv $(RTL)/a1230_card.sv, $(wildcard $(RTL)/*.sv))
 M68000 ?= ../../fes-common/rtl/m68000
 CPU := $(addprefix $(M68000)/, m68000_pkg.sv m68000_ucode.sv m68000_decode.sv m68000_alu.sv \
 	m68000_muldiv.sv m68000_bus.sv m68000.sv)
@@ -39,7 +41,7 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
-.PHONY: test lint chips ata machine a1200 cd32 lisa scenes boot boot-cd32 vats clean
+.PHONY: test lint chips ata machine a1200 cd32 lisa scenes boot boot-030 boot-cd32 vats clean
 test: lint chips ata machine a1200 cd32
 a1200: lisa scenes
 
@@ -50,6 +52,7 @@ lint:
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_machine $(CHIPS)
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_machine "-GCD32=1'b1" $(CHIPS)
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_fast_ram $(RTL)/a1200_fast_ram.sv
+	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1230_card $(CPU030) $(RTL)/a1230_card.sv
 
 $(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bus.h models.h
 	@mkdir -p $(BUILD)
@@ -130,6 +133,18 @@ $(BUILD)/cd32/Va1200_sim_top: $(CHIPS) $(CPU020) a1200_sim_top.sv cd32.vlt cd32_
 
 boot-cd32: $(BUILD)/cd32/Va1200_sim_top
 	$< --rom $(ROM) --ext $(EXT) $(if $(DISC),--disc $(DISC)) --frames 400 --picture $(BUILD)/cd32.ppm
+
+# The 68030 card: the DE25-Nano's memory controllers and FES's model of its SDRAM chips are part of this one.
+CPU030 := $(filter-out %/m68020.sv, $(CPU020)) $(M68020)/m68030.sv
+BOARD ?= ../../../boards/de25nano/amiga
+SDRAM_CHIP ?= $(M68020)/../../sim/sdram/fes_sdram_chip.v
+$(BUILD)/boot030/Va1200_sim_top: $(CHIPS) $(CPU030) $(RTL)/a1230_card.sv $(BOARD)/a1200_sdram.sv $(BOARD)/a1230_sdram.sv $(SDRAM_CHIP) a1200_sim_top.sv card.vlt a1200_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(subst a500_sim_top,a1200_sim_top,$(SIMFLAGS)) -DA1200_CARD -CFLAGS -DA1200_CARD=1 --Mdir $(@D) card.vlt $(A1200_RTL) $(CPU030) $(RTL)/a1230_card.sv \
+		$(BOARD)/a1200_sdram.sv $(BOARD)/a1230_sdram.sv $(SDRAM_CHIP) a1200_sim_top.sv $(abspath a1200_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+boot-030: $(BUILD)/boot030/Va1200_sim_top
+	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot030.ppm
 
 boot: $(BUILD)/boot/Va1200_sim_top
 	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot.ppm
