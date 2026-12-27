@@ -5,7 +5,7 @@ the DE25-Nano behind the same shell as FES's other computers there: the board
 recipe's computer mailbox, the Kickstart uploaded at launch, the machine in
 the board's SDRAM, and pictures and sound handed to the host's CPU.
 
-Every model has been through Quartus, and most have run on a board:
+Every machine has been through Quartus, and all but the A1200 with the 68030 have run on a board:
 [What has run on a board](#what-has-run-on-a-board). What is left is under [Open](#open).
 
 PAL and NTSC run on different clocks, so each machine is two cores with a bitstream
@@ -17,6 +17,7 @@ each:
 | `fes.amiga-500plus`, `fes.amiga-500plus-ntsc` | `a500plus-pal`, `a500plus-ntsc` | A500+: ECS chips, 1 MiB of chip RAM, Kickstart 2.04 or 3.1 |
 | `fes.amiga-600`, `fes.amiga-600-ntsc` | `a600-pal`, `a600-ntsc` | A600: ECS chips, 1 MiB of chip RAM, Gayle, Kickstart 2.05 or 3.1 |
 | `fes.amiga-1200`, `fes.amiga-1200-ntsc` | `a1200-pal`, `a1200-ntsc` | [A1200](../../../cores/fes-amiga/docs/a1200.md): 68EC020, AGA chips, 2 MiB of chip RAM, Gayle, Kickstart 3.0 or 3.1 |
+| `fes.amiga-1200-030`, `fes.amiga-1200-030-ntsc` | `a1230-pal`, `a1230-ntsc` | [A1200 with a 68030 card](../../../cores/fes-amiga/docs/a1200-68030.md): the same with a 28 MHz 68030 and 64 MiB of fast RAM |
 | `fes.amiga-cd32`, `fes.amiga-cd32-ntsc` | `cd32-pal`, `cd32-ntsc` | [CD32](../../../cores/fes-amiga/docs/cd32.md): an A1200 with Akiko and a CD drive, without disks, Kickstart 3.1 and its extended ROM |
 
 ## What is here
@@ -26,6 +27,7 @@ each:
 | `fes_de25_amiga_standard.sv` | The component for Platform Designer: clocks, host window, HDMI scanout. Follows the Atari ST's |
 | `fes_amiga_core.sv` | The machine, its processor and everything below, on the machine clock |
 | `amiga_sdram.sv`, `a1200_sdram.sv` | The machine's memories in one SDRAM chip; the A1200's at three times the clock |
+| `a1230_sdram.sv` | The 68030 card's fast RAM in the other SDRAM chip |
 | `amiga_firmware.sv` | The Kickstart on its way into that chip |
 | `amiga_disks.sv` | The host's Disk operations: what is in each drive |
 | `amiga_disk_link.sv` | The disks' data between the machine and the host's memory |
@@ -45,6 +47,7 @@ An A1200's SDRAM needs a clock of exactly three times the machine's, from the sa
 PLL, which leaves less choice: 28.373016 MHz (76 ppm slow) and 85.1 MHz for PAL,
 28.645833 MHz (331 ppm fast) and 85.9 MHz for NTSC. The audio master clock is 226 and
 913 ppm low, and HDMI allows 1,000. The machine's samples still reach the host at 48 kHz.
+The 68030 card adds a fourth clock of twice the machine's.
 
 **Memory.** Every chip-bus slot has an SDRAM access of its own at a fixed place, so
 nothing else can delay the machine. A second access per slot serves the ROM, fast
@@ -53,7 +56,8 @@ slow RAM from 0, for the ROM at 3 MiB, and for 8 MiB of fast RAM at 8 MiB. Disk 
 host's memory.
 
 An A1200 has the same two accesses per slot and the same map, but each is a burst of
-64 bits: Alice reads four words at once, and the 68EC020 gets its 32 bits.
+64 bits: Alice reads four words at once, and the 68EC020 gets its 32 bits. The 68030 card's fast RAM
+is the board's second SDRAM chip, which the other models leave alone.
 
 **Kickstart.** The host uploads 256 KiB, the size of 1.2 and 1.3, or for the other machines
 the 512 KiB of the later ones, before it releases the machine. A CD32 takes 1 MiB: the
@@ -108,7 +112,7 @@ save memory for each game and disc, where a real CD32 has one for all.
 
 ## What has run on a board
 
-As of 26 December 2026. A package is only built if it meets timing at every corner and passes
+As of 27 December 2026. A package is only built if it meets timing at every corner and passes
 FES's sign-off, and every model has had one. "Diagnostic" is the
 [open ROM](../../../cores/fes-amiga/README.md#tests) reporting "Every test passed" on a
 DE25-Nano. A result belongs to the build that ran, so a later change to the RTL has to earn it again.
@@ -123,6 +127,7 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `a600-ntsc` | Passed | The same Workbenches, one floppy game |
 | `a1200-pal` | Passed | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, four floppy games, a WHDLoad game and a 10.3 GB disk image |
 | `a1200-ntsc` | Not noted | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, two floppy games |
+| `a1230-pal`, `a1230-ntsc` | Not run | None |
 | `cd32-pal` | Passed | Seven discs with the pad or the mouse, CD music, and a high score kept in the save memory |
 | `cd32-ntsc` | Not noted | The start screen and two discs |
 
@@ -140,6 +145,7 @@ The whole design takes this much of the device's 46,800 ALMs:
 | `a500-pal`, `a500-ntsc` | 14,712 and 14,720 | 627efd3 |
 | `a600-pal` | 15,016 | 627efd3 |
 | `a1200-pal` | 19,017 | eddb1c3 |
+| `a1230-pal`, `a1230-ntsc` | 22,057 and 22,031 | 989dc92 |
 | `cd32-pal` | 18,957 | eddb1c3 |
 
 ## Run
@@ -163,8 +169,8 @@ the whole component. That last bench plays the
 host: it uploads the open diagnostic ROM through the mailbox, releases the
 machine, and compares every picture and every sound sample that arrives in the
 host's memory with what the machine sent. It serves a hard disk, which the
-diagnostic reads and writes, and a floppy. The A500+, the A600, the A1200 and
-the CD32 run in PAL, the last without disks. The CD32 also gets a save memory from the host, and a
+diagnostic reads and writes, and a floppy. The A500+, the A600, the A1200
+with and without the 68030 and the CD32 run in PAL, the last without disks. The CD32 also gets a save memory from the host, and a
 small program changes a page of it.
 
 ## Open
@@ -173,6 +179,9 @@ small program changes a page of it.
   CD32, and any game for longer than about a minute.
 - **Builds from 51cfe14.** Only `a1200-pal` and `cd32-pal` have run with all three fixes from the
   software tests; the other eight need a new build and a run.
+- **The 68030 card.** Both models have packages from 989dc92 that passed sign-off, and neither has run on
+  a board. The 68030's clock has 0.70 ns to spare in PAL and 0.62 ns in NTSC, and that changes from fit to
+  fit: an earlier one had 0.003 ns.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,

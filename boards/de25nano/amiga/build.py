@@ -23,6 +23,7 @@ MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC",
           "a500plus-pal": "FES_AMIGA_500PLUS", "a500plus-ntsc": "FES_AMIGA_500PLUS_NTSC",
           "a600-pal": "FES_AMIGA_600", "a600-ntsc": "FES_AMIGA_600_NTSC",
           "a1200-pal": "FES_AMIGA_1200", "a1200-ntsc": "FES_AMIGA_1200_NTSC",
+          "a1230-pal": "FES_AMIGA_1200_030", "a1230-ntsc": "FES_AMIGA_1200_030_NTSC",
           "cd32-pal": "FES_AMIGA_CD32", "cd32-ntsc": "FES_AMIGA_CD32_NTSC"}
 WINDOW = True
 MINIMAL_SCANOUT = True
@@ -39,11 +40,14 @@ ASSIGNMENTS = (("MAX_FANOUT", "256", "core|machine_reset"),)
 # polarities (LNT-30023). These keep both in look-up tables, as in the Atari ST. An A1200 and a CD32 have no 68000.
 CPU_ASSIGNMENTS = (("AUTO_CLOCK_ENABLE_RECOGNITION", "OFF", "core|a500.cpu"),
                    ("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a500.cpu"))
+# The 68030 card's enable for its processor's clock has the same trouble as the reset.
+CARD_ASSIGNMENTS = (("MAX_FANOUT", "64", "core|a1200.card.card|en_p"),)
 
 
 def assignments(model=None):
     """One model's synthesis assignments, as machine/board.py takes them."""
-    return ASSIGNMENTS + (() if (model or "").startswith(("a1200-", "cd32-")) else CPU_ASSIGNMENTS)
+    machine = (model or "").split("-")[0]
+    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a1230": CARD_ASSIGNMENTS}.get(machine, CPU_ASSIGNMENTS)
 
 
 # In the order they compile in: a package comes before the files that use it.
@@ -51,14 +55,15 @@ CPU_FILES = ("m68000/m68000_pkg.sv", "m68000/m68000_ucode.sv", "m68000/m68000_de
              "m68000/m68000_alu.sv", "m68000/m68000_muldiv.sv", "m68000/m68000_bus.sv", "m68000/m68000.sv",
              "m68020/m68020_pkg.sv", "m68020/m68020_decode.sv", "m68020/m68020_alu.sv",
              "m68020/m68020_muldiv.sv", "m68020/m68020_bus.sv", "m68020/m68020_fetch.sv", "m68020/m68030_clocks.sv",
-             "m68020/m68030_ram.sv", "m68020/m68030_mmu.sv", "m68020/m68030_bus.sv", "m68020/m680x0.sv", "m68020/m68020.sv")
+             "m68020/m68030_ram.sv", "m68020/m68030_mmu.sv", "m68020/m68030_bus.sv", "m68020/m680x0.sv", "m68020/m68020.sv",
+             "m68020/m68030.sv")
 CORE_FILES = ("amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "lisa.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
               "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",
               "ata_drive.sv", "disk_rom.sv", "zorro.sv", "akiko.sv", "cd32_drive.sv", "eeprom_24c08.sv", "cd32_pad.sv",
-              "a1200_machine.sv", "a1200_fast_ram.sv")
-BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "a1200_sdram.sv", "amiga_firmware.sv", "amiga_picture.sv",
-               "amiga_input.sv", "amiga_disks.sv", "amiga_disk_link.sv", "amiga_window.sv", "amiga_cd_link.sv", "amiga_cd_unit.sv",
+              "a1200_machine.sv", "a1200_fast_ram.sv", "a1230_card.sv")
+BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "a1200_sdram.sv", "a1230_sdram.sv", "amiga_firmware.sv",
+               "amiga_picture.sv", "amiga_input.sv", "amiga_disks.sv", "amiga_disk_link.sv", "amiga_window.sv", "amiga_cd_link.sv", "amiga_cd_unit.sv",
                "amiga_save_memory.sv", "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
                "fes_de25_amiga_standard_hw.tcl")
 SHARED_FILES = ("fes_de25_hps_window_capture.v", "fes_de25_hps_window_control.v",
@@ -102,6 +107,11 @@ def model_clock(model=None):
         third = {"gui_number_of_clocks": "3", "gui_output_clock_frequency2": megahertz(memory), "gui_phase_shift2": "0.0"}
         words = f"// Output 2, /{entry['c2']}, is the {megahertz(memory)} MHz SDRAM clock, three times the machine's.\n"
         clocks = (("mem_clk", 2),)
+    if "c3" in entry:
+        processor = vco / entry["c3"]
+        third.update({"gui_number_of_clocks": "4", "gui_output_clock_frequency3": megahertz(processor)})
+        words += f"// Output 3, /{entry['c3']}, is the {megahertz(processor)} MHz clock of the 68030 card, twice the machine's.\n"
+        clocks += (("cpu_clk", 3),)
     return {"hz": round(machine), "pll_ip": LOCAL + entry["pll_ip"],
             "pll_parameters": {"gui_number_of_clocks": "2", "gui_output_clock_frequency0": megahertz(machine),
                                "gui_output_clock_frequency1": megahertz(audio), **third},
@@ -131,11 +141,11 @@ def transport(source):
 CONDUIT = b"foreach {port role direction width} {dram_clk clk Output 1 "
 
 
-def with_memory_clock(tcl):
-    """The component's description with the A1200's third clock in its SDRAM conduit."""
+def with_clocks(tcl, roles):
+    """The component's description with an A1200's further clocks in its SDRAM conduit."""
     if tcl.count(CONDUIT) != 1:
         raise ValueError("the component's SDRAM conduit has moved")
-    return tcl.replace(CONDUIT, CONDUIT + b"sdram_mem_clk mem_clk Input 1 ")
+    return tcl.replace(CONDUIT, CONDUIT + b"".join(b"sdram_%s %s Input 1 " % (role, role) for role in roles))
 
 
 def component_files(sources, model=None):
@@ -149,9 +159,10 @@ def component_files(sources, model=None):
     files["generated/fes_pc386_atapi_cd.vh"] = sources[ATAPI_CD]
     files["generated/fes_de25_save_memory.vh"] = sources[SAVE_MEMORY]
     files["fes_de25_computer_transport.v"], record = transport(sources[COMPUTER])
-    if model_clock(model)["sdram_clocks"]:
+    clocks = [role.encode() for role, _ in model_clock(model)["sdram_clocks"]]
+    if clocks:
         name = COMPONENT + "_hw.tcl"
-        files[name] = with_memory_clock(files[name])
+        files[name] = with_clocks(files[name], clocks)
     return files, {"fes_de25_computer_transport.v": record}
 
 

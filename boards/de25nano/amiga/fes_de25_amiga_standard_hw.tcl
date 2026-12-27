@@ -28,12 +28,12 @@ foreach file {fes_de25_computer_transport.v fes_gp_crossing.v
 foreach file {fes_firmware_upload.v fes_computer_mailbox.v fes_de25_min_session_display.v fes_menu_control.v
     m68000_pkg.sv m68000_ucode.sv m68000_decode.sv m68000_alu.sv m68000_muldiv.sv m68000_bus.sv m68000.sv
     m68020_pkg.sv m68020_decode.sv m68020_alu.sv m68020_muldiv.sv m68020_bus.sv m68020_fetch.sv m68030_clocks.sv
-    m68030_ram.sv m68030_mmu.sv m68030_bus.sv m680x0.sv m68020.sv
+    m68030_ram.sv m68030_mmu.sv m68030_bus.sv m680x0.sv m68020.sv m68030.sv
     amiga_pkg.sv agnus_beam.sv agnus_copper.sv agnus_blitter.sv agnus.sv denise.sv lisa.sv
     paula_audio.sv paula_disk.sv paula.sv cia8520.sv gary.sv gayle.sv a500_keyboard.sv floppy_drive.sv
     a500_audio.sv a500_machine.sv ata_drive.sv disk_rom.sv zorro.sv
-    akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv a1200_machine.sv a1200_fast_ram.sv
-    amiga_board_pkg.sv amiga_sdram.sv a1200_sdram.sv amiga_firmware.sv amiga_picture.sv amiga_input.sv amiga_disks.sv
+    akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv a1200_machine.sv a1200_fast_ram.sv a1230_card.sv
+    amiga_board_pkg.sv amiga_sdram.sv a1200_sdram.sv a1230_sdram.sv amiga_firmware.sv amiga_picture.sv amiga_input.sv amiga_disks.sv
     amiga_disk_link.sv amiga_window.sv amiga_cd_link.sv amiga_cd_unit.sv amiga_save_memory.sv fes_amiga_core.sv} {
     add_fileset_file $file SYSTEM_VERILOG PATH $file
 }

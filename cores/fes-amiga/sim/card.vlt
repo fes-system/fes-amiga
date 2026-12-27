@@ -1,0 +1,3 @@
+`verilator_config
+// a1200_tb.cpp puts the ROM into the SDRAM chip's memory.
+public_flat_rw -module "fes_sdram_chip" -var "mem"

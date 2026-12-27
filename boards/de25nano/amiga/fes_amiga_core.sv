@@ -15,6 +15,9 @@
 // 512 KiB of chip RAM, 1 for 1 MiB and 3 for 2 MiB. FIRMWARE_BYTES is the size of the
 // Kickstart that the host uploads, 256 or 512 KiB.
 //
+// CARD, with AGA, gives the A1200 a processor card: a 68030 at twice the speed, on cpu_clk, and 64 MiB
+// of fast RAM in the board's second SDRAM chip. The machine beside it does not change.
+//
 // CD32, with AGA, makes the A1200 a CD32: the upload is its Kickstart and then its extended
 // ROM, 512 KiB each. It has no floppies and no hard disk. Its disc is fes.media.atapi-cd,
 // which is unit 3.
@@ -29,6 +32,7 @@ module fes_amiga_core
     parameter bit NTSC = 1'b0,
     parameter bit AGA = 1'b0,
     parameter bit CD32 = 1'b0,
+    parameter bit CARD = 1'b0,
     parameter bit ECS = 1'b0,
     parameter bit GAYLE = 1'b0,
     parameter logic [1:0] CHIP_MASK = 2'b00,
@@ -37,6 +41,7 @@ module fes_amiga_core
 ) (
     input  logic         clk,
     input  logic         mem_clk,             // for AGA only
+    input  logic         cpu_clk,             // for CARD only: twice clk
     // cold_reset sets the SDRAM up again; reset_hold holds the machine.
     input  logic         cold_reset, reset_hold,
     input  logic [31:0]  gpo,
@@ -70,8 +75,8 @@ module fes_amiga_core
     input  logic [127:0] window_rdata,
     output logic         save_busy,       // the save memory's copy is still under way
 
-    output logic         sdram_clk, sdram_cke, sdram_cs_n, sdram_ras_n, sdram_cas_n, sdram_we_n,
-    output logic [1:0]   sdram_ba, sdram_dqm,
+    output logic         sdram_clk, sdram_cke, sdram_ras_n, sdram_cas_n, sdram_we_n,
+    output logic [1:0]   sdram_cs_n, sdram_ba, sdram_dqm,
     output logic [12:0]  sdram_a,
     output logic [15:0]  sdram_dq_o,
     output logic         sdram_dq_oe,
@@ -239,13 +244,15 @@ module fes_amiga_core
             .cpu_addr(fast_req ? FAST_BASE + 25'(fast_addr) : ROM_BASE + {6'd0, rom_addr[19],
                 rom_addr[18] && FIRMWARE_BYTES > 262144, rom_addr[17:1]}),
             .cpu_wdata(fast_wdata), .cpu_rdata(cpu_memory), .io_req, .io_be, .io_addr, .io_wdata, .io_ack,
-            .cs_n(sdram_cs_n), .ras_n(sdram_ras_n), .cas_n(sdram_cas_n), .we_n(sdram_we_n), .ba(sdram_ba),
+            .cs_n(sdram_cs_n[0]), .ras_n(sdram_ras_n), .cas_n(sdram_cas_n), .we_n(sdram_we_n), .ba(sdram_ba),
             .dqm(sdram_dqm), .a(sdram_a), .dq_o(sdram_dq_o), .dq_oe(sdram_dq_oe), .dq_i(sdram_dq_i));
+        assign sdram_cs_n[1] = 1'b1;
         assign sdram_clk = ~clk;
         assign {cd_fitted, save_busy} = '0;
-        wire unused = &{1'b0, mem_clk};
+        wire unused = &{1'b0, mem_clk, cpu_clk};
     end else begin : a1200
-        logic [31:0] cpu_addr, cpu_din, cpu_dout;
+        logic [23:0] cpu_addr;
+        logic [31:0] cpu_din, cpu_dout;
         logic        cpu_as_n, cpu_rw, cpu_berr_n, cpu_avec_n;
         logic [1:0]  cpu_siz, cpu_dsack_n;
         logic        ram_req, ram_we, rom_req, rom_wait, exp_sel, exp_ready, fast_req, fast_we, memory_ack;
@@ -267,7 +274,7 @@ module fes_amiga_core
         // The clock is the PLL's (model_clocks.py).
         a1200_machine #(.DRIVES(2), .CD32(CD32), .CLOCK_HZ(NTSC ? 28_645_833 : 28_373_016)) machine (
             .clk, .rst(machine_reset), .ntsc(NTSC), .ext_rom(CD32), .phase, .cpu_clk_en_p, .cpu_clk_en_n,
-            .cpu_reset_in_n, .cpu_reset_out, .cpu_addr(cpu_addr[23:0]), .cpu_as_n, .cpu_rw, .cpu_fc, .cpu_siz, .cpu_dout,
+            .cpu_reset_in_n, .cpu_reset_out, .cpu_addr, .cpu_as_n, .cpu_rw, .cpu_fc, .cpu_siz, .cpu_dout,
             .cpu_din, .cpu_dsack_n, .cpu_berr_n, .cpu_avec_n, .cpu_ipl_n,
             .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr,
             .rom_valid(rom_wait && memory_ack), .rom_rdata(cpu_memory), .exp_sel, .exp_ready, .exp_rdata,
@@ -287,16 +294,49 @@ module fes_amiga_core
             .ser_dtr_n(), .par_i(8'hFF), .par_o(), .par_oe(), .par_strobe_n(), .par_ack_n(1'b1), .par_busy(1'b1),
             .par_pout(1'b1), .par_sel(1'b1), .par_busy_o(), .par_pout_o(), .par_sel_o(),
             .dbg_owner(), .dbg_hpos(), .dbg_rga(), .dbg_rga_we(), .dbg_cdb());
-        m68020 cpu (
-            .clk, .rst(cpu_reset), .clk_en_p(cpu_clk_en_p), .clk_en_n(cpu_clk_en_n), .addr(cpu_addr), .fc(cpu_fc),
-            .siz(cpu_siz), .as_n(cpu_as_n), .ds_n(), .rw(cpu_rw), .rmc_n(), .data_in(cpu_din), .data_out(cpu_dout),
-            .data_oe(), .dsack_n(cpu_dsack_n), .berr_n(cpu_berr_n), .avec_n(cpu_avec_n), .ipl_n(cpu_ipl_n), .br_n(1'b1),
-            .bg_n(), .bus_oe(), .cdis_n(1'b1), .reset_in_n(cpu_reset_in_n), .halt_in_n(cpu_reset_in_n),
-            .reset_out(cpu_reset_out), .halt_out());
-        a1200_fast_ram trapdoor (
-            .clk, .rst(expansion_reset), .size({2{present[0]}}), .cpu_addr(cpu_addr[23:0]), .cpu_as_n, .cpu_rw, .cpu_siz,
-            .cpu_dout, .exp_sel, .exp_ready, .exp_rdata, .req(fast_req), .we(fast_we), .be(fast_be), .addr(fast_addr),
-            .wdata(fast_wdata), .ack(memory_ack && !rom_wait), .rdata(cpu_memory));
+        logic [4:0]  slot_step;
+        logic        slot_first, slot_first_we, slot_second, slot_second_we, slot_command, holds_second, own_go, own_oe;
+        logic [31:0] in_words;
+        logic [2:0]  own_command;
+        logic [1:0]  own_ba, own_dqm;
+        logic [12:0] own_a;
+        logic [15:0] own_dq;
+        if (CARD) begin : card
+            // The 68030 has the board's processor socket, and its fast RAM the second chip.
+            logic        fast_read, fast_write, fast_hit, fast_taken;
+            logic [25:2] line_addr;
+            logic [3:0]  line_be, fast_valid;
+            logic [31:0] line_wdata, fast_line [4];
+            a1230_card card (
+                .clk, .cpu_clk, .rst(cpu_reset), .phase0(phase[0]), .board_reset_in_n(cpu_reset_in_n), .board_reset_out(cpu_reset_out),
+                .board_addr(cpu_addr), .board_as_n(cpu_as_n), .board_rw(cpu_rw), .board_fc(cpu_fc), .board_siz(cpu_siz),
+                .board_dout(cpu_dout), .board_din(cpu_din), .board_dsack_n(cpu_dsack_n), .board_ipl_n(cpu_ipl_n),
+                .fast_read, .fast_write, .fast_addr(line_addr), .fast_be(line_be), .fast_wdata(line_wdata), .fast_hit,
+                .fast_valid, .fast_line, .fast_taken, .halted());
+            a1230_sdram fast_memory (
+                .clk3(mem_clk), .rst(!memory_reset_n), .start(memory_ready), .fast_read, .fast_write, .fast_addr(line_addr),
+                .fast_be(line_be), .fast_wdata(line_wdata), .fast_hit, .fast_valid, .fast_line, .fast_taken,
+                .slot_step, .slot_first, .slot_first_we, .slot_second, .slot_second_we, .slot_command, .holds_second,
+                .own_go, .own_command, .own_ba, .own_dqm, .own_a, .own_oe, .own_dq, .in_words);
+            assign {exp_sel, fast_req, fast_we, fast_be, fast_addr, fast_wdata} = '0;
+            assign {exp_ready, exp_rdata} = '1;
+            wire unused_card = &{1'b0, cpu_clk_en_p, cpu_clk_en_n, cpu_berr_n, cpu_avec_n, expansion_reset};
+        end else begin : plain
+            logic [31:0] addr;
+            assign cpu_addr = addr[23:0];
+            m68020 cpu (
+                .clk, .rst(cpu_reset), .clk_en_p(cpu_clk_en_p), .clk_en_n(cpu_clk_en_n), .addr, .fc(cpu_fc),
+                .siz(cpu_siz), .as_n(cpu_as_n), .ds_n(), .rw(cpu_rw), .rmc_n(), .data_in(cpu_din), .data_out(cpu_dout),
+                .data_oe(), .dsack_n(cpu_dsack_n), .berr_n(cpu_berr_n), .avec_n(cpu_avec_n), .ipl_n(cpu_ipl_n), .br_n(1'b1),
+                .bg_n(), .bus_oe(), .cdis_n(1'b1), .reset_in_n(cpu_reset_in_n), .halt_in_n(cpu_reset_in_n),
+                .reset_out(cpu_reset_out), .halt_out());
+            a1200_fast_ram trapdoor (
+                .clk, .rst(expansion_reset), .size({2{present[0]}}), .cpu_addr, .cpu_as_n, .cpu_rw, .cpu_siz,
+                .cpu_dout, .exp_sel, .exp_ready, .exp_rdata, .req(fast_req), .we(fast_we), .be(fast_be), .addr(fast_addr),
+                .wdata(fast_wdata), .ack(memory_ack && !rom_wait), .rdata(cpu_memory));
+            assign {holds_second, own_go, own_command, own_ba, own_dqm, own_a, own_oe, own_dq} = '0;
+            wire unused_card = &{1'b0, addr[31:24], cpu_clk, slot_step, slot_first, slot_first_we, slot_second, slot_second_we, slot_command, in_words};
+        end
         always_ff @(posedge clk)
             if (machine_reset || memory_ack) rom_wait <= 1'b0;
             else if (rom_req) rom_wait <= 1'b1;
@@ -307,6 +347,8 @@ module fes_amiga_core
             .cpu_addr(rom_wait ? ROM_BASE[24:1] + 24'(rom_addr) : FAST_BASE[24:1] + 24'(fast_addr)),
             .cpu_wdata(fast_wdata), .cpu_rdata(cpu_memory), .cpu_ack(memory_ack),
             .io_req, .io_be, .io_addr, .io_wdata, .io_ack,
+            .slot_step, .slot_first, .slot_first_we, .slot_second, .slot_second_we, .slot_command, .in_words, .holds_second,
+            .own_go, .own_command, .own_ba, .own_dqm, .own_a, .own_oe, .own_dq,
             .cs_n(sdram_cs_n), .ras_n(sdram_ras_n), .cas_n(sdram_cas_n), .we_n(sdram_we_n), .ba(sdram_ba),
             .dqm(sdram_dqm), .a(sdram_a), .dq_o(sdram_dq_o), .dq_oe(sdram_dq_oe), .dq_i(sdram_dq_i));
         assign sdram_clk = ~mem_clk;
@@ -342,7 +384,6 @@ module fes_amiga_core
             assign {cd_disc, cd_first, cd_last, cd_toc_data, cd_word_valid, cd_word, cd_read_error} = '0;
             assign {nv_we, nv_addr, nv_wdata, save_busy} = '0;
         end
-        wire unused = &{1'b0, cpu_addr[31:24]};
     end
     assign sdram_cke = 1'b1;
 

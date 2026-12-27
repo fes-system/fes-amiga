@@ -47,5 +47,17 @@ MODEL_CLOCKS.update({
                    "pll_ip_sha256": "6ac18dd022f76c6995ca027335e4cd19f01b4958459794862b36b2b0e8bb4d8a",
                    "pll_outputs": ".outclk_2(machine_sdram_mem_clk),", "parent_sha256": None},
 })
+# The A1200 with the 68030 card needs a fourth, twice the machine clock, for that processor. The rest is
+# the A1200's. c3 is its divider. The IP is the A1200's with a fourth output, as the CD-i's PLL has.
+MODEL_CLOCKS.update({
+    # 56.746032 MHz: the 68030 runs at 28.4 MHz.
+    "a1230-pal": {**MODEL_CLOCKS["a1200-pal"], "c3": 63, "pll_ip": "machine_pll_a1230_pal.ip",
+                  "pll_ip_sha256": "4baa839d4c7da3cbf5da3d60918b9004edb517d8e3864f2602c424c9b516682d",
+                  "pll_outputs": ".outclk_2(machine_sdram_mem_clk), .outclk_3(machine_sdram_cpu_clk),"},
+    # 57.291667 MHz: 28.6 MHz.
+    "a1230-ntsc": {**MODEL_CLOCKS["a1200-ntsc"], "c3": 48, "pll_ip": "machine_pll_a1230_ntsc.ip",
+                   "pll_ip_sha256": "6a891344632c148be8edf2099f11655ce71ebe02757e71d8ed7a500ad4876f19",
+                   "pll_outputs": ".outclk_2(machine_sdram_mem_clk), .outclk_3(machine_sdram_cpu_clk),"},
+})
 # A CD32 is an A1200 with a CD drive.
 MODEL_CLOCKS.update({"cd32-" + tv: dict(MODEL_CLOCKS["a1200-" + tv]) for tv in ("pal", "ntsc")})

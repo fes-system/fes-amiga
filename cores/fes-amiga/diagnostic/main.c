@@ -62,6 +62,7 @@ enum { FAILED, PASSED, ABSENT };
 enum { WHITE = 1, GREEN, RED };
 
 static u16 ntsc, ecs, aga;                          // ecs: Agnus is ECS or later; aga: an A1200 or CD32, with a 68EC020
+static u16 card;                                    // an A1200 with the 68030 card
 
 // The compiler calls these for arrays and structures.
 void *memset(void *to, int c, u32 n) { for (u8 *p = to; n--;) *p++ = c; return to; }
@@ -421,21 +422,32 @@ static u16 test_slow_ram(void) {
 
 // The 68020's cache is off after a reset. movec %d0,%cacr is not in the 68000's instruction set.
 static void cache(u32 on) { asm volatile("move.l %0,%%d0\n\t.word 0x4e7b,0x0002" : : "g"(on) : "d0"); }
+// Only a 68030 has a data cache, with bursts: its bits stay set.
+enum { CODE = 1, DATA = 0x1100, CLEAR_DATA = 0x0800 };
+static void find_card(void) {
+    u32 bits;
+    cache(DATA);
+    asm volatile(".word 0x4e7a,0x0002\n\tmove.l %%d0,%0" : "=d"(bits) : : "d0");
+    cache(CLEAR_DATA);
+    card = bits == DATA;
+}
 
 static u16 test_processor(void) {
     irq_off();
     REG(DMACON) = BITPLANES | COPPER;               // where both are busy, reading the clock waits for them
-    if (aga) cache(1);
-    const u32 t = now();
-    spin(9999);                                     // 10000 rounds of ten clocks, and the call
+    if (aga) cache(CODE);
+    const u32 rounds = card ? 39999 : 9999, t = now();
+    spin(rounds);                                   // 10000 rounds of ten clocks, and the call
     if (aga) cache(0);                              // as it was when the lag was measured
     const u32 took = since(t);
     irq_on();
     wait_frame();
     REG(COPJMP1) = 0; REG(DMACON) = SET | BITPLANES | COPPER;
     if (aga) {                                      // six clocks from the cache, twice as many clocks to an E cycle
-        const u16 fast = near(took, 3006, 8);
-        if (fast) add(ntsc ? "14.32 MHz" : "14.19 MHz"); else { add_dec(took); add(" E, not 3006"); }
+        // The card needs half the time, so it gets four times the rounds: reading the clock varies by some E.
+        const u16 expected = card ? 5994 : 3006, fast = near(took, expected, card ? 16 : 8);
+        if (!fast) { add_dec(took); add(" E, not "); add_dec(expected); }
+        else if (card) add(ntsc ? "28.65 MHz" : "28.37 MHz"); else add(ntsc ? "14.32 MHz" : "14.19 MHz");
         return fast;
     }
     const u16 ok = near(took, 10006, 8);
@@ -882,8 +894,8 @@ static u16 test_drive(void) {
 }
 
 // Expansion boards. The first one without an address answers at E80000, a nibble
-// at a time. Fast RAM goes to 200000, our disk controller to E90000, and any
-// other board is told to be quiet.
+// at a time. Fast RAM goes to 200000, or to 40000000 if it is Zorro III, our disk
+// controller to E90000, and any other board is told to be quiet.
 #define SLOT(offset) (*(volatile u8 *)(0xe80000 + (offset)))
 static u8 board_byte(u16 offset) { return (SLOT(offset) & 0xf0) | SLOT(offset + 2) >> 4; }
 static u8 megabytes, controller;
@@ -895,8 +907,11 @@ static void configure_boards(void) {
         const u8 type = board_byte(0x00), product = ~board_byte(0x04);
         const u16 manufacturer = ~(board_byte(0x10) << 8 | board_byte(0x14));
         // An empty bus gives itself away: zeros in reserved bytes read as ones, and nobody is manufacturer 0.
-        if ((type & 0xc0) != 0xc0 || board_byte(0x0c) != 0xff || board_byte(0x38) != 0xff || !manufacturer) return;
-        if (type & 0x20 && !megabytes) {
+        if (!(type & 0x80) || board_byte(0x0c) != 0xff || board_byte(0x38) != 0xff || !manufacturer) return;
+        if (!(type & 0x40)) {                       // Zorro III: the 68030 card's
+            megabytes = 64;
+            SLOT(0x44) = 0x40;
+        } else if (type & 0x20 && !megabytes) {
             const u16 size = type & 7;
             megabytes = size == 0 ? 8 : size == 7 ? 4 : size == 6 ? 2 : 0;
             SLOT(0x4a) = 0; SLOT(megabytes ? 0x48 : 0x4c) = 0x20;
@@ -906,18 +921,24 @@ static void configure_boards(void) {
 }
 
 static u16 test_fast_ram(void) {
-    volatile u32 *const m = (volatile u32 *)0x200000;
+    const u32 fast_ram = megabytes == 64 ? 0x40000000 : 0x200000;
+    volatile u32 *const m = (volatile u32 *)fast_ram;
     const u32 longs = (u32)megabytes << 18;
     u32 bad = 0;
     if (!longs) { add("none"); return ABSENT; }
     m[0] = 0;                                       // the address lines
     for (u32 i = 1; i < longs; i <<= 1) m[i] = ~i;
-    for (u32 i = 1; i < longs; i <<= 1) if (m[i] != ~i || m[0]) bad = 0x200000 + 4 * i;
+    for (u32 i = 1; i < longs; i <<= 1) if (m[i] != ~i || m[0]) bad = fast_ram + 4 * i;
     for (u32 i = 1; i < 0x800; i++) m[i] = i * 0x01020305;
-    for (u32 i = 1; i < 0x800; i++) if (m[i] != i * 0x01020305) bad = 0x200000 + 4 * i;
+    for (u32 i = 1; i < 0x800; i++) if (m[i] != i * 0x01020305) bad = fast_ram + 4 * i;
     m[0] = 0x12345678; ((volatile u8 *)m)[1] = 0xab; ((volatile u8 *)m)[2] = 0xcd;
-    if (m[0] != 0x12abcd78) bad = 0x200000;
-    if (bad) { add("bad at "); add_hex(bad, 6); } else { add_dec(megabytes); add(" MB"); }
+    if (m[0] != 0x12abcd78) bad = fast_ram;
+    if (card) {                                     // again in lines of 16 bytes
+        cache(DATA);
+        for (u32 i = 1; i < 0x800; i++) if (m[i] != i * 0x01020305) bad = fast_ram + 4 * i;
+        cache(CLEAR_DATA);
+    }
+    if (bad) { add("bad at "); add_hex(bad, card ? 8 : 6); } else { add_dec(megabytes); add(" MB"); }
     return !bad;
 }
 
@@ -1059,9 +1080,11 @@ int main(void) {
     find_gayle();
     akiko = aga && AKIKO_ID == 0xcafe;
     if (gayle || akiko) draw_letters();
+    if (aga) find_card();
     configure_boards();
 
     show(1, 0, WHITE, akiko ? "Amiga CD32 with a 68EC020 and the AGA chip set" :
+                            card ? "Amiga 1200 with a 68030 card and the AGA chip set" :
                             aga ? "Amiga 1200 with a 68EC020 and the AGA chip set" :
                             gayle ? "Cycle-accurate Amiga 600 with a 68000 and the Enhanced Chip Set" :
                             ecs ? "Cycle-accurate Amiga 500 Plus with a 68000 and the Enhanced Chip Set" :
@@ -1072,7 +1095,7 @@ int main(void) {
         for (u16 i = 0; i < TESTS; i++) {
             static const char *const words[3] = {"FAIL", "OK  ", "-   "};
             const u16 x = (i < 16 ? i < 8 : !(i & 1)) ? 1 : 41, y = i < 16 ? 2 + (i & 7) : 10 + (i - 16) / 2;
-            show(x, y, WHITE, aga && tests[i].run == test_processor ? "68EC020" : tests[i].name); show(x + 34, y, WHITE, "... ");
+            show(x, y, WHITE, aga && tests[i].run == test_processor ? card ? "68030" : "68EC020" : tests[i].name); show(x + 34, y, WHITE, "... ");
             begin();
             const u16 result = tests[i].run();
             REPORT->result[i] = result;
