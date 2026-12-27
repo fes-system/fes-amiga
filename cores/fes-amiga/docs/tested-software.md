@@ -4,7 +4,8 @@ On 26 December 2026 all ten models ran a real Kickstart on DE25-Nano boards. The
 started Workbench from floppy and from hard disk and played games from floppy, and the two CD32s
 played games from disc.
 [`tested.toml`](../fes/tested.toml) holds the same results for the
-[Games page](https://fes-system.org/games/), one entry per title.
+[Games page](https://fes-system.org/games/), one entry per title. The PAL A1200 with a 68030 followed on
+27 December, with Workbench only, and is not in that file yet.
 
 ## How it was tested
 
@@ -41,12 +42,14 @@ Every one met timing at every corner and passed FES's sign-off.
 | A0 | `fes.amiga-1200` | eddb1c3, the RTL of 740062b | `32d36c4a615c2801` |
 | A1 | `fes.amiga-1200` | 51cfe14 | `6672afa9e0fb7728` |
 | A2 | `fes.amiga-1200-ntsc` | e1331a5 | `2e07156f42b6cbf5` |
+| D1 | `fes.amiga-1200-030` | 989dc92 | `8490c0778372d2f7` |
 | C0 | `fes.amiga-cd32` | eddb1c3, the RTL of 740062b | `0b91d6b07193b08c` |
 | CS | `fes.amiga-cd32` | 47884cd, the branch of PR 21 | `95f1a37db04c1dae` |
 | C1 | `fes.amiga-cd32` | 51cfe14 | `c077b395c66462a7` |
 | C2 | `fes.amiga-cd32-ntsc` | 740062b | `55c437f086abc031` |
 
-Only the PAL A1200 and the PAL CD32 have run with all three of the [fixes](#faults-found) below.
+Of the first ten models, only the PAL A1200 and the PAL CD32 have run with all three of the
+[fixes](#faults-found) below.
 
 ## Kickstart and Workbench
 
@@ -60,6 +63,7 @@ Only the PAL A1200 and the PAL CD32 have run with all three of the [fixes](#faul
 | A600 NTSC | Workbench 2.0 and 3.1 | Workbench 2.0 | S2 |
 | A1200 PAL | Workbench 3.1, on Kickstart 3.0 (A0) and 3.1 (A1) | Workbench 3.1 | A0 |
 | A1200 NTSC | Workbench 3.1, on Kickstart 3.0 and 3.1 | Workbench 3.1 | A2 |
+| A1200 PAL with a 68030 | | Workbench 3.1, for a minute without input | D1 |
 | CD32 PAL | The start screen that asks for a disc | | C0 |
 | CD32 NTSC | The start screen that asks for a disc | | C2 |
 

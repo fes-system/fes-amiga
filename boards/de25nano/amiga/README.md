@@ -5,7 +5,7 @@ the DE25-Nano behind the same shell as FES's other computers there: the board
 recipe's computer mailbox, the Kickstart uploaded at launch, the machine in
 the board's SDRAM, and pictures and sound handed to the host's CPU.
 
-Every machine has been through Quartus, and all but the A1200 with the 68030 have run on a board:
+Every machine has been through Quartus and has run on a board:
 [What has run on a board](#what-has-run-on-a-board). What is left is under [Open](#open).
 
 PAL and NTSC run on different clocks, so each machine is two cores with a bitstream
@@ -127,7 +127,8 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `a600-ntsc` | Passed | The same Workbenches, one floppy game |
 | `a1200-pal` | Passed | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, four floppy games, a WHDLoad game and a 10.3 GB disk image |
 | `a1200-ntsc` | Not noted | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, two floppy games |
-| `a1230-pal`, `a1230-ntsc` | Not run | None |
+| `a1230-pal` | Passed, with all 64 MiB of fast RAM | Kickstart 3.1, Workbench 3.1 from hard disk |
+| `a1230-ntsc` | Passed, with all 64 MiB of fast RAM | None |
 | `cd32-pal` | Passed | Seven discs with the pad or the mouse, CD music, and a high score kept in the save memory |
 | `cd32-ntsc` | Not noted | The start screen and two discs |
 
@@ -179,9 +180,9 @@ small program changes a page of it.
   CD32, and any game for longer than about a minute.
 - **Builds from 51cfe14.** Only `a1200-pal` and `cd32-pal` have run with all three fixes from the
   software tests; the other eight need a new build and a run.
-- **The 68030 card.** Both models have packages from 989dc92 that passed sign-off, and neither has run on
-  a board. The 68030's clock has 0.70 ns to spare in PAL and 0.62 ns in NTSC, and that changes from fit to
-  fit: an earlier one had 0.003 ns.
+- **The 68030 card.** No game has run with it, and Workbench only stood at its desktop for a minute,
+  without input. The diagnostic ran without a floppy or a hard disk. The 68030's clock has 0.70 ns
+  to spare in PAL and 0.62 ns in NTSC, and that changes from fit to fit: an earlier one had 0.003 ns.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,
