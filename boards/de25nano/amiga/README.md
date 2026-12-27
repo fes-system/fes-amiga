@@ -18,6 +18,7 @@ each:
 | `fes.amiga-600`, `fes.amiga-600-ntsc` | `a600-pal`, `a600-ntsc` | A600: ECS chips, 1 MiB of chip RAM, Gayle, Kickstart 2.05 or 3.1 |
 | `fes.amiga-1200`, `fes.amiga-1200-ntsc` | `a1200-pal`, `a1200-ntsc` | [A1200](../../../cores/fes-amiga/docs/a1200.md): 68EC020, AGA chips, 2 MiB of chip RAM, Gayle, Kickstart 3.0 or 3.1 |
 | `fes.amiga-1200-030`, `fes.amiga-1200-030-ntsc` | `a1230-pal`, `a1230-ntsc` | [A1200 with a 68030 card](../../../cores/fes-amiga/docs/a1200-68030.md): the same with a 28 MHz 68030 and 64 MiB of fast RAM |
+| `fes.amiga-1200-030-fpu`, `fes.amiga-1200-030-fpu-ntsc` | `a1230fpu-pal`, `a1230fpu-ntsc` | The same with a 68882 FPU beside the 68030 |
 | `fes.amiga-cd32`, `fes.amiga-cd32-ntsc` | `cd32-pal`, `cd32-ntsc` | [CD32](../../../cores/fes-amiga/docs/cd32.md): an A1200 with Akiko and a CD drive, without disks, Kickstart 3.1 and its extended ROM |
 
 ## What is here
@@ -129,6 +130,7 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `a1200-ntsc` | Not noted | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, two floppy games |
 | `a1230-pal` | Passed, with all 64 MiB of fast RAM | Kickstart 3.1, Workbench 3.1 from hard disk |
 | `a1230-ntsc` | Passed, with all 64 MiB of fast RAM | None |
+| `a1230fpu-pal`, `a1230fpu-ntsc` | Not run | None |
 | `cd32-pal` | Passed | Seven discs with the pad or the mouse, CD music, and a high score kept in the save memory |
 | `cd32-ntsc` | Not noted | The start screen and two discs |
 
@@ -171,8 +173,8 @@ host: it uploads the open diagnostic ROM through the mailbox, releases the
 machine, and compares every picture and every sound sample that arrives in the
 host's memory with what the machine sent. It serves a hard disk, which the
 diagnostic reads and writes, and a floppy. The A500+, the A600, the A1200
-with and without the 68030 and the CD32 run in PAL, the last without disks. The CD32 also gets a save memory from the host, and a
-small program changes a page of it.
+with and without the 68030, the 68030 with its FPU and the CD32 run in PAL, the last without disks. The
+CD32 also gets a save memory from the host, and a small program changes a page of it.
 
 ## Open
 
@@ -183,6 +185,7 @@ small program changes a page of it.
 - **The 68030 card.** No game has run with it, and Workbench only stood at its desktop for a minute,
   without input. The diagnostic ran without a floppy or a hard disk. The 68030's clock has 0.70 ns
   to spare in PAL and 0.62 ns in NTSC, and that changes from fit to fit: an earlier one had 0.003 ns.
+- **The FPU.** Neither model with it has run on a board.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,
