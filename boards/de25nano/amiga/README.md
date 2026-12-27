@@ -149,6 +149,7 @@ The whole design takes this much of the device's 46,800 ALMs:
 | `a600-pal` | 15,016 | 627efd3 |
 | `a1200-pal` | 19,017 | eddb1c3 |
 | `a1230-pal`, `a1230-ntsc` | 22,057 and 22,031 | 989dc92 |
+| `a1230fpu-pal`, `a1230fpu-ntsc` | 27,826 and 27,831 | e80c6e8 |
 | `cd32-pal` | 18,957 | eddb1c3 |
 
 ## Run
@@ -185,7 +186,8 @@ CD32 also gets a save memory from the host, and a small program changes a page o
 - **The 68030 card.** No game has run with it, and Workbench only stood at its desktop for a minute,
   without input. The diagnostic ran without a floppy or a hard disk. The 68030's clock has 0.70 ns
   to spare in PAL and 0.62 ns in NTSC, and that changes from fit to fit: an earlier one had 0.003 ns.
-- **The FPU.** Neither model with it has run on a board.
+- **The FPU.** Neither model with it has run on a board. The 68030's clock has 0.63 ns to spare
+  in PAL and 0.47 ns in NTSC, and the FPU isn't what limits it.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,
