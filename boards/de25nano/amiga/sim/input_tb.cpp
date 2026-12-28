@@ -139,8 +139,12 @@ int main(int argc, char **argv) {
     b.run(567504);
     check(b.steps > 100 && b.steps < 127, "movement in one frame fits a signed byte");
     check((b.t.fire0_n & 3) == 2, "left button");
-    b.run(6 * 567504);
-    check(b.x > 500 && b.x < 640, "the rest of a flick is limited");
+    const int first = b.x;
+    b.run(567504);
+    check(b.x > first && b.x <= 130, "a flick is over within two frames");
+    const int over = b.x;
+    b.run(4 * 567504);
+    check(b.x == over, "the pointer stops when the hand does");
 
     // Pads: up, down, left, right, buttons.
     b.t.pads = 0x0011; b.run(4);
