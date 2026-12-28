@@ -78,7 +78,6 @@ ATA_PAGED = BOARD + "pc386/generated/fes_de25_ata_paged.vh"
 ATAPI_CD = "sources/misteross/cores/fes-common/generated/fes_pc386_atapi_cd.vh"
 SAVE_MEMORY = "sources/misteross/cores/fes-common/generated/fes_de25_save_memory.vh"
 WINDOW_GUARD = "sources/misteross/cores/fes-common/rtl/fes_hps_ddr_guard.v"
-COMPUTER = BOARD + "zx81-hps/fes_de25_computer.v"
 
 
 def load(path, name):
@@ -94,7 +93,7 @@ SOURCES = ({LOCAL + name for name in (*BOARD_FILES, "amiga-clocks.sdc", "signoff
                                       "model_clocks.py", "build.py")} |
            {LOCAL + clock["pll_ip"] for clock in CLOCKS.MODEL_CLOCKS.values()} |
            {CPU + name for name in CPU_FILES} | {CORE + name for name in CORE_FILES} |
-           {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {ATA_PAGED, ATAPI_CD, SAVE_MEMORY, WINDOW_GUARD, COMPUTER})
+           {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {ATA_PAGED, ATAPI_CD, SAVE_MEMORY, WINDOW_GUARD})
 
 
 def model_clock(model=None):
@@ -128,21 +127,6 @@ def model_clock(model=None):
             "parent_sha256": entry["parent_sha256"]}
 
 
-TRANSPORT = b"// Atomic register transport shared by the bring-up and standard-core wrappers.\n"
-TRANSPORT_INCLUDES = b'`include "fes_computer.vh"\n`include "generated/fes_de25_computer.vh"\n'
-
-
-def transport(source):
-    """fes_de25_computer_transport, the last module of zx81-hps/fes_de25_computer.v, as a file."""
-    if source.count(TRANSPORT) != 1:
-        raise ValueError("the computer slave's transport has moved")
-    result = TRANSPORT_INCLUDES + source[source.index(TRANSPORT):]
-    if result.count(b"\nmodule ") != 1 or b"\nmodule fes_de25_computer_transport " not in result:
-        raise ValueError("the computer slave's transport has changed")
-    return result, {"source_sha256": board.sha(source), "derived_sha256": board.sha(result),
-                    "selection": "fes_de25_computer_transport and its two includes"}
-
-
 CONDUIT = b"foreach {port role direction width} {dram_clk clk Output 1 "
 
 
@@ -163,12 +147,11 @@ def component_files(sources, model=None):
     files["generated/fes_de25_ata_paged.vh"] = sources[ATA_PAGED]
     files["generated/fes_pc386_atapi_cd.vh"] = sources[ATAPI_CD]
     files["generated/fes_de25_save_memory.vh"] = sources[SAVE_MEMORY]
-    files["fes_de25_computer_transport.v"], record = transport(sources[COMPUTER])
     clocks = [role.encode() for role, _ in model_clock(model)["sdram_clocks"]]
     if clocks:
         name = COMPONENT + "_hw.tcl"
         files[name] = with_clocks(files[name], clocks)
-    return files, {"fes_de25_computer_transport.v": record}
+    return files, {}
 
 
 def project_files(sources):

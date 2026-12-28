@@ -102,18 +102,6 @@ class Component(unittest.TestCase):
         self.assertEqual(card.count('sdram_cpu_clk cpu_clk Input 1'), 1)
         self.assertRegex(self.wrapper, r'`ifdef FES_AMIGA_1200_030\n    input  logic +sdram_cpu_clk,')
 
-    def test_the_transport_is_the_shared_one_unchanged(self):
-        source = (FES / 'zx81-hps/fes_de25_computer.v').read_bytes()
-        result, record = self.build.transport(source)
-        self.assertEqual(self.files['fes_de25_computer_transport.v'], result)
-        self.assertTrue(source.endswith(result[len(self.build.TRANSPORT_INCLUDES):]))
-        self.assertEqual(record['source_sha256'], hashlib.sha256(source).hexdigest())
-        for changed in (source.replace(self.build.TRANSPORT, b''), source + self.build.TRANSPORT,
-                        source.replace(b'module fes_de25_computer_transport ', b'module fes_de25_transport '),
-                        source + b'\nmodule another ();\nendmodule\n'):
-            with self.assertRaises(ValueError):
-                self.build.transport(changed)
-
     def test_the_constraints_name_registers_and_instances_that_exist(self):
         sdc = (AMIGA / 'amiga-clocks.sdc').read_text()
         tables = re.findall(r'foreach \{label[^}]*\} \{\n(.*?)\n\} \{', sdc[:sdc.index('# Coherent PCM')], re.S)
