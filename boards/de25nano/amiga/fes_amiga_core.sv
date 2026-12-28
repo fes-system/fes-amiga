@@ -44,7 +44,7 @@ module fes_amiga_core
     input  logic         clk,
     input  logic         mem_clk,             // for AGA only
     input  logic         cpu_clk,             // for CARD only: twice clk
-    // cold_reset sets the SDRAM up again; reset_hold holds the machine.
+    // cold_reset sets the SDRAM up again and clears it; reset_hold holds the machine.
     input  logic         cold_reset, reset_hold,
     input  logic [31:0]  gpo,
     output logic [31:0]  gpi,
@@ -123,6 +123,8 @@ module fes_amiga_core
         .storage_response_valid, .storage_response_error, .storage_response_data,
         .execution_accepted());
 
+    logic [2:0]   phase;                                       // the machine's eight clocks
+
     // Resets. ----------------------------------------------------------------------
     // The machine PLL is held in reset with cold_reset, so the clock may stand
     // still: it asserts at once and is released on the clock. The machine and the
@@ -132,15 +134,20 @@ module fes_amiga_core
     always_ff @(posedge clk or posedge cold_reset)
         if (cold_reset) memory_reset_n <= 1'b0;
         else            memory_reset_n <= 1'b1;
-    logic memory_ready;
+    logic memory_ready, memory_busy, card_cleared;     // memory_busy: being cleared
+    logic [24:0] clear_addr;
+    amiga_memory_clear #(.HALFWORDS(AGA ? 4 : 2)) memory_clear (
+        .clk, .rst(!memory_reset_n || !memory_ready), .phase, .busy(memory_busy), .addr(clear_addr));
+    logic memory_cleared = 1'b0;
+    always_ff @(posedge clk) memory_cleared <= memory_reset_n && !memory_busy && card_cleared;
     logic machine_reset = 1'b1;
     (* preserve, dont_merge *) logic cpu_reset = 1'b1;
-    wire hold = exec_reset || reset_hold || !memory_reset_n || !memory_ready;
+    wire hold = exec_reset || reset_hold || !memory_reset_n || !memory_cleared;
     always_ff @(posedge clk) {machine_reset, cpu_reset} <= {2{hold}};
     assign machine_held = machine_reset;
 
     // Machine, processor and memory. -----------------------------------------------
-    logic [2:0]  phase, cpu_fc, cpu_ipl_n;
+    logic [2:0]  cpu_fc, cpu_ipl_n;
     logic        cpu_clk_en_p, cpu_clk_en_n, cpu_reset_in_n, cpu_reset_out;
     logic [1:0]  drive_in, drive_protect, drive_req, drive_we, drive_ack, drive_writing;
     logic [1:0]  drive_raw;
@@ -242,7 +249,8 @@ module fes_amiga_core
         // A 256 KiB Kickstart shows twice in the 512 KiB at F80000.
         amiga_sdram memory (
             .clk, .rst(!memory_reset_n), .phase, .ready(memory_ready),
-            .ram_req, .ram_we, .ram_be, .ram_addr(RAM_BASE + {4'd0, ram_addr}), .ram_wdata, .ram_rdata,
+            .ram_req(ram_req || memory_busy), .ram_we(ram_we || memory_busy), .ram_pair(memory_busy), .ram_be(ram_be | {2{memory_busy}}),
+            .ram_addr(memory_busy ? clear_addr : RAM_BASE + {4'd0, ram_addr}), .ram_wdata(memory_busy ? '0 : ram_wdata), .ram_rdata,
             .cpu_req(rom_req || fast_req), .cpu_we(fast_req && fast_we), .cpu_be(fast_req ? fast_be : 2'b11),
             .cpu_addr(fast_req ? FAST_BASE + 25'(fast_addr) : ROM_BASE + {6'd0, rom_addr[19],
                 rom_addr[18] && FIRMWARE_BYTES > 262144, rom_addr[17:1]}),
@@ -252,6 +260,7 @@ module fes_amiga_core
         assign sdram_cs_n[1] = 1'b1;
         assign sdram_clk = ~clk;
         assign {cd_fitted, save_busy} = '0;
+        assign card_cleared = 1'b1;
         wire unused = &{1'b0, mem_clk, cpu_clk};
     end else begin : a1200
         logic [23:0] cpu_addr;
@@ -317,7 +326,7 @@ module fes_amiga_core
                 .fast_read, .fast_write, .fast_addr(line_addr), .fast_be(line_be), .fast_wdata(line_wdata), .fast_hit,
                 .fast_valid, .fast_line, .fast_taken, .halted());
             a1230_sdram fast_memory (
-                .clk3(mem_clk), .rst(!memory_reset_n), .start(memory_ready), .fast_read, .fast_write, .fast_addr(line_addr),
+                .clk3(mem_clk), .rst(!memory_reset_n), .start(memory_ready), .cleared(card_cleared), .fast_read, .fast_write, .fast_addr(line_addr),
                 .fast_be(line_be), .fast_wdata(line_wdata), .fast_hit, .fast_valid, .fast_line, .fast_taken,
                 .slot_step, .slot_first, .slot_first_we, .slot_second, .slot_second_we, .slot_command, .holds_second,
                 .own_go, .own_command, .own_ba, .own_dqm, .own_a, .own_oe, .own_dq, .in_words);
@@ -338,6 +347,7 @@ module fes_amiga_core
                 .cpu_dout, .exp_sel, .exp_ready, .exp_rdata, .req(fast_req), .we(fast_we), .be(fast_be), .addr(fast_addr),
                 .wdata(fast_wdata), .ack(memory_ack && !rom_wait), .rdata(cpu_memory));
             assign {holds_second, own_go, own_command, own_ba, own_dqm, own_a, own_oe, own_dq} = '0;
+            assign card_cleared = 1'b1;
             wire unused_card = &{1'b0, addr[31:24], cpu_clk, slot_step, slot_first, slot_first_we, slot_second, slot_second_we, slot_command, in_words};
         end
         always_ff @(posedge clk)
@@ -345,7 +355,8 @@ module fes_amiga_core
             else if (rom_req) rom_wait <= 1'b1;
         a1200_sdram memory (
             .clk, .clk3(mem_clk), .rst(!memory_reset_n), .phase, .ready(memory_ready),
-            .ram_req, .ram_we, .ram_be, .ram_addr(RAM_BASE[24:2] + 23'(ram_addr)), .ram_wdata, .ram_rdata,
+            .ram_req(ram_req || memory_busy), .ram_we(ram_we || memory_busy), .ram_be(ram_be | {8{memory_busy}}),
+            .ram_addr(memory_busy ? clear_addr[24:2] : RAM_BASE[24:2] + 23'(ram_addr)), .ram_wdata(memory_busy ? '0 : ram_wdata), .ram_rdata,
             .cpu_req(rom_wait || fast_req), .cpu_we(!rom_wait && fast_we), .cpu_be(fast_be),
             .cpu_addr(rom_wait ? ROM_BASE[24:1] + 24'(rom_addr) : FAST_BASE[24:1] + 24'(fast_addr)),
             .cpu_wdata(fast_wdata), .cpu_rdata(cpu_memory), .cpu_ack(memory_ack),

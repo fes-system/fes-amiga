@@ -34,7 +34,7 @@ foreach file {fes_firmware_upload.v fes_computer_mailbox.v fes_de25_min_session_
     paula_audio.sv paula_disk.sv paula.sv cia8520.sv gary.sv gayle.sv a500_keyboard.sv floppy_drive.sv floppy_tracks.sv
     a500_audio.sv a500_machine.sv ata_drive.sv disk_rom.sv zorro.sv
     akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv a1200_machine.sv a1200_fast_ram.sv a1230_card.sv
-    amiga_board_pkg.sv amiga_sdram.sv a1200_sdram.sv a1230_sdram.sv amiga_firmware.sv amiga_picture.sv amiga_input.sv amiga_disks.sv
+    amiga_board_pkg.sv amiga_sdram.sv a1200_sdram.sv a1230_sdram.sv amiga_memory_clear.sv amiga_firmware.sv amiga_picture.sv amiga_input.sv amiga_disks.sv
     amiga_disk_link.sv amiga_window.sv amiga_cd_link.sv amiga_cd_unit.sv amiga_save_memory.sv fes_amiga_core.sv} {
     add_fileset_file $file SYSTEM_VERILOG PATH $file
 }

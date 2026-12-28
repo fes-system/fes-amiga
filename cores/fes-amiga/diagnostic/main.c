@@ -842,7 +842,9 @@ static u16 test_serial(void) {
     const u32 took = since(t);
     irq_on();
     add("115200 baud");
-    if (!near(took, 510, 14)) { begin(); add_dec(took); add(" E, not 510"); return FAILED; }
+    // 496 E and the moments between characters. A 68030 leaves nearly none, and its two readings of the
+    // time can be a few E closer together than lag says.
+    if (!near(took, 507, 17)) { begin(); add_dec(took); add(" E, not 507"); return FAILED; }
     return PASSED;
 }
 

@@ -81,7 +81,7 @@ public:
         t.clk_sys = t.machine_clk = t.mem_clk = t.cpu_clk = t.pixel_clk = t.reset_n = 0;
         t.computer_read = t.computer_write = t.window_read = t.window_write = 0;
         t.computer_address = t.window_address = 0; t.computer_writedata = t.window_writedata = 0;
-        t.win_waitrequest = t.win_readdatavalid = t.win_writeresponsevalid = 0; t.peek_address = 0;
+        t.win_waitrequest = t.win_readdatavalid = t.win_writeresponsevalid = 0; t.peek_address = 0; t.survey = 0;
         t.eval();
         run(8);
         t.reset_n = 1;
@@ -135,6 +135,9 @@ public:
 
     // A control record of the save memory; 0 until it is written.
     uint32_t save(uint32_t at) const { return word(SAVES + at) == 0x4d564153 ? word(SAVES + at + 4) : 0; }
+
+    // How many halfwords of the machine's RAM are not zero, the card's included.
+    int used() { t.survey = !t.survey; t.eval(); return t.used; }
 
     // Puts a disk into a unit; its image is where it belongs already.
     void insert(int unit, const std::vector<uint16_t> &words) {
@@ -452,6 +455,9 @@ int main(int argc, char **argv) {
     Screen screen(b, font);
     const int frame = ntsc ? 4 * 227.5 * 2 * 262.5 : 4 * 227 * 2 * 312.5;     // clocks
 
+    // What another core left in the SDRAM.
+    require(b.used() > 0x500000, "the SDRAM should start with noise in it");
+
     // Who is there?
     b.grant();
     require(b.ask(IDENTITY, 0) == 0x4546 && b.ask(IDENTITY, 1) == 0x3153, "the mailbox isn't a FES computer");
@@ -514,10 +520,15 @@ int main(int argc, char **argv) {
     }
     require(b.t.exec_reset && b.pictures == 0, "the machine should be held until its release");
 
-    // Run, at first with all clocks.
-    b.all_clocks = true;
+    // Run, with all clocks at first once the RAM is cleared.
     from = b.clocks;
     b.ask(EXECUTION, 0, 1);
+    while (b.t.exec_reset) { require(b.clocks - from < 60000000, "the machine never starts"); b.run(1); }
+    b.run(8);                                            // the last zeros are still on their way
+    require(b.used() == 0, "the machine starts with something in its RAM");
+    printf("The machine waited %.0f ms for its RAM\n", (b.clocks - from) * 35.2e-6);
+    b.all_clocks = true;
+    from = b.clocks;
     b.ask(MENU_CONFIGURE, 0, 1); b.ask(MENU_CONTROL, 0, 1);
     b.run(32);
     for (int mode : {1, 3, 5, 7, 0}) require(b.ask(MENU_CONTROL, 1, mode) == 0, "the CPU can't have the screen");
@@ -560,6 +571,13 @@ int main(int argc, char **argv) {
         require(b.ask(DISK_INFO, 6) == 3 && b.ask(DISK_INFO, 7) == 1, "the hard disk should be frozen, dirty and quiet");
         b.ask(DISK_CONTROL, 0, DISK_SAVED); b.ask(DISK_CONTROL, 0, DISK_RESUME);
     }
+
+    // Ctrl and both Amiga keys restart the program and keep the memory.
+    b.ask(KEYBOARD, 8, 1 << 0 | 1 << 3 | 1 << 7);
+    b.run(2 * frame);
+    require(screen.line(13).substr(1, 5) == "Mouse" && b.used() > 1000, "a reset from the keyboard should keep the memory");
+    b.ask(KEYBOARD, 8, 0);
+    for (int i = 0; done(); i++) { require(i < 100, "a reset from the keyboard does nothing"); b.run(frame / 4); }
 
     // A hold, for which the display has to be quiet, stops the machine and keeps the
     // ROM; a release starts it again.

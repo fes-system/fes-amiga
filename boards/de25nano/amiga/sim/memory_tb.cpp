@@ -53,7 +53,7 @@ struct Bench {
         // The next rising edge takes these.
         if (t.phase >= 5 && ram_due) check(t.ram_rdata == ram_want, "chip bus read", clocks);
         if (cpu_known && t.phase >= 1) check(t.cpu_rdata == cpu_want, "ROM or fast RAM read", clocks);
-        sent_ = t.firmware_ready;
+        sent_ = t.firmware_ready && !t.rst;            // before the reset it can be anything
         if (sent_) {
             const int n = t.firmware_enable == 3 ? 2 : 1;
             for (int i = 0; i < n; i++) rom[t.firmware_addr + i] = t.firmware_data >> 8 * i;
@@ -115,6 +115,7 @@ private:
 
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
+    Verilated::randReset(2);
     Bench b;
     b.t.rst = 1; b.t.firmware_enable = 0;
     for (int i = 0; i < 16; i++) b.clock();
@@ -124,7 +125,21 @@ int main(int argc, char **argv) {
     check(b.t.ready, "the chip never became ready", b.clocks);
     printf("Power-up: %.0f us\n", (b.clocks - start) * 0.03492);
 
+    // The RAM is cleared while the Kickstart comes in. b.ram and b.fast hold zeros.
+    auto used = [&] { b.t.survey = !b.t.survey; b.t.eval(); return b.t.used; };
+    check(used() > 4 * MiB, "the chip should start with noise in it", b.clocks);
     for (auto &v : b.firmware = std::vector<uint8_t>(MiB / 2)) v = b.random();
+    while (b.t.clearing && b.clocks < start + 80000000) b.clock();
+    for (int i = 0; i < 8; i++) b.clock();                      // the last one is still on its way
+    check(!b.t.clearing && used() == 0, "the RAM is not cleared", b.clocks);
+    printf("Cleared in %.0f ms\n", (b.clocks - start) * 0.03492e-3);
+    check(b.upload == b.firmware.size(), "the firmware never arrived beside the clearing", b.clocks);
+    for (size_t i = 0; i < b.firmware.size(); i += 2) {
+        b.t.peek_addr = ROM_BASE + i / 2; b.t.eval();
+        check(b.t.peek_data == (b.firmware[i] << 8 | b.firmware[i + 1]), "the clearing touched the firmware", b.clocks);
+    }
+    b.upload = 0;
+    for (auto &v : b.firmware) v = b.random();
     struct { const char *name; double ram, cpu; int clocks; } loads[] = {
         {"firmware, held", 0, 0, 0}, {"everything at once", 1, 1, 2000000}, {"light", 0.5, 0.3, 1000000}};
     for (auto &l : loads) {
