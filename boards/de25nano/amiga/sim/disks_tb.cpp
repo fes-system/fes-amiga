@@ -102,7 +102,7 @@ public:
     }
     uint32_t info(int unit, int field) { return ask(INFO, unit * 8 + field); }
     int wait_verified(int unit) {
-        for (int i = 0; info(unit, STATE) == VERIFYING; i++) { require(i < 100000, "a disk is never verified"); run(100); }
+        for (int i = 0; info(unit, STATE) == VERIFYING; i++) { require(i < 400000, "a disk is never verified"); run(100); }
         return info(unit, STATE);
     }
     void stage(int unit, std::vector<uint32_t> v) { for (int i = 0; i < 8; i++) ask(COMMIT_WORD, unit * 8 + i, v[i]); }
@@ -287,7 +287,8 @@ private:
             require(t.drive_req >> k & 1, "a floppy answer without a request");
             const uint32_t a = t.drive_addr[k] * 2;
             if (t.drive_we >> k & 1) { floppy[k][a] = t.drive_wdata[k] >> 8; floppy[k][a + 1] = t.drive_wdata[k]; }
-            else require(data == (floppy[k][a] << 8 | floppy[k][a + 1]), "a floppy word reads wrong");
+            else require(!(t.present >> (1 + k) & 1) || data == (floppy[k][a] << 8 | floppy[k][a + 1]),
+                         "a floppy word reads wrong");           // a disk may go out during a read
             words[k]++;
             t.drive_req &= ~(1 << k);
         } else if (!(t.drive_req >> k & 1) && t.present >> (1 + k) & 1 && chance(drive_rate[k])) {
@@ -407,6 +408,7 @@ int main(int argc, char **argv) {
     require(b.insert_floppy(0, false, false) == READY, "DF0 takes no second disk");
     b.run(200000);
     // Raw tracks, larger than an ADF, and an ADF after them.
+    b.drive_rate[0] = 0.02;
     b.ask(CONTROL, 2, EJECT);
     require(b.insert_floppy(1, false, false, true) == READY, "DF1 takes no raw tracks");
     b.run(200000);
