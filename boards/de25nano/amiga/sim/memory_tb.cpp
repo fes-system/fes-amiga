@@ -53,7 +53,7 @@ struct Bench {
         // The next rising edge takes these.
         if (t.phase >= 5 && ram_due) check(t.ram_rdata == ram_want, "chip bus read", clocks);
         if (cpu_known && t.phase >= 1) check(t.cpu_rdata == cpu_want, "ROM or fast RAM read", clocks);
-        sent_ = t.firmware_ready;
+        sent_ = t.firmware_ready && !t.rst;            // before the reset it can be anything
         if (sent_) {
             const int n = t.firmware_enable == 3 ? 2 : 1;
             for (int i = 0; i < n; i++) rom[t.firmware_addr + i] = t.firmware_data >> 8 * i;
