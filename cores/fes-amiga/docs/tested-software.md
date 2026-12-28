@@ -198,12 +198,6 @@ Every title is a floppy except on the CD32.
 | A1200 NTSC | 3.1, floppy and hard disk | The Chaos Engine (10,869), Gloom Deluxe for 10 s (22,734) | A3 |
 | CD32 NTSC | Start screen | The Chaos Engine (15,842), Lotus Trilogy (30,057), More! Lemmings (17,748). The Guardian demo's high score was still there after a relaunch | C3 |
 
-### Open: Super Skidmarks 2 on an NTSC CD32
-
-The picture behind the cars is garbled in every race on the NTSC core, on two tracks. The menus and the
-cars are clean, and the PAL core shows everything clean. The NTSC package of the first round (C2) does the
-same, where the game had not been tried. Whether the core or the game is at fault is not known yet.
-
 ### The end of a hard disk
 
 On the A600 and the A1200, the last sectors of some images could not be read, such as the last 32 of a
@@ -223,6 +217,12 @@ The games showed three faults in the core. All are fixed, and each fix was seen 
 | Lotus Trilogy, which took no input | Paula held the pad's data line low after a write to `POTGO` | [PR 29](https://github.com/fes-system/fes-amiga/pull/29) |
 
 ## Not faults of the core
+
+### Super Skidmarks 2 on an NTSC CD32
+
+It needs a PAL CD32. In NTSC the picture behind the cars is garbled in every race, in the packages of both
+rounds (C2 and C3), while the menus and the cars are clean. FS-UAE as an NTSC CD32 garbles it in the same way,
+and is clean as a PAL one.
 
 ### Populous
 

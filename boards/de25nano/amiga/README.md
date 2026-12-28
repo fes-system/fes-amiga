@@ -133,7 +133,7 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `a1230fpu-pal` | Passed, with the FPU and all 64 MiB of fast RAM | The same as `a1230-pal`, and benchmarks and demos that use the FPU |
 | `a1230fpu-ntsc` | Passed, with the FPU and all 64 MiB of fast RAM | Workbench 3.1 from hard disk, one floppy game |
 | `cd32-pal` | Passed | Seven discs with the pad or the mouse, CD music, and a high score kept in the save memory |
-| `cd32-ntsc` | Not noted | The start screen, four discs and a high score kept in the save memory. In one game the race is garbled |
+| `cd32-ntsc` | Not noted | The start screen, four discs and a high score kept in the save memory |
 
 [Real software on a DE25-Nano](../../../cores/fes-amiga/docs/tested-software.md) lists every title,
 how far it was played, what failed and which build ran. Those builds have the 68000 and the 68EC020 from
@@ -182,8 +182,6 @@ CD32 also gets a save memory from the host, and a small program changes a page o
 
 - **Not tried on a board.** Picture and sound on a screen at the HDMI connector, and any game for
   longer than about a minute.
-- **Super Skidmarks 2 on `cd32-ntsc`.** The picture behind the cars is garbled in a race. It is clean on
-  `cd32-pal`. The cause is not known yet.
 - **The end of a hard disk.** On an A600 or A1200 the last sectors of an image whose size is not a whole
   number of 516,096 bytes can't be read until [fes PR 1490](https://github.com/fes-system/fes/pull/1490)
   is in the host's software.
