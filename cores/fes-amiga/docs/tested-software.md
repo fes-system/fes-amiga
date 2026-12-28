@@ -4,8 +4,9 @@ On 26 December 2026 all ten models ran a real Kickstart on DE25-Nano boards. The
 started Workbench from floppy and from hard disk and played games from floppy, and the two CD32s
 played games from disc.
 [`tested.toml`](../fes/tested.toml) holds the same results for the
-[Games page](https://fes-system.org/games/), one entry per title. The PAL A1200 with a 68030 followed on
-27 December, with Workbench only, and is not in that file yet.
+[Games page](https://fes-system.org/games/), one entry per title. A [second round](#second-round) on 27 and
+28 December ran the A1200 with a 68030, with and without its FPU, and repeated eight of the first ten
+models with later builds.
 
 ## How it was tested
 
@@ -28,7 +29,7 @@ No ROM, disk image or picture of a game is in this repository.
 
 ## The packages
 
-Every one met timing at every corner and passed FES's sign-off.
+Every one met timing at every corner and passed FES's sign-off. Those of the second round are listed there.
 
 | Key | Core | Commit | Package |
 | --- | --- | --- | --- |
@@ -48,8 +49,8 @@ Every one met timing at every corner and passed FES's sign-off.
 | C1 | `fes.amiga-cd32` | 51cfe14 | `c077b395c66462a7` |
 | C2 | `fes.amiga-cd32-ntsc` | 740062b | `55c437f086abc031` |
 
-Of the first ten models, only the PAL A1200 and the PAL CD32 have run with all three of the
-[fixes](#faults-found) below.
+In this round only the PAL A1200 and the PAL CD32 ran with all three of the [fixes](#faults-found)
+below. The second round ran the other eight with them.
 
 ## Kickstart and Workbench
 
@@ -130,6 +131,86 @@ Story stops with a Guru on the PAL A500. It is a bad image, so it says nothing a
 | Oscar | PAL | Played 15 to 20 s with the pad. The image has no music tracks | | C0 |
 | Soccer Kid | PAL | Played 20 to 25 s with the pad | 11,009 | C1 |
 | Super Skidmarks 2 | PAL | Played 22 s with the pad. It calls itself Skidmarks V2.2 | 3,047 | C1 |
+
+## Second round
+
+On 27 and 28 December 2026, tested the same way.
+
+| Key | Core | Commit | Package |
+| --- | --- | --- | --- |
+| F1 | `fes.amiga-1200-030-fpu` | e80c6e8, the RTL of 13cc9a5 | `0b46b411fdebfd5c` |
+| F2 | `fes.amiga-1200-030-fpu-ntsc` | e80c6e8, the RTL of 13cc9a5 | `fa0f8875b015617e` |
+| D1 | `fes.amiga-1200-030` | 989dc92 | `8490c0778372d2f7` |
+| D2 | `fes.amiga-1200-030-ntsc` | 989dc92 | `6f2dfb539c449d0f` |
+| P3 | `fes.amiga` | 13cc9a5 | `9684589330100bb7` |
+| N3 | `fes.amiga-ntsc` | 13cc9a5 | `84530ad5451c751f` |
+| Q3 | `fes.amiga-500plus` | 13cc9a5 | `e931e48b49420d6d` |
+| Q4 | `fes.amiga-500plus-ntsc` | 13cc9a5 | `cbf8242d0b1a431b` |
+| S3 | `fes.amiga-600` | 13cc9a5 | `cca98f289bf652c5` |
+| S4 | `fes.amiga-600-ntsc` | 13cc9a5 | `13f8c88b8df966cb` |
+| A3 | `fes.amiga-1200-ntsc` | 13cc9a5 | `19feb45b87372ffd` |
+| C3 | `fes.amiga-cd32-ntsc` | 13cc9a5 | `7ddfb554caf8474b` |
+
+### The A1200 with a 68030
+
+Every game was played for 20 to 35 seconds on both PAL versions. The figures are sound peaks.
+
+| Software | Medium | With FPU (F1) | Without (D1) |
+| --- | --- | --- | --- |
+| Workbench 3.1 | Floppy, the mouse opened a window | Runs | Runs |
+| Workbench 3.1 | Hard disk | Runs | Runs |
+| The Chaos Engine | Floppy, pad | 15,422 | 14,401 |
+| Gloom Deluxe | Floppy, pad | 16,223 | 13,787 |
+| Lemmings | Hard disk with WHDLoad, with and without its MMU option, mouse | 13,824 | 13,824 |
+| Sensible Soccer 1.1 | Floppy, pad | 20,133 | 18,467 |
+| TFX | Hard disk with WHDLoad, pad | 11,008 | 11,008 |
+| Worms: The Director's Cut | Floppy, keyboard | 9,723 | 9,210 |
+
+In NTSC, both versions started Workbench 3.1 from hard disk and played The Chaos Engine from floppy, with
+peaks of 11,354 with the FPU (F2) and 12,466 without (D2).
+
+These report or use the FPU:
+
+| Program | Result |
+| --- | --- |
+| Workbench's `CPU` command | Reports a 68030 and a 68882 |
+| SysInfo 4.4 | 68030 at 27.90 MHz, 68882, 6.11 MIPS, 2.27 MFlops. 29.00 MHz and 2.29 MFlops in NTSC |
+| AIBB 6.5 | Seven tests finish with FPU code. Savage takes 0.93 s, and 96.8 s with software arithmetic |
+| Little Nell, a demo by The Black Lotus that needs an FPU | Two minutes watched, pictures clean, sound 6,731 |
+| Magia, a demo by The Black Lotus that needs an FPU | Two and a half minutes watched, pictures clean, sound 31,141 |
+
+A third demo, GBG by The Black Lotus and Up Rough, takes two and a half to three minutes to start and
+then also shows clean pictures (sound 26,494). The demos were written for a 68060 and run slowly. TFX has a version of its program for an FPU; which
+one WHDLoad started was not checked.
+
+### The other models
+
+Every title is a floppy except on the CD32.
+
+| Model | Workbench | Games, with sound peaks | Package |
+| --- | --- | --- | --- |
+| A500 PAL | 1.3, floppy and hard disk | Alien Breed (5,375), The Chaos Engine (13,091), Lotus Turbo Challenge II (16,122), Sensible Soccer (20,044), Zool (7,424) | P3 |
+| A500 NTSC | 1.3, floppy and hard disk | Defender of the Crown, a tournament to its result (29,137), Stunt Car Racer (10,529) | N3 |
+| A500+ PAL | 2.0, floppy and hard disk; 3.1, floppy | Lemmings, level 1 finished (13,824), Sensible Soccer (8,011), Zool for 10 s (7,424) | Q3 |
+| A500+ NTSC | 2.0, floppy and hard disk; 3.1, floppy | Lotus Turbo Challenge II (16,173) | Q4 |
+| A600 PAL | 2.0, floppy and hard disk; 3.1, floppy | The Chaos Engine (11,161), Speedball 2 (15,407) | S3 |
+| A600 NTSC | 2.0, floppy and hard disk; 3.1, floppy | Zool (7,424) | S4 |
+| A1200 NTSC | 3.1, floppy and hard disk | The Chaos Engine (10,869), Gloom Deluxe for 10 s (22,734) | A3 |
+| CD32 NTSC | Start screen | The Chaos Engine (15,842), Lotus Trilogy (30,057), More! Lemmings (17,748). The Guardian demo's high score was still there after a relaunch | C3 |
+
+### Open: Super Skidmarks 2 on an NTSC CD32
+
+The picture behind the cars is garbled in every race on the NTSC core, on two tracks. The menus and the
+cars are clean, and the PAL core shows everything clean. The NTSC package of the first round (C2) does the
+same, where the game had not been tried. Whether the core or the game is at fault is not known yet.
+
+### The end of a hard disk
+
+On the A600 and the A1200, the last sectors of some images could not be read, such as the last 32 of a
+64 MiB one. Kickstart's driver addresses whole cylinders, and FES described the disk with cylinders
+that left a rest. [fes PR 1490](https://github.com/fes-system/fes/pull/1490) picks a geometry without one;
+set by hand, it read and wrote such an image to its end. An image of a whole number of 516,096 bytes is
+not affected.
 
 ## Faults found
 

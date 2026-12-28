@@ -113,7 +113,7 @@ save memory for each game and disc, where a real CD32 has one for all.
 
 ## What has run on a board
 
-As of 27 December 2026. A package is only built if it meets timing at every corner and passes
+As of 28 December 2026. A package is only built if it meets timing at every corner and passes
 FES's sign-off, and every model has had one. "Diagnostic" is the
 [open ROM](../../../cores/fes-amiga/README.md#tests) reporting "Every test passed" on a
 DE25-Nano. A result belongs to the build that ran, so a later change to the RTL has to earn it again.
@@ -128,16 +128,17 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `a600-ntsc` | Passed | The same Workbenches, one floppy game |
 | `a1200-pal` | Passed | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, four floppy games, a WHDLoad game and a 10.3 GB disk image |
 | `a1200-ntsc` | Not noted | Kickstart 3.0 and 3.1, Workbench 3.1 from floppy and hard disk, two floppy games |
-| `a1230-pal` | Passed, with all 64 MiB of fast RAM | Kickstart 3.1, Workbench 3.1 from hard disk |
-| `a1230-ntsc` | Passed, with all 64 MiB of fast RAM | None |
-| `a1230fpu-pal`, `a1230fpu-ntsc` | Passed, with the FPU and all 64 MiB of fast RAM | None |
+| `a1230-pal` | Passed, with all 64 MiB of fast RAM | Kickstart 3.1, Workbench 3.1 from floppy and hard disk, four floppy games, two WHDLoad games |
+| `a1230-ntsc` | Passed, with all 64 MiB of fast RAM | Workbench 3.1 from hard disk, one floppy game |
+| `a1230fpu-pal` | Passed, with the FPU and all 64 MiB of fast RAM | The same as `a1230-pal`, and benchmarks and demos that use the FPU |
+| `a1230fpu-ntsc` | Passed, with the FPU and all 64 MiB of fast RAM | Workbench 3.1 from hard disk, one floppy game |
 | `cd32-pal` | Passed | Seven discs with the pad or the mouse, CD music, and a high score kept in the save memory |
-| `cd32-ntsc` | Not noted | The start screen and two discs |
+| `cd32-ntsc` | Not noted | The start screen, four discs and a high score kept in the save memory. In one game the race is garbled |
 
 [Real software on a DE25-Nano](../../../cores/fes-amiga/docs/tested-software.md) lists every title,
 how far it was played, what failed and which build ran. Those builds have the 68000 and the 68EC020 from
-fes. Three fixes that came out of the tests are in all models' RTL since 51cfe14, and only `a1200-pal` and
-`cd32-pal` have run a build with all three.
+fes. Three fixes that came out of the tests are in all models' RTL since 51cfe14, and every model
+has run a build with them.
 
 Pictures and sound were checked in the stream that the host sends over the network.
 
@@ -179,15 +180,15 @@ CD32 also gets a save memory from the host, and a small program changes a page o
 
 ## Open
 
-- **Not tried on a board.** Picture and sound on a screen at the HDMI connector, saves on an NTSC
-  CD32, and any game for longer than about a minute.
-- **Builds from 51cfe14.** Only `a1200-pal` and `cd32-pal` have run with all three fixes from the
-  software tests; the other eight need a new build and a run.
-- **The 68030 card.** No game has run with it, and Workbench only stood at its desktop for a minute,
-  without input. The diagnostic ran without a floppy or a hard disk. The 68030's clock has 0.70 ns
-  to spare in PAL and 0.62 ns in NTSC, and that changes from fit to fit: an earlier one had 0.003 ns.
-- **The FPU.** Only the diagnostic has used it on a board, without a floppy or a hard disk. The 68030's clock has 0.63 ns to spare
-  in PAL and 0.47 ns in NTSC, and the FPU isn't what limits it.
+- **Not tried on a board.** Picture and sound on a screen at the HDMI connector, and any game for
+  longer than about a minute.
+- **Super Skidmarks 2 on `cd32-ntsc`.** The picture behind the cars is garbled in a race. It is clean on
+  `cd32-pal`. The cause is not known yet.
+- **The end of a hard disk.** On an A600 or A1200 the last sectors of an image whose size is not a whole
+  number of 516,096 bytes can't be read until [fes PR 1490](https://github.com/fes-system/fes/pull/1490)
+  is in the host's software.
+- **The 68030's clock.** Without the FPU it has 0.70 ns to spare in PAL and 0.62 ns in NTSC, with it
+  0.63 and 0.47 ns, and the FPU isn't what limits it. That changes from fit to fit: an earlier one had 0.003 ns.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,
