@@ -49,7 +49,20 @@ module a1200_sdram (
     input  logic [15:0] io_wdata,
     output logic        io_ack,
 
-    output logic        cs_n, ras_n, cas_n, we_n,
+    // The second chip, for a1230_sdram: where the 24 steps are and what has the slots, and
+    // what that module wants on the pins. Without it own_go and holds_second are 0.
+    output logic [4:0]  slot_step,
+    output logic        slot_first, slot_first_we, slot_second, slot_second_we, slot_command,
+    output logic [31:0] in_words,
+    input  logic        holds_second, own_go,
+    input  logic [2:0]  own_command,
+    input  logic [1:0]  own_ba, own_dqm,
+    input  logic [12:0] own_a,
+    input  logic        own_oe,
+    input  logic [15:0] own_dq,
+
+    output logic [1:0]  cs_n,
+    output logic        ras_n, cas_n, we_n,
     output logic [1:0]  ba, dqm,
     output logic [12:0] a,
     output logic [15:0] dq_o,
@@ -94,12 +107,12 @@ module a1200_sdram (
                     setup <= 1'b1; boot <= boot + 10'd1; since_refresh <= '0;
                 end else if (refresh_must || (refresh_due && !cpu_req)) begin
                     source <= S_REFRESH; since_refresh <= '0;
-                end else if (cpu_req) begin
+                end else if (cpu_req && !holds_second) begin
                     source <= S_CPU;
                     second <= '{go: 1'b1, we: cpu_we, addr: {cpu_addr[24:2], 2'b00},
                         be: cpu_addr[1] ? {4'b0000, cpu_be} : {cpu_be, 4'b0000}, data: {2{cpu_wdata}}};
                     cpu_low <= cpu_addr[1];
-                end else if (io_req) begin
+                end else if (io_req && !holds_second) begin
                     source <= S_IO;
                     second <= '{go: 1'b1, we: 1'b1, addr: {io_addr[24:2], 2'b00},
                         be: {io_be, 6'b000000} >> {io_addr[1:0], 1'b0}, data: {4{io_wdata}}};
@@ -128,7 +141,9 @@ module a1200_sdram (
     localparam logic [12:0] EXTENDED_MODE = 13'h000;  // full drive, refresh every bank
     command_t command = C_NOP;
     assign {ras_n, cas_n, we_n} = command;
-    assign cs_n = 1'b0;
+    // Without a second chip in use, its chip select never moves and neither does the first one's.
+    logic own = 1'b0;
+    assign cs_n = {!own, own};
 
     // One access: ACT, the column command two clocks later, and then the beats.
     access_t    cur;
@@ -159,14 +174,20 @@ module a1200_sdram (
         end
         if (beat == 3'd1) begin
             command <= cur.we ? C_WRITE : C_READ;
-            a <= {3'b001, cur.addr[9:0]};                 // A10: precharge afterwards
+            {a, ba} <= {3'b001, cur.addr[9:0], cur.addr[11:10]};      // A10: precharge afterwards
         end
         if (cur.we && beat >= 3'd1 && beat <= 3'd4) begin
             dq_oe <= 1'b1; dq_o <= cur.data[63:48]; dqm <= ~cur.be[7:6];
             cur.data <= cur.data << 16; cur.be <= cur.be << 2;
         end
+        own <= own_go;
+        if (own_go) begin command <= command_t'(own_command); {a, ba} <= {own_a, own_ba}; end
+        if (own_oe) {dqm, dq_oe, dq_o} <= {own_dqm, 1'b1, own_dq};
         if (rst) begin beat <= 3'd7; cur <= '0; end
     end
+    assign slot_step = step;
+    assign {slot_first, slot_first_we, slot_second, slot_second_we} = {first.go, first.we, second.go, second.we};
+    assign slot_command = step == 5'd0 || step == 5'd12 || beat == 3'd1;
 
     // The words of a read, one by one, and then together.
     logic [15:0] pin;
@@ -179,4 +200,5 @@ module a1200_sdram (
         if (step == 5'd22 && cur_read_second) cpu_rdata <= cpu_low ? {words[15:0], pin} : words[47:16];
         if (step == 5'd13) cur_read_second <= source == S_CPU && !cur.we;
     end
+    assign in_words = {words[15:0], pin};
 endmodule

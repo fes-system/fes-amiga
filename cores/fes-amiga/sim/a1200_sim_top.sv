@@ -2,12 +2,21 @@
 // Simulation top: the A1200 with the FES 68EC020 and memories that follow the
 // machine's memory contract to the clock. Read data is garbage until the clock in
 // which the contract says it is valid.
+// A1200_CARD puts the 68030 card (a1230_card.sv) in the 68EC020's place.
 module a1200_sim_top
     import amiga_pkg::*;
 #(
+    parameter bit FPU = 1'b0,             // on the 68030 card
     parameter bit CD32 = 1'b0             // with the extension ROM in the upper half of rom
 ) (
     input  logic        clk, rst, ntsc,
+`ifdef A1200_CARD
+    input  logic        clk3, cpu_clk,           // three times and twice clk; they rise together
+    output logic [31:0] violations [2],
+    output logic [31:0] c_addr, c_din, c_dout,   // the 68030's own bus
+    output logic [2:0]  c_fc,
+    output logic        c_as_n, c_rw,
+`endif
     input  logic        fast_ram,                // 4 MiB in the trapdoor
     output logic [2:0]  phase,
     // DF0: a bench memory.
@@ -67,10 +76,6 @@ module a1200_sim_top
     output logic        dbg_rga_we,
     output logic [15:0] dbg_cdb
 );
-    logic [63:0] ram [1 << 18] /* verilator public_flat_rw */;
-    logic [31:0] rom [1 << 18] /* verilator public_flat_rw */;
-    logic [31:0] fast [1 << 20] /* verilator public_flat_rw */;
-
     logic        clk_en_p, clk_en_n, reset_in_n, reset_out, as_n, rw, berr_n, avec_n;
     logic [31:0] addr;
     logic [2:0]  fc, ipl_n;
@@ -81,6 +86,12 @@ module a1200_sim_top
     logic [7:0]  ram_be;
     logic [20:3] ram_addr;
     logic [19:2] rom_addr;
+`ifndef A1200_CARD
+    logic [63:0] ram [1 << 18] /* verilator public_flat_rw */;
+    logic [31:0] rom [1 << 18] /* verilator public_flat_rw */;
+    logic [31:0] fast [1 << 20] /* verilator public_flat_rw */;
+
+    wire         held = rst;
     logic [63:0] ram_wdata, ram_rdata, ram_q;
     logic [31:0] rom_rdata, rom_q;
     logic [15:0] noise;
@@ -116,12 +127,52 @@ module a1200_sim_top
             else for (int i = 0; i < 4; i++) if (fast_be[i]) fast[fast_addr[21:2]][8*i +: 8] <= fast_wdata[8*i +: 8];
         end
     end
+`else
+    // With the 68030 card everything is in the DE25-Nano's two SDRAM chips, behind its controllers.
+    logic        ready, held, rom_wait, exp_sel, exp_ready;
+    logic [63:0] ram_wdata, ram_rdata;
+    logic [31:0] rom_rdata, exp_rdata;
+    assign held = rst || !ready;
+    assign {exp_sel, exp_ready, exp_rdata} = {1'b0, 1'b1, 32'hFFFF_FFFF};
+    always_ff @(posedge clk) if (held || rom_valid) rom_wait <= 1'b0; else if (rom_req) rom_wait <= 1'b1;
+    logic        memory_ack;
+    assign rom_valid = rom_wait && memory_ack;
+
+    logic        fast_read, fast_write, fast_hit, fast_taken, holds_second, own_go, own_oe;
+    logic [25:2] fast_addr;
+    logic [3:0]  fast_be, fast_valid;
+    logic [31:0] fast_wdata, fast_line [4], in_words;
+    logic [4:0]  slot_step;
+    logic        slot_first, slot_first_we, slot_second, slot_second_we, slot_command;
+    logic [2:0]  own_command;
+    logic [1:0]  own_ba, own_dqm;
+    logic [12:0] own_a;
+    logic [15:0] own_dq;
+    logic [1:0]  cs_n, ba, dqm;
+    logic        ras_n, cas_n, we_n, dq_oe;
+    logic [12:0] a;
+    logic [15:0] dq_o, dq_i, chip_q [2];
+    logic        drive [2];
+    a1200_sdram memory (.clk, .clk3, .rst, .phase, .ready, .ram_req, .ram_we, .ram_be, .ram_addr(23'(ram_addr)), .ram_wdata, .ram_rdata,
+        .cpu_req(rom_wait), .cpu_we(1'b0), .cpu_be(4'hF), .cpu_addr(24'h0C0000 + 24'(rom_addr)), .cpu_wdata('0), .cpu_rdata(rom_rdata),
+        .cpu_ack(memory_ack), .io_req(1'b0), .io_be('0), .io_addr('0), .io_wdata('0), .io_ack(), .*);
+    a1230_sdram fast_memory (.start(ready), .*);
+    for (genvar i = 0; i < 2; i++) begin : chip
+        fes_sdram_chip #(.CHIP(i), .CLK_PS(11636), .T_INIT_PS(100000000), .T_REFI_PS(7800000), .POSTPONE_MAX(1), .EXPECT_EMRS(1)) model (
+            .clk(!clk3), .cke(1'b1), .cs_n(cs_n[i]), .ras_n, .cas_n, .we_n, .ba, .a, .dqm, .dq_in(dq_o), .dq_in_oe(dq_oe),
+            .fault(4'd0), .dq_out(chip_q[i]), .drive(drive[i]), .violations(violations[i]), .refreshes(), .activates(), .columns());
+    end
+    always_ff @(negedge clk3) begin
+        dq_i <= drive[1] ? chip_q[1] : chip_q[0];
+        if (drive[0] && drive[1]) $display("both SDRAM chips drive the data lines");
+    end
+`endif
 
     logic        ide_rd, ide_wr, ide_irq;
     logic [1:0]  ide_cs_n;
     logic [2:0]  ide_addr;
     logic [15:0] ide_wdata, ide_rdata;
-    ata_drive drive (.clk, .rst(rst || !reset_in_n || reset_out), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata,
+    ata_drive drive_i (.clk, .rst(held || !reset_in_n || reset_out), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata,
         .ide_irq, .led(), .present(hd_present), .sectors(hd_sectors), .cylinders(hd_sectors[24:9]), .heads(5'd16), .spt(6'd32),
         .disk_req(hd_req), .disk_we(hd_we), .disk_lba(hd_lba), .disk_done(hd_done), .disk_error(1'b0), .buf_addr(hd_buf_addr),
         .buf_we(hd_buf_we), .buf_wdata(hd_buf_wdata), .buf_rdata(hd_buf_rdata), .frozen(1'b0), .fenced());
@@ -131,7 +182,7 @@ module a1200_sim_top
     logic [18:0] fda [1];
     logic [15:0] fdw [1];
     assign fd_addr = fda[0]; assign fd_wdata = fdw[0];
-    a1200_machine #(.CD32(CD32)) machine (.clk, .rst, .ntsc, .ext_rom(CD32), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
+    a1200_machine #(.CD32(CD32)) machine (.clk, .rst(held), .ntsc, .ext_rom(CD32), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
         .cpu_reset_in_n(reset_in_n), .cpu_reset_out(reset_out), .cpu_addr(addr[23:0]), .cpu_as_n(as_n), .cpu_rw(rw), .cpu_fc(fc),
         .cpu_siz(siz), .cpu_dout(dout), .cpu_din(din), .cpu_dsack_n(dsack_n), .cpu_berr_n(berr_n), .cpu_avec_n(avec_n),
         .cpu_ipl_n(ipl_n), .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr, .rom_valid, .rom_rdata,
@@ -146,8 +197,16 @@ module a1200_sim_top
         .par_o(), .par_oe(), .par_strobe_n(), .par_ack_n(1'b1), .par_busy(1'b1), .par_pout(1'b1), .par_sel(1'b1),
         .par_busy_o(), .par_pout_o(), .par_sel_o(), .dbg_owner, .dbg_hpos, .dbg_rga, .dbg_rga_we, .dbg_cdb);
 
+`ifndef A1200_CARD
     m68020 cpu (.clk, .rst, .clk_en_p, .clk_en_n, .addr, .fc, .siz, .as_n, .ds_n(), .rw, .rmc_n(), .data_in(din), .data_out(dout),
         .data_oe(), .dsack_n, .berr_n, .avec_n, .ipl_n, .br_n(1'b1), .bg_n(), .bus_oe(), .cdis_n(1'b1), .reset_in_n,
         .halt_in_n(reset_in_n), .reset_out, .halt_out(o_halted));
+`else
+    assign addr[31:24] = '0;
+    a1230_card #(.FPU(FPU)) card (.clk, .cpu_clk, .rst(held), .phase0(phase[0]), .board_reset_in_n(reset_in_n), .board_reset_out(reset_out),
+        .board_addr(addr[23:0]), .board_as_n(as_n), .board_rw(rw), .board_fc(fc), .board_siz(siz), .board_dout(dout), .board_din(din),
+        .board_dsack_n(dsack_n), .board_ipl_n(ipl_n), .halted(o_halted), .*);
+    assign {c_addr, c_as_n, c_rw, c_din, c_dout, c_fc} = {card.a, card.as_n, card.a_rw, card.din, card.wdata, card.a_fc};
+`endif
     assign {o_addr, o_as_n, o_rw, o_din, o_dout} = {addr[23:0], as_n, rw, din, dout};
 endmodule

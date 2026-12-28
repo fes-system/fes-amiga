@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 
 from boards.de25nano.package.export_core_package import build_identity, verify_record_source_at_revision
 from boards.de25nano.producers import build_amiga_package as producer
@@ -25,6 +26,8 @@ MODELS = {'a500-pal': 'fes.amiga', 'a500-ntsc': 'fes.amiga-ntsc',
           'a500plus-pal': 'fes.amiga-500plus', 'a500plus-ntsc': 'fes.amiga-500plus-ntsc',
           'a600-pal': 'fes.amiga-600', 'a600-ntsc': 'fes.amiga-600-ntsc',
           'a1200-pal': 'fes.amiga-1200', 'a1200-ntsc': 'fes.amiga-1200-ntsc',
+          'a1230-pal': 'fes.amiga-1200-030', 'a1230-ntsc': 'fes.amiga-1200-030-ntsc',
+          'a1230fpu-pal': 'fes.amiga-1200-030-fpu', 'a1230fpu-ntsc': 'fes.amiga-1200-030-fpu-ntsc',
           'cd32-pal': 'fes.amiga-cd32', 'cd32-ntsc': 'fes.amiga-cd32-ntsc'}
 
 
@@ -56,8 +59,8 @@ class Component(unittest.TestCase):
         self.assertEqual(sorted(self.listed), sorted(staged))
         chips = ROOT / 'cores/fes-amiga/rtl'
         shared = ROOT / 'cores/fes-common/rtl'
-        rtl = {path.name for folder in (AMIGA, chips, shared / 'm68000', shared / 'm68020')
-               for path in folder.glob('*.sv')}
+        rtl = {path.name for folder in (AMIGA, chips, shared / 'm68000', shared / 'm68020', shared / 'm68882')
+               for path in folder.glob('*.sv')} - {'m68ec030.sv'}   # no model has it
         self.assertLessEqual(rtl, {Path(name).name for name in self.files})
 
     def test_packages_come_before_the_files_that_use_them(self):
@@ -71,10 +74,18 @@ class Component(unittest.TestCase):
 
     def test_only_machines_with_a_68000_have_its_assignments(self):
         core = self.files['fes_amiga_core.sv'].decode()
+        self.assertRegex(core, r'begin : card\n(?:(?!begin : )[\s\S])*\n            a1230_card #\(.FPU\(FPU\)\) card \(')
+        card = (ROOT / 'cores/fes-amiga/rtl/a1230_card.sv').read_text()
+        self.assertRegex(card, r'\blogic [^;]*\ben_p\b')
+        self.assertRegex(card, r'\n    m68030 #\(.COPROCESSOR\(FPU\)\) cpu \(')
+        self.assertRegex(card, r'begin : fpu\n(?:(?!begin : )[\s\S])*\n        m68882 chip \(')
         self.assertRegex(core, r'begin : a500\n(?:(?!begin : )[\s\S])*\n        m68000 cpu \(')
         for model in MODELS:
             nodes = [node for _, _, node in self.build.assignments(model)]
-            self.assertEqual(nodes.count('core|a500.cpu'), 0 if model.startswith(('a1200', 'cd32')) else 2, model)
+            self.assertEqual(nodes.count('core|a1200.card.card|en_p'), model.startswith('a1230'), model)
+            for chip in ('cpu', 'fpu.chip'):
+                self.assertEqual(nodes.count('core|a1200.card.card|' + chip), model.startswith('a1230fpu'), model)
+            self.assertEqual(nodes.count('core|a500.cpu'), 0 if model.startswith(('a1200', 'a1230', 'cd32')) else 2, model)
 
     def test_only_aga_machines_have_a_clock_for_its_memory(self):
         files, _, _ = self.build.board.component_files(self.build, self.build.board.capture(self.build), model='a1200-pal')
@@ -84,7 +95,12 @@ class Component(unittest.TestCase):
         self.assertRegex(self.wrapper, r'`ifdef FES_AMIGA_1200\n    input  logic +sdram_mem_clk,')
         self.assertEqual({name for name in files if files[name] != self.files.get(name)}, {'fes_de25_amiga_standard_hw.tcl'})
         with self.assertRaises(ValueError):
-            self.build.with_memory_clock(b'')
+            self.build.with_clocks(b'', [b'mem_clk'])
+        files, _, _ = self.build.board.component_files(self.build, self.build.board.capture(self.build), model='a1230-pal')
+        card = files['fes_de25_amiga_standard_hw.tcl'].decode()
+        self.assertEqual(card.replace('sdram_cpu_clk cpu_clk Input 1 ', '').count(port), 1)
+        self.assertEqual(card.count('sdram_cpu_clk cpu_clk Input 1'), 1)
+        self.assertRegex(self.wrapper, r'`ifdef FES_AMIGA_1200_030\n    input  logic +sdram_cpu_clk,')
 
     def test_the_transport_is_the_shared_one_unchanged(self):
         source = (FES / 'zx81-hps/fes_de25_computer.v').read_bytes()
@@ -133,11 +149,12 @@ class Clocks(unittest.TestCase):
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             vco = Fraction(self.clocks.REFERENCE_HZ * entry['m'], entry['n'])
             # The A1200's third clock, exactly three times the machine's, costs accuracy.
-            aga = model.startswith(('a1200-', 'cd32-'))
+            aga = model.startswith(('a1200-', 'a1230', 'cd32-'))
             speed, audio = {'pal': (80, 230), 'ntsc': (340, 920)}[model.split('-')[1]] if aga else (10, 400)
             self.assertLess(abs(vco / entry['c0'] / self.AMIGA_HZ[model.split('-')[1]] - 1), Fraction(speed, 1_000_000), model)
             self.assertLess(abs(vco / entry['c1'] / 12_288_000 - 1), Fraction(audio, 1_000_000), model)
             self.assertEqual(entry.get('c2'), entry['c0'] // 3 if aga else None)
+            self.assertEqual(entry.get('c3'), entry['c0'] // 2 if model.startswith('a1230') else None)
             # Between the VCOs that FES's reviewed DE25 PLLs have.
             self.assertTrue(2_400_000_000 <= vco <= 4_300_000_000, model)
 
@@ -145,20 +162,21 @@ class Clocks(unittest.TestCase):
         display = load(FES / 'display/build.py')
         shared_pll = (FES / 'machine/machine_pll.ip').read_text()
         three_clocks = (FES / 'ramtest_managed/machine_pll_sdram100c3.ip').read_text()
+        four_clocks = (FES / 'cdi/machine_pll.ip').read_text()
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             path = AMIGA / entry['pll_ip']
-            a1200 = model.startswith(('a1200-', 'cd32-'))
-            self.assertEqual(path.name, 'machine_pll_%s%s.ip' % ('a1200_' if a1200 else '', model.split('-')[1]))
+            a1200, card = model.startswith(('a1200-', 'cd32-')), model.startswith('a1230')
+            self.assertEqual(path.name, 'machine_pll_%s%s.ip' % ('a1230_' if card else 'a1200_' if a1200 else '', model.split('-')[1]))
             self.assertEqual(sha256(path), entry['pll_ip_sha256'])
             clock = self.build.model_clock(model)
             parameters = self.build.board.machine_pll(self.build, display, path.read_bytes(), model)
             self.assertEqual(clock['pll_ip'], 'sources/misteross/boards/de25nano/amiga/' + path.name)
             machine, audio = (parameters['gui_output_clock_frequency%d' % n] for n in (0, 1))
-            if a1200:
-                self.assertEqual(clock['sdram_clocks'], (('mem_clk', 2),))
-                # Every line of FES's own PLL with three clocks, but for numbers.
+            if a1200 or card:
+                self.assertEqual(clock['sdram_clocks'], (('mem_clk', 2), ('cpu_clk', 3)) if card else (('mem_clk', 2),))
+                # Every line of FES's own PLL with as many clocks, but for numbers.
                 numbers = re.compile(r'\d+(\.\d+)?')
-                self.assertEqual(numbers.sub('#', path.read_text()), numbers.sub('#', three_clocks))
+                self.assertEqual(numbers.sub('#', path.read_text()), numbers.sub('#', four_clocks if card else three_clocks))
                 continue
             self.assertEqual(clock['sdram_clocks'], ())
             text = shared_pll
@@ -228,11 +246,11 @@ class Signoff(unittest.TestCase):
             return machine_findings.review(text, '', bases)
 
         machine = [f'{core}{model}.machine|phase_q[{bit}]' for model in ('a500', 'a1200') for bit in range(3)]
-        bus = [f'{core}a1200.cpu|bus|left[{bit}]' for bit in range(3)]
+        bus = [f'{core}a1200.plain.cpu|cpu|g_020.bus|left[{bit}]' for bit in range(3)]
         (entry,) = review(tension(*machine, *bus, machine[0] + '~DUPLICATE'), 'TMC-20602')
         self.assertEqual((entry['violations'], entry['groups'][0]['rows']), (10, 10))
         self.assertEqual(review(both(machine[3]), 'LNT-30010')[0]['violations'], 1)
-        for text, rule in ((tension(core + 'a1200.cpu|bus|a[1]'), 'TMC-20602'),
+        for text, rule in ((tension(core + 'a1200.plain.cpu|cpu|g_020.bus|a[1]'), 'TMC-20602'),
                            (tension(machine[0].replace('|core|', '|display|')), 'TMC-20602'),
                            (both(core + 'a1200.machine|sys_rst'), 'LNT-30010'),
                            (both(core + 'a500.cpu|cpu_rst'), 'LNT-30010'),
@@ -287,6 +305,17 @@ class Package(unittest.TestCase):
         return producer.create_build_record(self.root, self.REPOSITORY, self.revision, tools,
                                             {'toolchain': 'quartus', 'fixture': True}, self.captured[model], model=model)
 
+    def test_the_producer_takes_every_recipes_options(self):
+        # core_dev.py prepare hands them to both functions.
+        contract = tomllib.loads((ROOT / 'cores/fes-amiga/fes/core.toml').read_text())
+        for recipe in contract['recipes']:
+            options = dict(recipe.get('producer_options', {}), identity_version=2)
+            with self.subTest(core=recipe['core_id']):
+                # The fixture is not a FES checkout, so only the call is checked.
+                with mock.patch.object(shared, 'require_clean_source', return_value='checked'):
+                    self.assertEqual(producer._require_clean_source(self.root, **options), 'checked')
+                self.assertEqual(MODELS[options.get('model', 'a500-pal')], recipe['core_id'])
+
     def test_each_model_is_a_package_of_its_own(self):
         identities = set()
         for model, core_id in MODELS.items():
@@ -300,7 +329,7 @@ class Package(unittest.TestCase):
             self.assertEqual(parameters['firmware_delivery'], 'gp-firmware-upload-v1')
             self.assertEqual(parameters['guest_memory'], 'hps-window')
             self.assertEqual(parameters['machine_clock_hz'],
-                             ({'pal': 28373016, 'ntsc': 28645833} if machine in ('a1200', 'cd32') else
+                             ({'pal': 28373016, 'ntsc': 28645833} if machine in ('a1200', 'a1230', 'a1230fpu', 'cd32') else
                               {'pal': 28375000, 'ntsc': 28636364})[model.split('-')[1]])
             manifest = tomllib.loads(producer.manifest(record, self.payload, root=self.root).decode())
             self.assertEqual(manifest['core']['id'], core_id)

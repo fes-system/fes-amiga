@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Random traffic on every port of the A1200's SDRAM controller at once, against
-// a copy of what the memory should hold. The chip model counts broken timing rules.
+// a copy of what the memory should hold, and on the 68030 card's beside it. The chip model counts broken timing rules.
 #include "Va1200_memory_top.h"
 #include "verilated.h"
 #include <cstdint>
@@ -61,13 +61,54 @@ struct Bench {
         check(((got ^ w.value) & w.mask) == 0, what, clocks);
     }
 
+    // The card's bus: cycles that begin and end with the machine's clock. Every long word is announced
+    // half a clock before the processor takes it.
+    double card_rate = 0, burst_rate = 0.5;
+    bool card_on = false, card_due = false, card_end = false;
+    int card_beats = 0, card_beat = 0, card_start = 0;
+    unsigned card_reads = 0, card_words = 0, card_writes = 0;
+    uint64_t card_wait = 0, card_first = 0, card_longest = 0;
+    std::unordered_map<uint32_t, Half> card_memory;
+    void card_begin() {
+        if (card_end) { t.fast_read = t.fast_write = 0; card_on = card_end = false; return; }
+        if (card_on) { card_wait++; return; }
+        t.fast_wdata = random();
+        if (!t.ready || !chance(card_rate)) return;
+        const uint32_t area = chance(0.8) ? random() % 64 : random() & 0xffffff;
+        t.fast_addr = chance(0.3) ? t.fast_addr ^ (random() & 7) : area;
+        card_on = true; card_beat = 0; card_wait = 1;
+        t.fast_be = 1 + random() % 15;
+        if (chance(0.35)) {
+            t.fast_write = 1; card_writes++;
+            std::swap(memory, card_memory); store(t.fast_addr * 2, t.fast_wdata, t.fast_be, 2); std::swap(memory, card_memory);
+        } else { t.fast_read = 1; card_beats = chance(burst_rate) ? 4 : 1; card_reads++; }
+    }
+    void card_middle() {                                   // the processor samples STERM
+        if (!card_on || card_end) return;
+        const int word = (t.fast_addr + card_beat) & 3;
+        if (t.fast_write) card_end = t.fast_taken;
+        else if (t.fast_hit && t.fast_valid >> word & 1) {
+            if (!card_beat) { card_first += card_wait; if (card_wait > card_longest) card_longest = card_wait; }
+            card_due = true; card_end = ++card_beat == card_beats;
+        }
+    }
+    void card_take() {
+        if (!card_due) return;
+        card_due = false; card_words++;
+        const int word = (t.fast_addr + card_beat - 1) & 3;
+        std::swap(memory, card_memory); const Want w = load((t.fast_addr & ~3u | word) * 2, 2); std::swap(memory, card_memory);
+        compare(w, t.fast_line[word], "card read");
+    }
+
     // One machine clock. The inputs change just after its edge.
     void clock() {
         for (int i = 0; i < 3; i++) {
             t.clk3 = 1; t.eval();
-            if (t.clk) machine();
+            if (t.clk) { machine(); card_begin(); }
             t.eval();
             t.clk3 = 0; t.eval();
+            if (i == 1) card_middle();
+            if (i == 2) card_take();
             // What the next edge of the machine clock sees.
             if (i == 2) {
                 if (t.phase >= 5) compare(ram, t.ram_rdata, "chip bus read");
@@ -148,14 +189,26 @@ int main(int argc, char **argv) {
         b.ram_rate = r[0]; b.cpu_rate = r[1]; b.io_rate = r[2];
         for (int i = 0; i < 60000; i++) b.clock();
     }
+    // With the card, alone at first. The machine's accesses must not notice it.
+    const double card_rates[][4] = {{0, 0, 1, 0}, {0, 0, 1, 1}, {1, 0, 1, 0.5}, {0.5, 0.1, 0.5, 0.5}, {0.9, 0.9, 0.2, 0.3}, {1, 1, 1, 1}};
+    for (const auto &r : card_rates) {
+        b.ram_rate = r[0]; b.cpu_rate = r[1]; b.io_rate = 0; b.card_rate = r[2]; b.burst_rate = r[3];
+        const unsigned reads = b.card_reads, words = b.card_words, writes = b.card_writes; const uint64_t first = b.card_first;
+        for (int i = 0; i < 80000; i++) b.clock();
+        printf("card: chip bus %.1f, ROM %.1f, bursts %.1f: %u reads of %u long words and %u writes; the first word after %.2f clocks\n", r[0], r[1], r[3],
+               b.card_reads - reads, b.card_words - words, b.card_writes - writes, double(b.card_first - first) / (b.card_reads - reads));
+    }
+    b.card_rate = 0;
     b.read_back(4000);
-    const double each = double(b.clocks) * 34.92e-3 / b.t.refreshes;
+    const double each = double(b.clocks) * 34.92e-3 / (b.t.refreshes < b.t.fast_refreshes ? b.t.refreshes : b.t.fast_refreshes);
     check(each <= 7.8, "refreshes too far apart", b.clocks);
-    check(b.t.violations[0] == 0 && b.t.violations[1] == 0, "the chip's timing rules", b.clocks);
+    check(b.t.violations[0] == 0 && b.t.violations[1] == 0 && b.t.violations[2] == 0, "the chip's timing rules", b.clocks);
+    check(b.t.collisions == 0, "both chips drive the data lines", b.clocks);
+    check(b.card_words > 100000 && b.card_longest < 40, "the card's memory is too slow", b.clocks);
     check(b.compared > 100000, "too few reads compared", b.clocks);
     printf("%llu clocks, %u chip bus reads, %u processor reads, %u compared, %llu from the firmware port\n"
-           "a refresh every %.2f us; the processor's longest wait is %llu clocks; %u + %u rules broken; %d failures\n",
+           "a refresh every %.2f us; the processor's longest wait is %llu clocks; %u + %u + %u rules broken; %d failures\n",
            (unsigned long long)b.clocks, b.ram_reads, b.cpu_reads, b.compared, (unsigned long long)b.io_done, each,
-           (unsigned long long)b.cpu_longest, b.t.violations[0], b.t.violations[1], failures);
+           (unsigned long long)b.cpu_longest, b.t.violations[0], b.t.violations[1], b.t.violations[2], failures);
     return failures != 0;
 }

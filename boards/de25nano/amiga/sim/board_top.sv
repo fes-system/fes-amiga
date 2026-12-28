@@ -6,6 +6,7 @@
 module board_top (
     input  logic         clk_sys, machine_clk, pixel_clk, reset_n,
     input  logic         mem_clk,                  // the A1200's: three times machine_clk
+    input  logic         cpu_clk,                  // the 68030 card's: twice machine_clk
     // The two register blocks on the host's bus.
     input  logic [4:0]   computer_address,
     input  logic         computer_read, computer_write,
@@ -51,11 +52,15 @@ module board_top (
     logic [12:0]  dram_addr;
     logic [1:0]   dram_ba, dram_cs_n, dram_dqm;
     logic [15:0]  dram_dq_i, dram_dq_o, chip_q;
+    logic [31:0]  broken [2];
     // The scanout's side of the host stays idle, and HDMI is ready.
     fes_de25_amiga_standard #(.BUILD_ID(128'h00112233_44556677_8899aabb_ccddeeff)) board (
         .clk_sys, .machine_clk, .pixel_clk,
 `ifdef FES_AMIGA_1200
         .sdram_mem_clk(mem_clk),
+`endif
+`ifdef FES_AMIGA_1200_030
+        .sdram_cpu_clk(cpu_clk),
 `endif
         .reset_n, .scanout_reset_n(reset_n), .pixel_reset_n(reset_n),
         .machine_reset_n(reset_n), .video_ready(1'b1), .stream_ready(1'b1), .clock_fault(1'b0),
@@ -77,10 +82,24 @@ module board_top (
     fes_sdram_chip #(.CLK_PS(CLK_PS), .T_INIT_PS(100000000), .T_REFI_PS(7800000), .POSTPONE_MAX(1), .EXPECT_EMRS(1)) chip (
         .clk(dram_clk), .cke(dram_cke), .cs_n(dram_cs_n[0]), .ras_n(dram_ras_n), .cas_n(dram_cas_n), .we_n(dram_we_n),
         .ba(dram_ba), .a(dram_addr), .dqm(dram_dqm), .dq_in(dram_dq_o), .dq_in_oe(dram_dq_oe), .fault(4'd0),
-        .dq_out(chip_q), .drive(), .violations, .refreshes(), .activates(), .columns());
+        .dq_out(chip_q), .drive(), .violations(broken[0]), .refreshes(), .activates(), .columns());
+    assign violations = broken[0] + broken[1];
+`ifdef FES_AMIGA_1200_030
+    // The second chip, for the card's fast RAM.
+    logic [15:0]  second_q;
+    logic         second_drives;
+    fes_sdram_chip #(.CHIP(1), .CLK_PS(CLK_PS), .T_INIT_PS(100000000), .T_REFI_PS(7800000), .POSTPONE_MAX(1), .EXPECT_EMRS(1)) second (
+        .clk(dram_clk), .cke(dram_cke), .cs_n(dram_cs_n[1]), .ras_n(dram_ras_n), .cas_n(dram_cas_n), .we_n(dram_we_n),
+        .ba(dram_ba), .a(dram_addr), .dqm(dram_dqm), .dq_in(dram_dq_o), .dq_in_oe(dram_dq_oe), .fault(4'd0),
+        .dq_out(second_q), .drive(second_drives), .violations(broken[1]), .refreshes(), .activates(), .columns());
+`else
+    wire [15:0]   second_q = '0;
+    wire          second_drives = 1'b0;
+    assign broken[1] = {32{!dram_cs_n[1]}};        // nothing may select it
+`endif
 `ifdef FES_AMIGA_1200
     // The way to the chip and back, which is more than half of this clock.
-    always_ff @(posedge dram_clk) dram_dq_i <= chip_q;
+    always_ff @(posedge dram_clk) dram_dq_i <= second_drives ? second_q : chip_q;
 `else
     assign dram_dq_i = chip_q;
 `endif
