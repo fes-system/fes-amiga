@@ -29,7 +29,8 @@ each:
 | `fes_amiga_core.sv` | The machine, its processor and everything below, on the machine clock |
 | `amiga_sdram.sv`, `a1200_sdram.sv` | The machine's memories in one SDRAM chip; the A1200's at three times the clock |
 | `a1230_sdram.sv` | The 68030 card's fast RAM in the other SDRAM chip |
-| `amiga_firmware.sv` | The Kickstart on its way into that chip |
+| `amiga_memory_clear.sv` | Zeros for the RAM before the machine starts |
+| `amiga_firmware.sv` | The Kickstart on its way into the first chip |
 | `amiga_disks.sv` | The host's Disk operations: what is in each drive |
 | `amiga_disk_link.sv` | The disks' data between the machine and the host's memory |
 | `amiga_cd_unit.sv`, `amiga_cd_link.sv` | The same two for a CD32's disc |
@@ -59,6 +60,11 @@ host's memory.
 An A1200 has the same two accesses per slot and the same map, but each is a burst of
 64 bits: Alice reads four words at once, and the 68EC020 gets its 32 bits. The 68030 card's fast RAM
 is the board's second SDRAM chip, which the other models leave alone.
+
+All RAM is cleared each time the core is loaded, because the SDRAM keeps its contents through that and
+Kickstart would run what the last game left resident. It takes 0.8 s, on an A1200 0.4 s and with the
+68030 card 0.6 s. The Kickstart arrives meanwhile, and the machine is held until both are done. A reset
+from the keyboard keeps the memory, as on a real Amiga.
 
 **Kickstart.** The host uploads 256 KiB, the size of 1.2 and 1.3, or for the other machines
 the 512 KiB of the later ones, before it releases the machine. A CD32 takes 1 MiB: the

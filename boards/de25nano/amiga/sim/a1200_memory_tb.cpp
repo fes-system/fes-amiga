@@ -178,12 +178,21 @@ private:
 
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
+    Verilated::randReset(2);
     Bench b;
     b.t.rst = 1; b.t.clk3 = 0;
     for (int i = 0; i < 16; i++) b.clock();
     b.t.rst = 0;
     while (!b.t.ready && b.clocks < 20000) b.clock();
     check(b.t.ready, "the chip is not set up", b.clocks);
+    // The card's chip is cleared before the card starts, beside the machine's own clearing and the Kickstart.
+    auto used = [&] { b.t.survey = !b.t.survey; b.t.eval(); return b.t.used; };
+    check(used() > 1 << 24, "the chip should start with noise in it", b.clocks);
+    const uint64_t from = b.clocks;
+    b.ram_rate = 1; b.io_rate = 0.3;
+    while (!b.t.cleared && b.clocks < from + 40000000) { if (b.clocks == from + 6000000) b.ram_rate = b.io_rate = 0; b.clock(); }
+    check(b.t.cleared && used() == 0, "the card's memory is not cleared", b.clocks);
+    printf("card: cleared in %.0f ms\n", (b.clocks - from) * 34.92e-6);
     const double rates[][3] = {{1, 0, 0}, {0, 1, 0}, {0.9, 0.9, 0.5}, {1, 1, 1}, {0.3, 0.05, 0.02}, {0.5, 0.3, 1}, {1, 0.6, 0}};
     for (const auto &r : rates) {
         b.ram_rate = r[0]; b.cpu_rate = r[1]; b.io_rate = r[2];

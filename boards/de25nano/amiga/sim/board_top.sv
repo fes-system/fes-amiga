@@ -3,7 +3,9 @@
 // checks every command against the data sheet's times. Beside the host's buses
 // the bench sees the chip's contents, and the machine's own picture to compare
 // the host's with.
-module board_top (
+module board_top
+    import amiga_board_pkg::*;
+(
     input  logic         clk_sys, machine_clk, pixel_clk, reset_n,
     input  logic         mem_clk,                  // the A1200's: three times machine_clk
     input  logic         cpu_clk,                  // the 68030 card's: twice machine_clk
@@ -37,6 +39,8 @@ module board_top (
     output logic [10:0]  video_y,
     input  logic [24:0]  peek_address,             // halfwords, as amiga_board_pkg counts them
     output logic [15:0]  peek_data,
+    input  logic         survey,                   // when it changes, the halfwords of RAM that aren't zero are counted
+    output int           used,
     output logic [31:0]  violations
 );
 `ifdef FES_AMIGA_1200_NTSC
@@ -105,6 +109,18 @@ module board_top (
 `endif
     // The controller's addresses are {row, bank, column}, the model's {bank, row, column}.
     assign peek_data = chip.mem[{peek_address[11:10], peek_address[24:12], peek_address[9:0]}];
+
+    always @(survey) begin
+        used = 0;
+        for (int i = 0; i < 1 << 25; i++) begin
+            automatic logic [24:0] at = {i[22:10], i[24:23], i[9:0]};
+            if (chip.mem[i] != 0 && (at - RAM_BASE < RAM_SIZE || at - FAST_BASE < FAST_SIZE))
+                used++;
+`ifdef FES_AMIGA_1200_030
+            if (second.mem[i] != 0) used++;
+`endif
+        end
+    end
 
     assign pixel   = !board.core.machine_held;
     assign half    = !board.core.phase[0];

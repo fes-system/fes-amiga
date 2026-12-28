@@ -13,6 +13,8 @@
 //   chip bus   req  ACT  RD/WR       data
 //   second                           req   ACT  RD/WR       data ack
 //
+// A write to a pair of words has its second WR in phase 4, for clearing the memory.
+//
 // The chip's clock is the machine clock inverted, so it samples commands half a
 // clock after they leave. At CAS latency 2 a word is on the pins from 8 ns
 // after the falling edge one clock after the READ until 2.5 ns after the next
@@ -30,6 +32,7 @@ module amiga_sdram (
     // Chip bus: one clock in phase 1. Data from the middle of phase 5 to that
     // of the next.
     input  logic        ram_req, ram_we,
+    input  logic        ram_pair,         // a write goes to the next word too; ram_addr is even
     input  logic [1:0]  ram_be,
     input  logic [24:0] ram_addr,         // halfwords
     input  logic [15:0] ram_wdata,
@@ -81,6 +84,7 @@ module amiga_sdram (
     typedef enum logic [1:0] {S_IDLE, S_CPU, S_IO} source_t;
     source_t    second;                               // who has the second slot
     logic       open, write;                          // a column command follows
+    logic       pair;                                 // and another one after it
     logic [1:0] mask;
     logic [9:0] column;
 
@@ -98,18 +102,20 @@ module amiga_sdram (
         open <= 1'b0;
         if (rst) begin
             step <= '0; since_refresh <= '0; second <= S_IDLE;
-            write <= 1'b0; mask <= '1; column <= '0; a <= '0; ba <= '0; dq_o <= '0;
+            write <= 1'b0; pair <= 1'b0; mask <= '1; column <= '0; a <= '0; ba <= '0; dq_o <= '0;
         end else begin
             if (open) begin
                 command <= write ? C_WRITE : C_READ;
-                a <= {3'b001, column};                // A10: precharge afterwards
+                a <= {2'b00, !pair, column};          // A10: precharge afterwards
                 if (write) begin dqm <= mask; dq_oe <= 1'b1; end
+                if (pair) begin open <= 1'b1; pair <= 1'b0; column[0] <= 1'b1; end
             end
             case (phase)
                 3'd1: begin
                     io_ack <= second == S_IO;
                     dq_o <= ram_wdata;
                     if (ready && ram_req) activate(ram_addr, ram_we, ram_be);
+                    pair <= ready && ram_req && ram_we && ram_pair;
                 end
                 3'd5: begin
                     second <= S_IDLE;

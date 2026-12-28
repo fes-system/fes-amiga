@@ -156,7 +156,7 @@ module a1200_sim_top
     a1200_sdram memory (.clk, .clk3, .rst, .phase, .ready, .ram_req, .ram_we, .ram_be, .ram_addr(23'(ram_addr)), .ram_wdata, .ram_rdata,
         .cpu_req(rom_wait), .cpu_we(1'b0), .cpu_be(4'hF), .cpu_addr(24'h0C0000 + 24'(rom_addr)), .cpu_wdata('0), .cpu_rdata(rom_rdata),
         .cpu_ack(memory_ack), .io_req(1'b0), .io_be('0), .io_addr('0), .io_wdata('0), .io_ack(), .*);
-    a1230_sdram fast_memory (.start(ready), .*);
+    a1230_sdram #(.CLEAR(1'b0)) fast_memory (.start(ready), .cleared(), .*);
     for (genvar i = 0; i < 2; i++) begin : chip
         fes_sdram_chip #(.CHIP(i), .CLK_PS(11636), .T_INIT_PS(100000000), .T_REFI_PS(7800000), .POSTPONE_MAX(1), .EXPECT_EMRS(1)) model (
             .clk(!clk3), .cke(1'b1), .cs_n(cs_n[i]), .ras_n, .cas_n, .we_n, .ba, .a, .dqm, .dq_in(dq_o), .dq_in_oe(dq_oe),

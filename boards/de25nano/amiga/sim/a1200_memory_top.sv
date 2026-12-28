@@ -5,7 +5,7 @@ module a1200_memory_top (
     input  logic        clk3, rst,
     output logic        clk,
     output logic [2:0]  phase,
-    output logic        ready,
+    output logic        ready, cleared,
     input  logic        ram_req, ram_we,
     input  logic [7:0]  ram_be,
     input  logic [24:2] ram_addr,
@@ -29,6 +29,8 @@ module a1200_memory_top (
     output logic        fast_hit, fast_taken,
     output logic [3:0]  fast_valid,
     output logic [31:0] fast_line [4],
+    input  logic        survey,                    // when it changes, the second chip's halfwords that aren't zero are counted
+    output int          used,
     output logic [31:0] violations [3], refreshes, fast_refreshes, collisions
 );
     // The PLL: clk rises together with every third edge of clk3.
@@ -67,6 +69,10 @@ module a1200_memory_top (
     always_ff @(negedge clk3) begin
         dq_i <= drive[2] ? chip_q[2] : chip_q[0];
         if (rst) collisions <= '0; else if (drive[0] && drive[2]) collisions <= collisions + 32'd1;
+    end
+    always @(survey) begin
+        used = 0;
+        for (int i = 0; i < 1 << 25; i++) if (chip[2].model.mem[i] != 0) used++;
     end
     assign refreshes = count[0];
     assign fast_refreshes = count[2];
