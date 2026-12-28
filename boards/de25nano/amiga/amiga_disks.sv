@@ -44,9 +44,10 @@ module amiga_disks
                             E_ARGUMENT = 16'(`FES_COMPUTER_ERROR_INVALID_ARGUMENT),
                             E_STATE    = 16'(`FES_COMPUTER_ERROR_INVALID_STATE);
     // DiskInfo's maximum has 32 bits and stays at the paged disk's 2 GiB. The
-    // disk takes more, as fes.fabric.de25-ata-paged-large says in the manifest.
+    // disk takes more, as fes.fabric.de25-ata-paged-large says in the manifest, and
+    // a floppy takes raw tracks, as fes.media.pc-floppy-tracks says there.
     localparam logic [31:0] MIN_BYTES = `FES_DE25_ATA_PAGED_MIN_BYTES, MAX_BYTES = `FES_DE25_ATA_PAGED_MAX_BYTES,
-                            ADF_BYTES = {10'd0, ADF_SECTORS, 9'd0}, TRACKS_BYTES = {10'd0, TRACKS_SECTORS, 9'd0},
+                            ADF_BYTES = {10'd0, ADF_SECTORS, 9'd0},
                             MAX_SECTORS = `FES_DE25_ATA_PAGED_LARGE_MAX_SECTORS;
     typedef enum logic [2:0] {
         EMPTY     = 3'(`FES_COMPUTER_MEDIA_STATE_EMPTY),
@@ -140,8 +141,8 @@ module amiga_disks
                             case (index[2:0])
                                 3'd0: answer(1'b0, hard ? MIN_BYTES[15:0]  : ADF_BYTES[15:0]);
                                 3'd1: answer(1'b0, hard ? MIN_BYTES[31:16] : ADF_BYTES[31:16]);
-                                3'd2: answer(1'b0, hard ? MAX_BYTES[15:0]  : TRACKS_BYTES[15:0]);
-                                3'd3: answer(1'b0, hard ? MAX_BYTES[31:16] : TRACKS_BYTES[31:16]);
+                                3'd2: answer(1'b0, hard ? MAX_BYTES[15:0]  : ADF_BYTES[15:0]);
+                                3'd3: answer(1'b0, hard ? MAX_BYTES[31:16] : ADF_BYTES[31:16]);
                                 3'd4: answer(1'b0, hard ? 16'(`FES_COMPUTER_ATA_DISK_CHUNK_SECTORS) : 16'd0);
                                 3'd5: answer(1'b0, {13'd0, state[u]});
                                 3'd6: answer(1'b0, {12'd0, bad[u], busy[u], frozen[u], dirty[u]});

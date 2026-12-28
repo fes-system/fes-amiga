@@ -92,7 +92,10 @@ offsets.
 
 **Floppy.** DF0 and DF1 are `fes.media.pc-floppy`'s drives with
 `fes.media.pc-floppy-adf` beside it, which makes them take ADF images of 901,120
-bytes. They read and write the image in the host's memory. DF1 is
+bytes. They read and write the image in the host's memory. With the optional
+`fes.media.pc-floppy-tracks` they also play
+[raw tracks](https://github.com/fes-system/fes/blob/main/sources/mister-packages/docs/computer-io.md#images-of-raw-tracks-fesmediapc-floppy-tracks-10),
+which the host makes from an IPF file. Such a disk is always write-protected. DF1 is
 connected only when it holds a disk as the machine starts, because Kickstart 1.3's
 poll of an empty DF1 can spoil a read of DF0: it steps the head without waiting for
 its turn at the drives, and AmigaDOS then asks for DF0's disk back.

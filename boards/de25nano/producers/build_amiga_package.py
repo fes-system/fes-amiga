@@ -27,7 +27,8 @@ SOURCE_NOTICE = SourceNotice(
     ))
 DISKS = (('fes.media.ata-disk', 1, 0), ('fes.fabric.de25-ata-paged', 1, 0),
          ('fes.fabric.de25-ata-paged-large', 1, 0, False),
-         ('fes.media.pc-floppy', 1, 0), ('fes.media.pc-floppy-adf', 1, 1))
+         ('fes.media.pc-floppy', 1, 0), ('fes.media.pc-floppy-adf', 1, 0),
+         ('fes.media.pc-floppy-tracks', 1, 0, False))
 CD = (('fes.media.atapi-cd', 1, 0), ('fes.fabric.de25-save-memory', 1, 0))
 MACHINE = Machine(
     recipe=RECIPE, directory='amiga', core_id='fes.amiga', rom_id='amiga-kickstart',

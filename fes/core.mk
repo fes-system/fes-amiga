@@ -7,7 +7,7 @@ sim-fes-amiga: sim-fes-amiga-chips sim-fes-amiga-machine sim-fes-amiga-a1200 sim
 # Each chip against a software model, PAL and NTSC, and the CD32's.
 sim-fes-amiga-chips:
 	$(require_local_sim)
-	$(MAKE) -C cores/fes-amiga/sim lint chips cd32 VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga"
+	$(MAKE) -C cores/fes-amiga/sim lint chips tracks cd32 VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga"
 
 # The diagnostic ROM on the whole Amiga 500, PAL and NTSC.
 sim-fes-amiga-machine:

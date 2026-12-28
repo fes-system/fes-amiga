@@ -312,7 +312,7 @@ int main(int argc, char **argv) {
     // What the units say of themselves, and what they refuse.
     auto size = [&](int unit, int field) { return b.info(unit, field) | b.info(unit, field + 1) << 16; };
     require(size(0, 0) == MiB && size(0, 2) == 0x80000000 && b.info(0, 4) == 128, "wrong limits for the hard disk");
-    for (int unit : {1, 2}) require(size(unit, 0) == ADF && size(unit, 2) == TRACKS && b.info(unit, 4) == 0, "wrong limits for a floppy");
+    for (int unit : {1, 2}) require(size(unit, 0) == ADF && size(unit, 2) == ADF && b.info(unit, 4) == 0, "wrong limits for a floppy");
     for (int unit : {0, 1, 2}) require(b.info(unit, STATE) == EMPTY && b.info(unit, FLAGS) == 0, "a unit should be empty");
     for (int f = 0; f < 8; f++) require(b.info(3, f) == 0, "unit 3 should read as nothing");
     b.refuses(BAD_INDEX, INFO, 64, 0); b.refuses(BAD_ARGUMENT, INFO, 5, 1);
