@@ -104,12 +104,13 @@ module floppy_drive #(
     endfunction
 
     // The two images' ways to the head. -------------------------------------------
-    logic        raw_index, raw_pulse, raw_req, adf_req;
+    logic        raw_index, raw_pulse, raw_req, adf_req, adf_we;
     logic [20:0] raw_addr;
     logic [18:0] adf_addr;
     floppy_tracks tracks (.clk, .rst, .turning(turning && raw), .track, .pulse(raw_pulse), .index(raw_index),
         .mem_req(raw_req), .mem_addr(raw_addr), .mem_ack(mem_ack && raw_req), .mem_rdata);
     assign mem_req  = adf_req || raw_req;
+    assign mem_we   = adf_we && !raw_req;   // it stays up after an ADF's last write
     assign mem_addr = raw_req ? raw_addr : {2'd0, adf_addr};
     wire adf_pulse = sh[15] && cell_cnt >= 6'd24 && cell_cnt < 6'd32;
     assign index_n = !(sel && turning && (raw ? raw_index : word_n < 13'd64));
@@ -237,14 +238,14 @@ module floppy_drive #(
     logic wait_ack;
     wire  adf_ack = mem_ack && adf_req;
     wire [10:0] track_base_q = {track_q, 3'b000} + {2'b00, track_q, 1'b0} + {3'b000, track_q};
-    assign buf_we = wr_gate ? (wword_end && woff >= 10'd28 && woff < 10'd284) : (load_busy && adf_ack && !mem_we && !stale);
+    assign buf_we = wr_gate ? (wword_end && woff >= 10'd28 && woff < 10'd284) : (load_busy && adf_ack && !adf_we && !stale);
     assign buf_wa = wr_gate ? widx : load_n[7:0];
     assign buf_d  = wr_gate ? wsh_next : mem_rdata;
     wire can_write = !write_protect && formatted;
     assign writing = wr_gate && turning && !raw;
     always_ff @(posedge clk) begin
         if (rst) begin
-            load_n <= 9'd256; load_busy <= 1'b0; sum <= '0; adf_req <= 1'b0; mem_we <= 1'b0;
+            load_n <= 9'd256; load_busy <= 1'b0; sum <= '0; adf_req <= 1'b0; adf_we <= 1'b0;
             adf_addr <= '0; mem_wdata <= '0; wait_ack <= 1'b0; stale <= 1'b0;
         end else begin
             if (adf_ack) begin adf_req <= 1'b0; wait_ack <= 1'b0; stale <= 1'b0; end
@@ -252,7 +253,7 @@ module floppy_drive #(
                 load_busy <= 1'b0;
                 load_n <= 9'd256;
                 if (wstore && can_write) begin
-                    adf_req <= 1'b1; mem_we <= 1'b1; wait_ack <= 1'b1;
+                    adf_req <= 1'b1; adf_we <= 1'b1; wait_ack <= 1'b1;
                     adf_addr <= {11'(track_base + 11'(wsector)), wstore_i}; mem_wdata <= wstore_d;
                 end
             end else if (load_start) begin
@@ -261,10 +262,10 @@ module floppy_drive #(
                 if (!wait_ack && !adf_req) begin
                     if (load_n == 9'd256) load_busy <= 1'b0;
                     else begin
-                        adf_req <= 1'b1; mem_we <= 1'b0; wait_ack <= 1'b1;
+                        adf_req <= 1'b1; adf_we <= 1'b0; wait_ack <= 1'b1;
                         adf_addr <= {11'(track_base_q + 11'(sector)), load_n[7:0]};
                     end
-                end else if (adf_ack && !mem_we && !stale) begin
+                end else if (adf_ack && !adf_we && !stale) begin
                     load_n <= load_n + 9'd1;
                     if (load_n[0]) sum[15:0] <= sum[15:0] ^ half; else sum[31:16] <= sum[31:16] ^ half;
                 end

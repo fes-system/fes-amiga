@@ -11,6 +11,7 @@
 // model's. --ecs makes the machine an A500+ with 2 MiB of chip RAM, for all tests.
 #include "bus.h"
 #include "models.h"
+#include <algorithm>
 #include <cstring>
 #include <map>
 
@@ -468,6 +469,17 @@ static void rawdisk() {
         const int v = word < words.size() ? words[word] >> (15 - i % 16) & 1 : !(i & 1);
         cells[(i + turn) % length] = v;
     }
+    // An ADF is written and goes out first: the drive's last access was a write.
+    a.disk.assign(901120, 0);
+    motor_on(a);
+    seek(a, 0, cylinder, side);
+    a.reg(ADKCON, 0x7fff); a.reg(ADKCON, 0x9500); a.reg(DSKSYNC, 0x4489);
+    for (size_t i = 0; i < words.size(); i++) a.ram()[0x18000 + i] = words[i];
+    a.reg(ADKCON, 0x0400);
+    CHECK(transfer(a, 0x30000, words.size(), true), "no end of the ADF's write");
+    a.reg(ADKCON, 0x8400); a.idle(2000);
+    CHECK(std::any_of(a.disk.begin(), a.disk.end(), [](uint8_t b) { return b; }), "the ADF is not written");
+    a.disk.clear(); a.idle(2000);
     a.disk.assign(Amiga::RAW_TRACKS, 0);
     uint8_t *slot = &a.disk[track * 16384];
     const auto put = [&](int word, int v) { slot[2 * word] = v >> 8; slot[2 * word + 1] = v; };
@@ -485,10 +497,8 @@ static void rawdisk() {
     for (int i = 0; i < length; i++)
         if (cells[i]) slot[16 * (i / 112 + 1) + i % 112 / 8] |= 0x80 >> i % 8;
     const std::vector<uint8_t> image = a.disk;
-    motor_on(a);
-    seek(a, 0, cylinder, side);
+    a.idle(100);
     CHECK(!(a.rb(A8520) & 8), "raw tracks are not write-protected");
-    a.reg(ADKCON, 0x7fff); a.reg(ADKCON, 0x9500); a.reg(DSKSYNC, 0x4489);
     const int count = 7200;                                          // a turn and a sector more
     CHECK(transfer(a, 0x20000, count, false), "no end of disk DMA");
     std::vector<uint16_t> buffer(a.ram() + 0x10000, a.ram() + 0x10000 + count), got;
