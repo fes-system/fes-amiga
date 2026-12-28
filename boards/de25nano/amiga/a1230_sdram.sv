@@ -18,9 +18,15 @@
 // clocks later. What starts after a step that is not decided yet has to end before it, whatever it
 // brings: so a read's command comes in step 14 at the latest, and holds_second keeps the second
 // slot free of reads while this module is busy.
-module a1230_sdram (
+//
+// Before the processor starts, the whole chip is cleared, 128 long words to an open row, with a
+// refresh after each of those. That takes about half a second.
+module a1230_sdram #(
+    parameter bit CLEAR = 1'b1            // 0 saves a simulation the time
+) (
     input  logic        clk3, rst,        // rst: as a1200_sdram's
     input  logic        start,            // the chips had their quiet time after power-up
+    output logic        cleared,          // the card may start
     // The card. fast_read, fast_write and what goes with them come on its clock, which has
     // every third edge of clk3 in common; each lasts until the bus cycle ends.
     input  logic        fast_read, fast_write,
@@ -57,10 +63,13 @@ module a1230_sdram (
     logic [3:0]  wbe;
     logic [25:4] tag;
     logic        tag_valid, start_read, wrote;
+    logic        long_done;               // both halves of a long word are written
+    wire         last = &wa[8:2];         // of the 128 that are cleared together
     always_ff @(posedge clk3) begin
         read_q <= fast_read; ra <= fast_addr;
         fast_hit <= fast_read && tag_valid && tag == fast_addr[25:4];
-        if (!full) {wa, wd, wbe} <= {fast_addr, fast_wdata, fast_be};
+        if (!cleared) {wa, wd, wbe} <= {rst ? 24'd0 : wa + 24'(long_done), 32'd0, 4'hF};
+        else if (!full) {wa, wd, wbe} <= {fast_addr, fast_wdata, fast_be};
         if (rst) {full, fast_taken, tag_valid} <= '0;
         else begin
             if (!fast_write) fast_taken <= 1'b0;
@@ -73,7 +82,7 @@ module a1230_sdram (
 
     // One thing at a time. ------------------------------------------------------------------
     typedef enum logic [2:0] {S_SETUP, S_IDLE, S_ACT, S_COLUMN, S_WRITE2, S_REST} state_t;
-    state_t     state;
+    state_t     state = S_SETUP;
     logic       writing;
     logic [3:0] rest;                     // clocks until the next command
     logic [2:0] setup;
@@ -82,6 +91,7 @@ module a1230_sdram (
     logic [12:0] lands;                   // [n]: a read's column command was n clocks ago
     wire refresh_due = since_refresh >= REFRESH;
     assign start_read = state == S_IDLE && !refresh_due && !full && read_q && !(tag_valid && tag == ra[25:4]);
+    assign long_done = state == S_WRITE2;
     assign holds_second = state != S_IDLE && !writing;
 
     // Where a column command can go. See above for the steps.
@@ -116,7 +126,7 @@ module a1230_sdram (
                 own_oe = writing; own_dqm = writing ? ~wbe[3:2] : 2'b00;
             end
             S_WRITE2: begin
-                own_go = 1'b1; own_command = C_WRITE; own_a = {3'b001, at[10:2], 1'b1};
+                own_go = 1'b1; own_command = C_WRITE; own_a = {2'b00, cleared || last, at[10:2], 1'b1};
                 own_oe = 1'b1; own_dq = wd[15:0]; own_dqm = ~wbe[1:0];
             end
             default: ;
@@ -126,6 +136,7 @@ module a1230_sdram (
     always_ff @(posedge clk3)
         if (rst) begin
             state <= S_SETUP; setup <= '0; rest <= '0; since_refresh <= '0; writing <= 1'b0; wrote <= 1'b0; lands <= '0; fast_valid <= '0;
+            cleared <= !CLEAR;
         end else begin
             wrote <= 1'b0;
             if (rest != 0) rest <= rest - 4'd1;
@@ -140,7 +151,7 @@ module a1230_sdram (
                 S_IDLE:
                     if (refresh_due) begin
                         if (own_go) begin since_refresh <= '0; state <= S_REST; rest <= 4'd6; end      // tRFC
-                    end else if (full) begin writing <= 1'b1; state <= S_ACT; end
+                    end else if (full || !cleared) begin writing <= 1'b1; state <= S_ACT; end
                     else if (start_read) begin
                         writing <= 1'b0; state <= S_ACT; first <= ra[3:2]; fast_valid <= '0;
                     end
@@ -148,7 +159,11 @@ module a1230_sdram (
                 S_COLUMN: if (own_go) begin
                     state <= writing ? S_WRITE2 : S_REST; rest <= 4'd11;              // until the line is there
                 end
-                S_WRITE2: begin wrote <= 1'b1; state <= S_REST; rest <= 4'd2; end                    // tWR and tRP
+                S_WRITE2: if (cleared || last) begin
+                    wrote <= 1'b1; state <= S_REST; rest <= 4'd2;                                    // tWR and tRP
+                    if (!cleared) since_refresh <= REFRESH;
+                    if (&wa) cleared <= 1'b1;
+                end else begin state <= S_COLUMN; rest <= '0; end
                 default: if (rest == 0) begin state <= S_IDLE; writing <= 1'b0; end
             endcase
             // The words of a line, two by two. A long word is announced a clock before it is there.

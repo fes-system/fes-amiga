@@ -72,16 +72,16 @@ lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-cd32:
 
 memory: $(BUILD)/memory/Vmemory_top
 	$<
-$(BUILD)/memory/Vmemory_top: ../amiga_board_pkg.sv ../amiga_firmware.sv ../amiga_sdram.sv memory_top.sv memory_tb.cpp
+$(BUILD)/memory/Vmemory_top: ../amiga_board_pkg.sv ../amiga_firmware.sv ../amiga_memory_clear.sv ../amiga_sdram.sv memory_top.sv memory_tb.cpp
 	@mkdir -p $(BUILD)
-	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) -Wno-BLKSEQ --x-initial fast --top-module memory_top \
+	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) -Wno-BLKSEQ --x-initial unique --top-module memory_top \
 		--Mdir $(@D) $(filter %.sv, $^) -v $(CHIP) $(HERE)/memory_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 a1200-memory: $(BUILD)/a1200_memory/Va1200_memory_top
 	$<
 $(BUILD)/a1200_memory/Va1200_memory_top: ../a1200_sdram.sv ../a1230_sdram.sv a1200_memory_top.sv a1200_memory_tb.cpp
 	@mkdir -p $(BUILD)
-	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) -Wno-BLKSEQ --x-initial fast --top-module a1200_memory_top \
+	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) -Wno-BLKSEQ --x-initial unique --top-module a1200_memory_top \
 		--Mdir $(@D) $(filter %.sv, $^) -v $(CHIP) $(HERE)/a1200_memory_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 disks: $(BUILD)/disks/Vdisks_top
