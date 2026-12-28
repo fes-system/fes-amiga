@@ -458,7 +458,7 @@ static void rawdisk() {
     Amiga a(ntsc);
     a.wb(A8520 + DDRA, 3); a.wb(A8520 + PRA, 2);
     Random r(seed);
-    const int cylinder = 2, side = 1, track = cylinder * 2 + side;
+    const int cylinder = seed % 2 ? 83 : 2, side = 1, track = cylinder * 2 + side;
     std::vector<uint16_t> data(11 * 256);
     for (auto &w : data) w = r.next();
     std::vector<uint16_t> words = mfm::encode(track, data);
@@ -472,7 +472,7 @@ static void rawdisk() {
     // An ADF is written and goes out first: the drive's last access was a write.
     a.disk.assign(901120, 0);
     motor_on(a);
-    seek(a, 0, cylinder, side);
+    seek(a, 0, 2, side);
     a.reg(ADKCON, 0x7fff); a.reg(ADKCON, 0x9500); a.reg(DSKSYNC, 0x4489);
     for (size_t i = 0; i < words.size(); i++) a.ram()[0x18000 + i] = words[i];
     a.reg(ADKCON, 0x0400);
@@ -497,7 +497,7 @@ static void rawdisk() {
     for (int i = 0; i < length; i++)
         if (cells[i]) slot[16 * (i / 112 + 1) + i % 112 / 8] |= 0x80 >> i % 8;
     const std::vector<uint8_t> image = a.disk;
-    a.idle(100);
+    seek(a, 2, seed % 2 ? 85 : 2, side);                              // the head stops at the last cylinder
     CHECK(!(a.rb(A8520) & 8), "raw tracks are not write-protected");
     const int count = 7200;                                          // a turn and a sector more
     CHECK(transfer(a, 0x20000, count, false), "no end of disk DMA");

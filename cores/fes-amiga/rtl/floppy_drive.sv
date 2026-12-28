@@ -59,7 +59,7 @@ module floppy_drive #(
             if (cck_end && step_gap != 0) step_gap <= step_gap - 8'd1;
             if (sel && !step_q && step_n && step_gap == 0) begin
                 step_gap <= STEP_GAP;
-                if (!dir) begin if (cyl != 7'd82) cyl <= cyl + 7'd1; end
+                if (!dir) begin if (cyl != 7'd83) cyl <= cyl + 7'd1; end
                 else if (cyl != 0) cyl <= cyl - 7'd1;
                 changed <= 1'b0;
             end
