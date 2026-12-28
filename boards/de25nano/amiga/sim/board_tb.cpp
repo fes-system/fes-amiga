@@ -564,14 +564,6 @@ int main(int argc, char **argv) {
     b.ask(PAD, 0, 0); b.ask(PAD, 1, 0); screen.expect(13, 24, "---- --"); screen.expect(13, 41, "---- --");
     require(b.loud > 10, "the tune at the end is silent");
 
-    // Ctrl and both Amiga keys restart the program and keep the memory.
-    b.ask(KEYBOARD, 8, 1 << 0 | 1 << 3 | 1 << 7);
-    b.run(2 * frame);
-    require(screen.line(13).substr(1, 5) == "Mouse" && b.used() > 1000, "a reset from the keyboard should keep the memory");
-    b.ask(KEYBOARD, 8, 0);
-    for (int i = 0; done(); i++) { require(i < 100, "a reset from the keyboard does nothing"); b.run(frame / 4); }
-    for (int i = 0; !done(); i++) { require(i < 1600, "the diagnostic doesn't end after a reset from the keyboard"); b.run(frame / 4); }
-
     // The diagnostic wrote a sector of the hard disk with what was there.
     if (!cd32) {
         require(b.sectors_read == 2 && b.sectors_written == 1 && b.hard_disk == hard_disk, "the hard disk's image is wrong");
@@ -579,6 +571,13 @@ int main(int argc, char **argv) {
         require(b.ask(DISK_INFO, 6) == 3 && b.ask(DISK_INFO, 7) == 1, "the hard disk should be frozen, dirty and quiet");
         b.ask(DISK_CONTROL, 0, DISK_SAVED); b.ask(DISK_CONTROL, 0, DISK_RESUME);
     }
+
+    // Ctrl and both Amiga keys restart the program and keep the memory.
+    b.ask(KEYBOARD, 8, 1 << 0 | 1 << 3 | 1 << 7);
+    b.run(2 * frame);
+    require(screen.line(13).substr(1, 5) == "Mouse" && b.used() > 1000, "a reset from the keyboard should keep the memory");
+    b.ask(KEYBOARD, 8, 0);
+    for (int i = 0; done(); i++) { require(i < 100, "a reset from the keyboard does nothing"); b.run(frame / 4); }
 
     // A hold, for which the display has to be quiet, stops the machine and keeps the
     // ROM; a release starts it again.

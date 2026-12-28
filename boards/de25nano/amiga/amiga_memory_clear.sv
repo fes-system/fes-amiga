@@ -15,12 +15,11 @@ module amiga_memory_clear
     input  logic        clk,
     input  logic        rst,                // until the SDRAM is set up
     input  logic [2:0]  phase,
-    output logic        busy,               // write zeros to addr in every phase 1
+    output logic        busy = 1'b1,        // write zeros to addr in every phase 1
     output logic [24:0] addr
 );
     localparam logic [24:0] RAM_LAST  = RAM_BASE + RAM_SIZE - 25'(HALFWORDS);
     localparam logic [24:0] FAST_LAST = FAST_BASE + FAST_SIZE - 25'(HALFWORDS);
-    initial busy = 1'b1;
     always_ff @(posedge clk)
         if (rst) begin
             busy <= 1'b1; addr <= RAM_BASE;
