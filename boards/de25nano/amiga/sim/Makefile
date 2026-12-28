@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Simulations of the Amiga's DE25-Nano layer. They use FES's shared files, so
 # they run in an assembled FES tree (see ../README.md): make -C <this directory> TARGET
-#   test       everything; needs only Verilator, a C++ compiler and Python
+#   test       everything; needs only Verilator, a C++ compiler and Python. In two halves, for CI:
+#   test-aga   the AGA machines' whole boards, and test-rest
 #   lint       Verilator lint of the whole component, with the files Quartus gets
 #   memory     the memory controller and image storage on FES's SDRAM chip model
 #   a1200-memory   the same for the A1200's memory controller, and for the 68030 card's
@@ -13,8 +14,8 @@
 #   pal, ntsc  the whole board: takes the diagnostic ROM from the host, boots it
 #              from SDRAM and compares every picture and sound sample that
 #              reaches the host's memory (board_tb.cpp)
-#   plus, a600, a1200, a1230, fpu, cd32  the same for the A500+, the A600, the A1200, one with the 68030 card, that
-#              with an FPU, and the CD32
+#   plus, a600, a1200, a1230, fpu, a4000, cd32  the same for the A500+, the A600, the A1200, one with the 68030
+#              card, that with an FPU, the A4000 and the CD32
 VERILATOR ?= verilator
 PYTHON ?= python3
 BUILD ?= build
@@ -52,11 +53,15 @@ a1230_model := -DFES_AMIGA_1200_030
 a1230_run := --card
 fpu_model := -DFES_AMIGA_1200_030_FPU
 fpu_run := --card
+a4000_model := -DFES_AMIGA_4000
+a4000_run := --a4000
 cd32_model := -DFES_AMIGA_CD32
 cd32_run := --cd32
 
-.PHONY: test lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-cd32 memory a1200-memory disks cd save input picture pal ntsc plus a600 a1200 a1230 fpu cd32 clean
-test: lint memory a1200-memory disks cd save input picture pal ntsc plus a600 a1200 a1230 fpu cd32
+.PHONY: test test-rest test-aga lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-cd32 memory a1200-memory disks cd save input picture pal ntsc plus a600 a1200 a1230 fpu a4000 cd32 clean
+test: test-rest test-aga
+test-rest: lint memory a1200-memory disks cd save input picture pal ntsc plus a600
+test-aga: a1200 a1230 fpu a4000 cd32
 
 # The files are written again only where they differ, so their ages stay right.
 $(STAGE)/sources.f: stage.py ../build.py ../fes_de25_amiga_standard_hw.tcl $(RTL)
@@ -65,8 +70,8 @@ $(STAGE)/sources.f: stage.py ../build.py ../fes_de25_amiga_standard_hw.tcl $(RTL
 	@touch $@
 
 # FES's shared modules take some resets both on and off the clock.
-lint: lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-cd32
-lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-cd32: lint-%: $(STAGE)/sources.f
+lint: lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-cd32
+lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-cd32: lint-%: $(STAGE)/sources.f
 	$(VERILATOR) --lint-only $(WARNINGS) -Wno-SYNCASYNCNET $($*_model) -I$(STAGE) -I$(STAGE)/generated \
 		--top-module fes_de25_amiga_standard -f $<
 
@@ -125,9 +130,9 @@ $(BUILD)/picture/Vamiga_picture $(BUILD)/picture_ntsc/Vamiga_picture: ../amiga_p
 		> $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 # The simulation top leaves ports open; lint checks the component on its own.
-pal ntsc plus a600 a1200 a1230 fpu cd32: %: $(BUILD)/%/Vboard_top
+pal ntsc plus a600 a1200 a1230 fpu a4000 cd32: %: $(BUILD)/%/Vboard_top
 	$< $(DIAGNOSTIC) $($*_run)
-$(BUILD)/pal/Vboard_top $(BUILD)/ntsc/Vboard_top $(BUILD)/plus/Vboard_top $(BUILD)/a600/Vboard_top $(BUILD)/a1200/Vboard_top $(BUILD)/a1230/Vboard_top $(BUILD)/fpu/Vboard_top $(BUILD)/cd32/Vboard_top: $(BUILD)/%/Vboard_top: $(STAGE)/sources.f board_top.sv board_tb.cpp
+$(BUILD)/pal/Vboard_top $(BUILD)/ntsc/Vboard_top $(BUILD)/plus/Vboard_top $(BUILD)/a600/Vboard_top $(BUILD)/a1200/Vboard_top $(BUILD)/a1230/Vboard_top $(BUILD)/fpu/Vboard_top $(BUILD)/a4000/Vboard_top $(BUILD)/cd32/Vboard_top: $(BUILD)/%/Vboard_top: $(STAGE)/sources.f board_top.sv board_tb.cpp
 	$(VERILATOR) $(SIMFLAGS) $($*_model) --x-assign unique --x-initial unique --no-timing -Wno-fatal -Wno-lint \
 		-Wno-style -I$(STAGE) -I$(STAGE)/generated --top-module board_top --Mdir $(@D) -f $< board_top.sv \
 		$(CHIP) $(HERE)/board_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }

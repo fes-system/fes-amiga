@@ -28,7 +28,10 @@ MODELS = {'a500-pal': 'fes.amiga', 'a500-ntsc': 'fes.amiga-ntsc',
           'a1200-pal': 'fes.amiga-1200', 'a1200-ntsc': 'fes.amiga-1200-ntsc',
           'a1230-pal': 'fes.amiga-1200-030', 'a1230-ntsc': 'fes.amiga-1200-030-ntsc',
           'a1230fpu-pal': 'fes.amiga-1200-030-fpu', 'a1230fpu-ntsc': 'fes.amiga-1200-030-fpu-ntsc',
-          'cd32-pal': 'fes.amiga-cd32', 'cd32-ntsc': 'fes.amiga-cd32-ntsc'}
+          'cd32-pal': 'fes.amiga-cd32', 'cd32-ntsc': 'fes.amiga-cd32-ntsc',
+          'a4000-pal': 'fes.amiga-4000', 'a4000-ntsc': 'fes.amiga-4000-ntsc'}
+# The models with a1230_card.sv, and those of them with an FPU.
+CARD, FPU = ('a1230', 'a4000'), ('a1230fpu', 'a4000')
 
 
 def load(path):
@@ -74,7 +77,7 @@ class Component(unittest.TestCase):
 
     def test_only_machines_with_a_68000_have_its_assignments(self):
         core = self.files['fes_amiga_core.sv'].decode()
-        self.assertRegex(core, r'begin : card\n(?:(?!begin : )[\s\S])*\n            a1230_card #\(.FPU\(FPU\)\) card \(')
+        self.assertRegex(core, r'begin : card\n(?:(?!begin : )[\s\S])*\n            a1230_card #\(\.FPU\(FPU\), \.A4000\(A4000\)\) card \(')
         card = (ROOT / 'cores/fes-amiga/rtl/a1230_card.sv').read_text()
         self.assertRegex(card, r'\blogic [^;]*\ben_p\b')
         self.assertRegex(card, r'\n    m68030 #\(.COPROCESSOR\(FPU\)\) cpu \(')
@@ -82,10 +85,10 @@ class Component(unittest.TestCase):
         self.assertRegex(core, r'begin : a500\n(?:(?!begin : )[\s\S])*\n        m68000 cpu \(')
         for model in MODELS:
             nodes = [node for _, _, node in self.build.assignments(model)]
-            self.assertEqual(nodes.count('core|a1200.card.card|en_p'), model.startswith('a1230'), model)
+            self.assertEqual(nodes.count('core|a1200.card.card|en_p'), model.startswith(CARD), model)
             for chip in ('cpu', 'fpu.chip'):
-                self.assertEqual(nodes.count('core|a1200.card.card|' + chip), model.startswith('a1230fpu'), model)
-            self.assertEqual(nodes.count('core|a500.cpu'), 0 if model.startswith(('a1200', 'a1230', 'cd32')) else 2, model)
+                self.assertEqual(nodes.count('core|a1200.card.card|' + chip), model.startswith(FPU), model)
+            self.assertEqual(nodes.count('core|a500.cpu'), 0 if model.startswith(('a1200', 'cd32', *CARD)) else 2, model)
 
     def test_only_aga_machines_have_a_clock_for_its_memory(self):
         files, _, _ = self.build.board.component_files(self.build, self.build.board.capture(self.build), model='a1200-pal')
@@ -149,12 +152,12 @@ class Clocks(unittest.TestCase):
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             vco = Fraction(self.clocks.REFERENCE_HZ * entry['m'], entry['n'])
             # The A1200's third clock, exactly three times the machine's, costs accuracy.
-            aga = model.startswith(('a1200-', 'a1230', 'cd32-'))
+            aga = model.startswith(('a1200-', 'cd32-', *CARD))
             speed, audio = {'pal': (80, 230), 'ntsc': (340, 920)}[model.split('-')[1]] if aga else (10, 400)
             self.assertLess(abs(vco / entry['c0'] / self.AMIGA_HZ[model.split('-')[1]] - 1), Fraction(speed, 1_000_000), model)
             self.assertLess(abs(vco / entry['c1'] / 12_288_000 - 1), Fraction(audio, 1_000_000), model)
             self.assertEqual(entry.get('c2'), entry['c0'] // 3 if aga else None)
-            self.assertEqual(entry.get('c3'), entry['c0'] // 2 if model.startswith('a1230') else None)
+            self.assertEqual(entry.get('c3'), entry['c0'] // 2 if model.startswith(CARD) else None)
             # Between the VCOs that FES's reviewed DE25 PLLs have.
             self.assertTrue(2_400_000_000 <= vco <= 4_300_000_000, model)
 
@@ -165,7 +168,7 @@ class Clocks(unittest.TestCase):
         four_clocks = (FES / 'cdi/machine_pll.ip').read_text()
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             path = AMIGA / entry['pll_ip']
-            a1200, card = model.startswith(('a1200-', 'cd32-')), model.startswith('a1230')
+            a1200, card = model.startswith(('a1200-', 'cd32-')), model.startswith(CARD)
             self.assertEqual(path.name, 'machine_pll_%s%s.ip' % ('a1230_' if card else 'a1200_' if a1200 else '', model.split('-')[1]))
             self.assertEqual(sha256(path), entry['pll_ip_sha256'])
             clock = self.build.model_clock(model)
@@ -187,7 +190,7 @@ class Clocks(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.build.board.machine_pll(self.build, display, (FES / 'machine/machine_pll.ip').read_bytes(), 'a500-pal')
         with self.assertRaises(ValueError):
-            self.build.model_clock('a4000-pal')
+            self.build.model_clock('a1000-pal')
 
     def test_the_sound_leaves_at_48_khz(self):
         wrapper = (AMIGA / 'fes_de25_amiga_standard.sv').read_text()
@@ -329,7 +332,7 @@ class Package(unittest.TestCase):
             self.assertEqual(parameters['firmware_delivery'], 'gp-firmware-upload-v1')
             self.assertEqual(parameters['guest_memory'], 'hps-window')
             self.assertEqual(parameters['machine_clock_hz'],
-                             ({'pal': 28373016, 'ntsc': 28645833} if machine in ('a1200', 'a1230', 'a1230fpu', 'cd32') else
+                             ({'pal': 28373016, 'ntsc': 28645833} if machine in ('a1200', 'a1230', 'a1230fpu', 'cd32', 'a4000') else
                               {'pal': 28375000, 'ntsc': 28636364})[model.split('-')[1]])
             manifest = tomllib.loads(producer.manifest(record, self.payload, root=self.root).decode())
             self.assertEqual(manifest['core']['id'], core_id)
@@ -345,7 +348,7 @@ class Package(unittest.TestCase):
         with self.assertRaisesRegex(shared.BuildError, 'no model'):
             producer.create_build_record(self.root, self.REPOSITORY, self.revision,
                                          {name: 'made-up' for name in ('quartus', 'qsys', 'ipgenerate', 'pfg')},
-                                         {'toolchain': 'quartus'}, self.captured['a500-pal'], model='a4000-pal')
+                                         {'toolchain': 'quartus'}, self.captured['a500-pal'], model='a1000-pal')
 
     def test_the_family_file_builds_these_cores(self):
         family = tomllib.loads((ROOT / 'cores/fes-amiga/fes/core.toml').read_text())

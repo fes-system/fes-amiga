@@ -25,12 +25,13 @@ MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC",
           "a1200-pal": "FES_AMIGA_1200", "a1200-ntsc": "FES_AMIGA_1200_NTSC",
           "a1230-pal": "FES_AMIGA_1200_030", "a1230-ntsc": "FES_AMIGA_1200_030_NTSC",
           "a1230fpu-pal": "FES_AMIGA_1200_030_FPU", "a1230fpu-ntsc": "FES_AMIGA_1200_030_FPU_NTSC",
-          "cd32-pal": "FES_AMIGA_CD32", "cd32-ntsc": "FES_AMIGA_CD32_NTSC"}
+          "cd32-pal": "FES_AMIGA_CD32", "cd32-ntsc": "FES_AMIGA_CD32_NTSC",
+          "a4000-pal": "FES_AMIGA_4000", "a4000-ntsc": "FES_AMIGA_4000_NTSC"}
 WINDOW = True
 MINIMAL_SCANOUT = True
 STEREO_AUDIO = True
 # The Kickstart image that the upload endpoint takes: 1.2 or 1.3, or the core's own diagnostic, and
-# 2.04, 2.05 or 3.1 for the A500+ and the A600, 3.0 or 3.1 for the A1200, and the CD32's 3.1 with
+# 2.04, 2.05 or 3.1 for the A500+ and the A600, 3.0 or 3.1 for the A1200 and the A4000, and the CD32's 3.1 with
 # its extended ROM after it.
 FIRMWARE_BYTES = {model: {"a500": 262144, "cd32": 1048576}.get(model.split("-")[0], 524288) for model in MODELS}
 # The reset register of the whole machine: without copies its fan-out trips the sign-off's Design
@@ -52,7 +53,8 @@ FPU_ASSIGNMENTS = CARD_ASSIGNMENTS + (("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1
 def assignments(model=None):
     """One model's synthesis assignments, as machine/board.py takes them."""
     machine = (model or "").split("-")[0]
-    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a1230": CARD_ASSIGNMENTS, "a1230fpu": FPU_ASSIGNMENTS}.get(machine, CPU_ASSIGNMENTS)
+    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a1230": CARD_ASSIGNMENTS, "a1230fpu": FPU_ASSIGNMENTS,
+                          "a4000": FPU_ASSIGNMENTS}.get(machine, CPU_ASSIGNMENTS)
 
 
 # In the order they compile in: a package comes before the files that use it.
@@ -66,7 +68,7 @@ CORE_FILES = ("amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter
               "agnus.sv", "denise.sv", "lisa.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
               "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",
               "ata_drive.sv", "disk_rom.sv", "zorro.sv", "akiko.sv", "cd32_drive.sv", "eeprom_24c08.sv", "cd32_pad.sv",
-              "a1200_machine.sv", "a1200_fast_ram.sv", "a1230_card.sv")
+              "fat_gary.sv", "a1200_machine.sv", "a1200_fast_ram.sv", "a1230_card.sv")
 BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "a1200_sdram.sv", "a1230_sdram.sv", "amiga_memory_clear.sv", "amiga_firmware.sv",
                "amiga_picture.sv", "amiga_input.sv", "amiga_disks.sv", "amiga_disk_link.sv", "amiga_window.sv", "amiga_cd_link.sv", "amiga_cd_unit.sv",
                "amiga_save_memory.sv", "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
