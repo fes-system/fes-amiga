@@ -31,7 +31,7 @@ foreach file {fes_firmware_upload.v fes_computer_mailbox.v fes_de25_min_session_
     m68030_ram.sv m68030_mmu.sv m68030_bus.sv m680x0.sv m68020.sv m68030.sv
     m68882_rom.sv m68882_engine.sv m68882.sv
     amiga_pkg.sv agnus_beam.sv agnus_copper.sv agnus_blitter.sv agnus.sv denise.sv lisa.sv
-    paula_audio.sv paula_disk.sv paula.sv cia8520.sv gary.sv gayle.sv a500_keyboard.sv floppy_drive.sv
+    paula_audio.sv paula_disk.sv paula.sv cia8520.sv gary.sv gayle.sv a500_keyboard.sv floppy_drive.sv floppy_tracks.sv
     a500_audio.sv a500_machine.sv ata_drive.sv disk_rom.sv zorro.sv
     akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv a1200_machine.sv a1200_fast_ram.sv a1230_card.sv
     amiga_board_pkg.sv amiga_sdram.sv a1200_sdram.sv a1230_sdram.sv amiga_firmware.sv amiga_picture.sv amiga_input.sv amiga_disks.sv
