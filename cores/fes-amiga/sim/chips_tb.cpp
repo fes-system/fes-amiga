@@ -462,7 +462,7 @@ static void rawdisk() {
     std::vector<uint16_t> data(11 * 256);
     for (auto &w : data) w = r.next();
     std::vector<uint16_t> words = mfm::encode(track, data);
-    const int length = r.next() % 2 ? 105504 : 99888, turn = r.next() % length, beats = (length + 111) / 112;
+    const int length = r.next() % 2 ? 105514 : 99888, turn = r.next() % length, beats = (length + 111) / 112;
     std::vector<int> cells(length);
     for (int i = 0; i < length; i++) {
         const size_t word = i / 16;

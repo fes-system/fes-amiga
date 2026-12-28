@@ -32,17 +32,23 @@ module floppy_tracks (
     // beat, from the place that is under the head: angle * beats / REVOLUTION.
     enum logic [2:0] {STOPPED, HEADER, DIVIDE, AIM, WAIT, PLAY} state;
     logic [7:0]  track_q;
-    logic [9:0]  beats, beat;                // beat: the one in the queue, from 0
+    logic [9:0]  beats, beat, load;          // from 0; beat: first in the queue, load: read next
     logic [6:0]  last_cells;
     logic [3:0]  n;                          // step of the division
     logic [33:0] rest;                       // within the beat, in clocks * beats
     wire  [33:0] part = 34'(REVOLUTION) << n;
     wire         move = turning && track != track_q;
     wire  [9:0]  beat_after = beat == beats - 10'd1 ? 10'd0 : beat + 10'd1;
+    wire  [9:0]  load_after = load == beats - 10'd1 ? 10'd0 : load + 10'd1;
 
-    // The queue: one beat, read while the one before it passes.
+    // The queue holds two beats. The last one of a track can be a single cell, and
+    // then the first one has to be there already.
     logic [2:0]   word;
-    logic         queued, asked, stale;      // stale: the answer is for another place
+    logic         loaded, asked, stale;      // stale: the answer is for another place
+    logic [111:0] load_cells;
+    logic         load_noisy;
+    logic [12:0]  load_clocks;
+    logic         queued;
     logic [111:0] next_cells;
     logic         next_noisy;
     logic [12:0]  next_clocks;
@@ -85,7 +91,8 @@ module floppy_tracks (
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            state <= STOPPED; {track_q, beats, beat, last_cells, n, rest, word, queued, asked, stale} <= '0;
+            state <= STOPPED; {track_q, beats, beat, load, last_cells, n, rest, word, queued, loaded, asked, stale} <= '0;
+            {load_cells, load_noisy, load_clocks} <= '0;
             {next_cells, next_noisy, next_clocks, mem_req, mem_addr} <= '0;
             {cells, noisy, clocks, count, left, acc, since, flux, empty, deaf} <= '0;
         end else begin
@@ -102,14 +109,20 @@ module floppy_tracks (
                             n <= 4'd9; beat <= '0; rest <= 34'(angle) * 34'(beats);
                         end
                     end else if (word == 3'd7) begin
-                        next_noisy <= mem_rdata[15]; next_clocks <= mem_rdata[12:0]; queued <= 1'b1;
+                        load_noisy <= mem_rdata[15]; load_clocks <= mem_rdata[12:0]; loaded <= 1'b1;
                     end
-                    else next_cells <= {next_cells[95:0], mem_rdata};
+                    else load_cells <= {load_cells[95:0], mem_rdata};
                 end
-            end else if (!asked && (state == HEADER || ((state == WAIT || state == PLAY) && !queued)) &&
+            end else if (!asked && (state == HEADER || ((state == WAIT || state == PLAY) && !loaded)) &&
                          turning && !move && !late && !dry) begin
                 asked <= 1'b1; mem_req <= 1'b1;
-                mem_addr <= {track_q, state == HEADER ? 10'd0 : beat + 10'd1, word};
+                mem_addr <= {track_q, state == HEADER ? 10'd0 : load + 10'd1, word};
+            end
+
+            if (start) queued <= 1'b0;
+            if (loaded && (!queued || start)) begin
+                next_cells <= load_cells; next_noisy <= load_noisy; next_clocks <= load_clocks;
+                queued <= 1'b1; loaded <= 1'b0; load <= load_after;
             end
 
             case (state)
@@ -118,12 +131,16 @@ module floppy_tracks (
                     n <= n - 4'd1;
                     if (n == 0) state <= AIM;
                 end
-                AIM: begin state <= WAIT; beat <= beat_after; word <= '0; queued <= 1'b0; end
+                AIM: begin
+                    state <= WAIT; beat <= beat_after; load <= beat_after; word <= '0;
+                    queued <= 1'b0; loaded <= 1'b0;
+                end
                 WAIT: begin
                     rest <= rest + 34'(beats);
                     if (late) begin
                         rest <= rest + 34'(beats) - 34'(REVOLUTION);
-                        beat <= beat_after; word <= '0; queued <= 1'b0; stale <= asked && !mem_ack;
+                        beat <= beat_after; load <= beat_after; word <= '0;
+                        queued <= 1'b0; loaded <= 1'b0; stale <= asked && !mem_ack;
                     end
                 end
                 PLAY: begin
@@ -134,7 +151,7 @@ module floppy_tracks (
                         flux <= flux_next;
                     end
                     if (dry) begin                      // find the place again
-                        queued <= 1'b0;
+                        queued <= 1'b0; loaded <= 1'b0;
                         state <= DIVIDE; n <= 4'd9; beat <= '0; rest <= 34'(angle) * 34'(beats);
                         stale <= asked && !mem_ack;
                     end
@@ -148,7 +165,7 @@ module floppy_tracks (
                 count <= beat == beats - 10'd1 ? last_cells : 7'd112;
                 left  <= (beat == beats - 10'd1 ? last_cells : 7'd112) - 7'd1;
                 acc <= '0; since <= '0; flux <= flux_next;
-                beat <= beat_after; word <= '0; queued <= 1'b0;
+                beat <= beat_after;
             end
             if (start || cell_end) begin
                 deaf  <= hears;
@@ -158,7 +175,7 @@ module floppy_tracks (
             if (!turning) begin
                 state <= STOPPED; track_q <= track; stale <= asked && !mem_ack;
             end else if (move || wake) begin
-                state <= HEADER; track_q <= track; word <= 3'd2; queued <= 1'b0;
+                state <= HEADER; track_q <= track; word <= 3'd2; queued <= 1'b0; loaded <= 1'b0;
                 stale <= asked && !mem_ack;
             end
         end

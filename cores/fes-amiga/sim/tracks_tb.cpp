@@ -82,6 +82,7 @@ int main(int argc, char **argv) {
     int wait = -1, errors = 0, silent = 0, longest = 0, slow = 40;
     long place = -1;                                           // of the cells in the track, in clocks
     int beat = 0, track = 0;
+    bool steady = false;                                       // the head stays and the memory is fast enough
     const auto fail = [&](const char *what) { if (errors++ < 10) printf("clock %ld: %s\n", clock, what); };
     const auto step = [&] {
         top->clk = 0; top->eval();
@@ -101,6 +102,7 @@ int main(int argc, char **argv) {
                 if (labs(off) > (t.uneven ? REVOLUTION / 30 : 6500)) fail("the wrong place on the track");
             }
             if (!plays) {
+                if (place >= 0 && steady) fail("the track breaks off");
                 place = -1; if (pulse) fail("a pulse before the track comes in");
                 longest = std::max(longest, ++silent);
                 goto memory;
@@ -149,7 +151,7 @@ int main(int argc, char **argv) {
     };
     // Each track for more than a turn, then jumps, also while the last one is still coming in.
     for (int t : tracks) {
-        run(t, REVOLUTION + 100000);
+        steady = true; run(t, REVOLUTION + 100000); steady = false;
         if (disk[t].beats && place < 0) fail("a track that doesn't come in");
     }
     for (int i = 0; i < 400; i++) run(tracks[pick(tracks.size())], pick(3) ? pick(30000) : pick(400));
