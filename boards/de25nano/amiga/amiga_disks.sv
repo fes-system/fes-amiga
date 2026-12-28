@@ -28,6 +28,7 @@ module amiga_disks
     output logic [4:0]  heads,
     output logic [5:0]  spt,
     output logic [1:0]  protect,          // the floppies' tab
+    output logic [1:0]  raw,              // a floppy's image has raw tracks
     // A new image: checked until done, which lasts one clock.
     output logic [2:0]  verify,
     output logic [31:0] crc [2],
@@ -45,7 +46,7 @@ module amiga_disks
     // DiskInfo's maximum has 32 bits and stays at the paged disk's 2 GiB. The
     // disk takes more, as fes.fabric.de25-ata-paged-large says in the manifest.
     localparam logic [31:0] MIN_BYTES = `FES_DE25_ATA_PAGED_MIN_BYTES, MAX_BYTES = `FES_DE25_ATA_PAGED_MAX_BYTES,
-                            ADF_BYTES = {12'd0, ADF_SECTORS, 9'd0},
+                            ADF_BYTES = {10'd0, ADF_SECTORS, 9'd0}, TRACKS_BYTES = {10'd0, TRACKS_SECTORS, 9'd0},
                             MAX_SECTORS = `FES_DE25_ATA_PAGED_LARGE_MAX_SECTORS;
     typedef enum logic [2:0] {
         EMPTY     = 3'(`FES_COMPUTER_MEDIA_STATE_EMPTY),
@@ -93,19 +94,20 @@ module amiga_disks
         step <= ANSWERED;
     endtask
 
+    wire  next_raw = next_sectors[15:0] == {3'd0, TRACKS_SECTORS};
     logic word_ok;                        // the DiskCommit word is one this unit takes
     always_comb
         case (index[2:0])
-            3'd0: word_ok = hard || argument == {5'd0, ADF_SECTORS};
+            3'd0: word_ok = hard || argument inside {{3'd0, ADF_SECTORS}, {3'd0, TRACKS_SECTORS}};
             3'd1: word_ok = !hard ? argument == 16'd0 :
                             {argument, next_sectors[15:0]} >= MIN_BYTES >> 9 &&
                             {argument, next_sectors[15:0]} <= MAX_SECTORS;
             3'd2: word_ok = hard ? argument != 0 // up to FES_DE25_ATA_PAGED_LARGE_MAX_CYLINDERS
-                                 : argument == 16'd80;
+                                 : argument == (next_raw ? 16'd84 : 16'd80);
             3'd3: word_ok = hard ? argument != 0 && argument <= 16'(`FES_COMPUTER_ATA_DISK_MAX_HEADS)
                                  : argument == 16'd2;
             3'd4: word_ok = hard ? argument != 0 && argument <= 16'(`FES_COMPUTER_ATA_DISK_MAX_SECTORS_PER_TRACK)
-                                 : argument == 16'd11;
+                                 : argument == (next_raw ? 16'd32 : 16'd11);
             // The hard disk's last word is a PC BIOS's business.
             3'd7: word_ok = argument <= (hard ? 16'd3 : 16'd1);
             default: word_ok = 1'b1;
@@ -123,7 +125,7 @@ module amiga_disks
         if (rst) begin
             step <= IDLE; settle <= '0; response_error <= 1'b0; response_data <= '0;
             state <= '{default: EMPTY}; epoch <= '{default: '0}; crc <= '{default: '0};
-            {dirty, bad, saved, frozen, protect} <= '0;
+            {dirty, bad, saved, frozen, protect, raw} <= '0;
             {staged_unit, staged, next_sectors, next_crc, next_cylinders, next_heads, next_spt} <= '0;
             {next_protect, capacity, sectors, cylinders, heads, spt} <= '0;
         end else
@@ -138,8 +140,8 @@ module amiga_disks
                             case (index[2:0])
                                 3'd0: answer(1'b0, hard ? MIN_BYTES[15:0]  : ADF_BYTES[15:0]);
                                 3'd1: answer(1'b0, hard ? MIN_BYTES[31:16] : ADF_BYTES[31:16]);
-                                3'd2: answer(1'b0, hard ? MAX_BYTES[15:0]  : ADF_BYTES[15:0]);
-                                3'd3: answer(1'b0, hard ? MAX_BYTES[31:16] : ADF_BYTES[31:16]);
+                                3'd2: answer(1'b0, hard ? MAX_BYTES[15:0]  : TRACKS_BYTES[15:0]);
+                                3'd3: answer(1'b0, hard ? MAX_BYTES[31:16] : TRACKS_BYTES[31:16]);
                                 3'd4: answer(1'b0, hard ? 16'(`FES_COMPUTER_ATA_DISK_CHUNK_SECTORS) : 16'd0);
                                 3'd5: answer(1'b0, {13'd0, state[u]});
                                 3'd6: answer(1'b0, {12'd0, bad[u], busy[u], frozen[u], dirty[u]});
@@ -168,7 +170,7 @@ module amiga_disks
                                     if (hard) {sectors, cylinders, heads, spt} <=
                                                   {next_sectors, next_cylinders, next_heads, next_spt};
                                     else begin
-                                        crc[u[1]] <= next_crc; protect[u[1]] <= next_protect;
+                                        crc[u[1]] <= next_crc; protect[u[1]] <= next_protect; raw[u[1]] <= next_raw;
                                     end
                                     answer(1'b0, 16'd0);
                                 end

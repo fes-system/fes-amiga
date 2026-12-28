@@ -142,7 +142,7 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < 1 << 18; i++) r.a1200_sim_top__DOT__ram[i] = 0;
     std::vector<uint8_t> kept(1024, 0);
     if (FILE* f = save.empty() ? nullptr : fopen(save.c_str(), "rb")) { if (fread(kept.data(), 1, 1024, f) != 1024) puts("a short save file"); fclose(f); }
-    t.ntsc = ntsc; t.fast_ram = t.fd_disk_in = t.fd_protect = t.fd_ack = t.hd_present = t.hd_done = t.hd_buf_we = t.key_valid = t.key_up = 0;
+    t.ntsc = ntsc; t.fast_ram = t.fd_disk_in = t.fd_protect = t.fd_raw = t.fd_ack = t.hd_present = t.hd_done = t.hd_buf_we = t.key_valid = t.key_up = 0;
     t.fd_rdata = 0; t.hd_sectors = 0; t.hd_buf_addr = 0; t.hd_buf_wdata = 0; t.key_code = 0;
     t.joy0_n = t.joy1_n = 15; t.fire0_n = t.fire1_n = 3; t.pad_fitted = 2; t.pad0 = t.pad1 = 0;
     t.cd_disc = !disc.tracks.empty(); t.cd_first = 1; t.cd_last = disc.tracks.empty() ? 1 : disc.tracks.back().number;

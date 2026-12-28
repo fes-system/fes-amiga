@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A 3.5" double-density drive with an ADF image (80 cylinders, 2 sides, 11
-// sectors of 512 bytes) behind it.
+// A 3.5" double-density drive. Behind it is an ADF image (80 cylinders, 2 sides,
+// 11 sectors of 512 bytes), or one of raw tracks, which floppy_tracks reads and
+// nobody writes. The rest of this file is about the ADF.
 //
 // Reading encodes the AmigaDOS track format as the disk turns. Writing decodes
 // the sectors Paula writes and stores them back in the image. A revolution is
@@ -21,10 +22,11 @@ module floppy_drive #(
     output logic        rd_n,            // flux transitions
     input  logic        wr_pulse, wr_gate,
     output logic        led,
-    // Image: word addresses within the ADF. One request at a time; ack ends it.
+    // Image: word addresses within it. One request at a time; ack ends it.
     input  logic        disk_in, write_protect,
+    input  logic        raw,             // the image holds raw tracks
     output logic        mem_req, mem_we,
-    output logic [18:0] mem_addr,
+    output logic [20:0] mem_addr,
     output logic [15:0] mem_wdata,
     input  logic        mem_ack,
     input  logic [15:0] mem_rdata,
@@ -65,7 +67,7 @@ module floppy_drive #(
         end
     assign led     = motor;
     assign chng_n  = !(sel && changed);
-    assign wpro_n  = !(sel && (write_protect || !disk_in));
+    assign wpro_n  = !(sel && (write_protect || raw || !disk_in));
     assign tk0_n   = !(sel && cyl == 0);
     assign rdy_n   = !(sel && ((ready && disk_in) || (EXTERNAL && !motor)));
 
@@ -80,9 +82,6 @@ module floppy_drive #(
     wire cell_end = cell_cnt == 6'd55;
     wire word_end = cell_end && bit_n == 4'd15;
     wire in_gap   = sector == 4'd11;
-    assign index_n = !(sel && turning && word_n < 13'd64);
-    assign rd_n    = !(sel && turning && !wr_gate && sh[15] && cell_cnt >= 6'd24 && cell_cnt < 6'd32);
-
     // Sector buffer: the decoded sector for reads, the odd bits for writes.
     logic [15:0] buffer [256];
     logic [15:0] buf_q, buf_d;
@@ -103,6 +102,18 @@ module floppy_drive #(
         for (int i = 15; i > 0; i -= 2) r[i] = !(r[i-1] || (i == 15 ? prior : r[(i + 1) & 15]));
         return r;
     endfunction
+
+    // The two images' ways to the head. -------------------------------------------
+    logic        raw_index, raw_pulse, raw_req, adf_req;
+    logic [20:0] raw_addr;
+    logic [18:0] adf_addr;
+    floppy_tracks tracks (.clk, .rst, .turning(turning && raw), .track, .pulse(raw_pulse), .index(raw_index),
+        .mem_req(raw_req), .mem_addr(raw_addr), .mem_ack(mem_ack && raw_req), .mem_rdata);
+    assign mem_req  = adf_req || raw_req;
+    assign mem_addr = raw_req ? raw_addr : {2'd0, adf_addr};
+    wire adf_pulse = sh[15] && cell_cnt >= 6'd24 && cell_cnt < 6'd32;
+    assign index_n = !(sel && turning && (raw ? raw_index : word_n < 13'd64));
+    assign rd_n    = !(sel && turning && !wr_gate && (raw ? raw_pulse : adf_pulse));
 
     // Reader: load the sector and its checksum while the header goes past. After a
     // step or a head change the new track is under the head at once, so the header
@@ -126,7 +137,7 @@ module floppy_drive #(
         else if (in_gap) off_next = '0;
         else if (off == 10'(SECTOR_WORDS - 13'd1)) begin off_next = '0; sector_next = sector + 4'd1; end
     end
-    wire formatted = cyl < 7'd80;
+    wire formatted = cyl < 7'd80 && !raw;
     wire sector_begins = turning && word_end && off_next == 0;
     wire track_changes = turning && track != track_q && !sector_begins;
     wire in_time = !in_gap && off < 10'd28;      // before the checksum and the data
@@ -224,35 +235,36 @@ module floppy_drive #(
 
     // Memory and buffer port. ---------------------------------------------------
     logic wait_ack;
+    wire  adf_ack = mem_ack && adf_req;
     wire [10:0] track_base_q = {track_q, 3'b000} + {2'b00, track_q, 1'b0} + {3'b000, track_q};
-    assign buf_we = wr_gate ? (wword_end && woff >= 10'd28 && woff < 10'd284) : (load_busy && mem_ack && !mem_we && !stale);
+    assign buf_we = wr_gate ? (wword_end && woff >= 10'd28 && woff < 10'd284) : (load_busy && adf_ack && !mem_we && !stale);
     assign buf_wa = wr_gate ? widx : load_n[7:0];
     assign buf_d  = wr_gate ? wsh_next : mem_rdata;
     wire can_write = !write_protect && formatted;
-    assign writing = wr_gate && turning;
+    assign writing = wr_gate && turning && !raw;
     always_ff @(posedge clk) begin
         if (rst) begin
-            load_n <= 9'd256; load_busy <= 1'b0; sum <= '0; mem_req <= 1'b0; mem_we <= 1'b0;
-            mem_addr <= '0; mem_wdata <= '0; wait_ack <= 1'b0; stale <= 1'b0;
+            load_n <= 9'd256; load_busy <= 1'b0; sum <= '0; adf_req <= 1'b0; mem_we <= 1'b0;
+            adf_addr <= '0; mem_wdata <= '0; wait_ack <= 1'b0; stale <= 1'b0;
         end else begin
-            if (mem_ack) begin mem_req <= 1'b0; wait_ack <= 1'b0; stale <= 1'b0; end
+            if (adf_ack) begin adf_req <= 1'b0; wait_ack <= 1'b0; stale <= 1'b0; end
             if (wr_gate) begin
                 load_busy <= 1'b0;
                 load_n <= 9'd256;
                 if (wstore && can_write) begin
-                    mem_req <= 1'b1; mem_we <= 1'b1; wait_ack <= 1'b1;
-                    mem_addr <= {11'(track_base + 11'(wsector)), wstore_i}; mem_wdata <= wstore_d;
+                    adf_req <= 1'b1; mem_we <= 1'b1; wait_ack <= 1'b1;
+                    adf_addr <= {11'(track_base + 11'(wsector)), wstore_i}; mem_wdata <= wstore_d;
                 end
             end else if (load_start) begin
-                load_n <= '0; load_busy <= 1'b1; sum <= '0; stale <= wait_ack && !mem_ack;
+                load_n <= '0; load_busy <= 1'b1; sum <= '0; stale <= wait_ack && !adf_ack;
             end else if (load_busy) begin
-                if (!wait_ack && !mem_req) begin
+                if (!wait_ack && !adf_req) begin
                     if (load_n == 9'd256) load_busy <= 1'b0;
                     else begin
-                        mem_req <= 1'b1; mem_we <= 1'b0; wait_ack <= 1'b1;
-                        mem_addr <= {11'(track_base_q + 11'(sector)), load_n[7:0]};
+                        adf_req <= 1'b1; mem_we <= 1'b0; wait_ack <= 1'b1;
+                        adf_addr <= {11'(track_base_q + 11'(sector)), load_n[7:0]};
                     end
-                end else if (mem_ack && !mem_we && !stale) begin
+                end else if (adf_ack && !mem_we && !stale) begin
                     load_n <= load_n + 9'd1;
                     if (load_n[0]) sum[15:0] <= sum[15:0] ^ half; else sum[31:16] <= sum[31:16] ^ half;
                 end

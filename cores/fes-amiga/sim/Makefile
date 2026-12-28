@@ -6,6 +6,7 @@
 #   test       lint, chips, ata and machine; needs only Verilator and a C++ compiler
 #   lint       Verilator lint of the machine, the hard disk and the expansion boards
 #   chips      each chip against software models, as a PAL and an NTSC machine (chips_tb.cpp)
+#   tracks     a drive's head over an image of raw tracks, against a model (tracks_tb.cpp)
 #   ata        the hard disk behind a driver's bus cycles (ata_tb.cpp)
 #   machine    the diagnostic ROM on the whole machine with the FES 68000, on the NTSC
 #              one with fast RAM and a hard disk, and on an A600 with a hard disk (machine_tb.cpp)
@@ -42,8 +43,8 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
-.PHONY: test lint chips ata machine a1200 cd32 lisa scenes boot boot-030 boot-030fpu boot-cd32 vats clean
-test: lint chips ata machine a1200 cd32
+.PHONY: test lint chips tracks ata machine a1200 cd32 lisa scenes boot boot-030 boot-030fpu boot-cd32 vats clean
+test: lint chips tracks ata machine a1200 cd32
 a1200: lisa scenes
 
 lint:
@@ -62,13 +63,21 @@ $(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bu
 		> $(BUILD)/chips.log || { tail -40 $(BUILD)/chips.log; exit 1; }
 
 # The runs are independent, so they share the processors.
-CHIP_RUNS := 'beam cia contention copper inputs memory modes' 'audio diskport serial' disk headchange keyboard '--count $(BLITS) blitter' \
+CHIP_RUNS := 'beam cia contention copper inputs memory modes' 'audio diskport serial' disk headchange 'rawdisk --seed 1' 'rawdisk --seed 2' keyboard '--count $(BLITS) blitter' \
 	'--count $(SCENES) --seed 1 display' '--count $(SCENES) --seed 1001 display'
 # The same as an A500+, without what no chip type changes.
 ECS_RUNS := 'ecs gayle' 'beam contention copper memory' '--count $(BLITS) blitter' '--count $(SCENES) --seed 1 display'
 chips: $(BUILD)/chips/Va500_sim_top
 	@for tv in '' --ntsc; do for run in $(CHIP_RUNS); do echo "$$tv $$run"; done; \
 		for run in $(ECS_RUNS); do echo "$$tv --ecs $$run"; done; done | xargs -P $(JOBS) -L 1 $<
+
+$(BUILD)/tracks/Vfloppy_tracks: $(RTL)/floppy_tracks.sv tests.vlt tracks_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) --cc --exe --build -j $(JOBS) -O3 $(WARNINGS) -Wno-fatal --x-assign unique --x-initial unique \
+		--top-module floppy_tracks -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2" --Mdir $(@D) \
+		tests.vlt $< $(abspath tracks_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+tracks: $(BUILD)/tracks/Vfloppy_tracks
+	@for seed in 1 2 3 4; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
 
 $(BUILD)/ata/Vata_drive: $(RTL)/ata_drive.sv ata_tb.cpp
 	@mkdir -p $(BUILD)

@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < 1 << 18; i++) r.a1200_sim_top__DOT__ram[i] = 0;
     for (size_t i = 0; i < 1 << 20; i++) r.a1200_sim_top__DOT__fast[i] = 0;
 #endif
-    t.ntsc = ntsc; t.fast_ram = fast; t.fd_disk_in = !disk.empty(); t.fd_protect = 0; t.fd_ack = 0; t.fd_rdata = 0; t.hd_present = !hard.empty(); t.hd_sectors = hard.size() / 512;
+    t.ntsc = ntsc; t.fast_ram = fast; t.fd_disk_in = !disk.empty(); t.fd_protect = 0; t.fd_raw = disk.size() == 168 * 16384; t.fd_ack = 0; t.fd_rdata = 0; t.hd_present = !hard.empty(); t.hd_sectors = hard.size() / 512;
     t.hd_done = t.hd_buf_we = 0; t.hd_buf_addr = 0; t.hd_buf_wdata = 0; t.key_valid = 0; t.key_up = 0;
     t.key_code = 0; t.joy0_n = t.joy1_n = 15; t.fire0_n = t.fire1_n = 3; t.rst = 1; t.clk = 0;
 #ifdef A1200_CARD

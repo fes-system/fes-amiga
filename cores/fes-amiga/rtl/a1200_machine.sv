@@ -75,10 +75,11 @@ module a1200_machine
     input  logic [15:0] ide_rdata,
     input  logic        ide_wait, ide_irq,
 
-    // Floppy images, word addressed within each ADF.
-    input  logic [DRIVES-1:0] fd_connected, fd_disk_in, fd_protect,
+    // Floppy images, word addressed within each one: an ADF, or with
+    // fd_raw 168 raw tracks (floppy_tracks.sv).
+    input  logic [DRIVES-1:0] fd_connected, fd_disk_in, fd_protect, fd_raw,
     output logic [DRIVES-1:0] fd_req, fd_we,
-    output logic [18:0]       fd_addr  [DRIVES],
+    output logic [20:0]       fd_addr  [DRIVES],
     output logic [15:0]       fd_wdata [DRIVES],
     input  logic [DRIVES-1:0] fd_ack,
     input  logic [15:0]       fd_rdata,
@@ -373,7 +374,7 @@ module a1200_machine
             .step_n(dsk_ctl[0]), .dir(dsk_ctl[1]), .side_n(dsk_ctl[2]), .chng_n(d_chng_n[i]),
             .wpro_n(d_wpro_n[i]), .tk0_n(d_tk0_n[i]), .rdy_n(d_rdy_n[i]), .index_n(d_index_n[i]),
             .rd_n(d_rd_n[i]), .wr_pulse(dsk_wd), .wr_gate(dsk_wg && !dsk_ctl[3+i]), .led(fd_led[i]),
-            .disk_in(fd_disk_in[i]), .write_protect(fd_protect[i]), .mem_req(fd_req[i]), .mem_we(fd_we[i]),
+            .disk_in(fd_disk_in[i]), .write_protect(fd_protect[i]), .raw(fd_raw[i]), .mem_req(fd_req[i]), .mem_we(fd_we[i]),
             .mem_addr(fd_addr[i]), .mem_wdata(fd_wdata[i]), .mem_ack(fd_ack[i]), .mem_rdata(fd_rdata),
             .writing(fd_writing[i]));
     end

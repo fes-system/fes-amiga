@@ -40,7 +40,7 @@ enum { PREPARE, COMMIT, EJECT, FREEZE, RESUME, SAVED };
 enum { BAD_INDEX = 2, BAD_ARGUMENT = 3, BAD_STATE = 4 };
 enum { STATE = 5, FLAGS = 6, EPOCH = 7 };
 enum { EMPTY = 1, LOADING, READY, VERIFYING };
-constexpr uint32_t BASE = 0x90000000, MiB = 1 << 20, ADF = 901120;
+constexpr uint32_t BASE = 0x90000000, MiB = 1 << 20, ADF = 901120, TRACKS = 5376 * 512;
 constexpr uint32_t FLOPPIES = 0x1800000, STRIDE = 4 * MiB, PAGE = 0x8000000, SECTOR = PAGE + 0x1000;
 constexpr uint32_t DISK_SECTORS = 4096;
 using Sector = std::array<uint8_t, 512>;
@@ -120,13 +120,14 @@ public:
         require(t.present & 1, "the drive is missing");
         require(t.sectors == DISK_SECTORS && t.cylinders == 128 && t.heads == 1 && t.spt == 32, "wrong geometry");
     }
-    int insert_floppy(int k, bool protect, bool damaged) {
+    int insert_floppy(int k, bool protect, bool damaged, bool raw = false) {
         ask(CONTROL, 1 + k, PREPARE);
         require(!(t.present >> (1 + k) & 1), "Prepare should empty the drive");
-        floppy[k].resize(ADF);
-        for (uint32_t i = 0; i < ADF; i++) at(FLOPPIES + k * STRIDE + i) = floppy[k][i] = random();
-        const uint32_t crc = crc32(floppy[k].data(), ADF) ^ (damaged ? 0x40000 : 0);
-        stage(1 + k, {ADF / 512, 0, 80, 2, 11, crc & 0xffff, crc >> 16, protect});
+        const uint32_t size = raw ? TRACKS : ADF;
+        floppy[k].resize(size);
+        for (uint32_t i = 0; i < size; i++) at(FLOPPIES + k * STRIDE + i) = floppy[k][i] = random();
+        const uint32_t crc = crc32(floppy[k].data(), size) ^ (damaged ? 0x40000 : 0);
+        stage(1 + k, {size / 512, 0, raw ? 84u : 80u, 2, raw ? 32u : 11u, crc & 0xffff, crc >> 16, protect});
         ask(CONTROL, 1 + k, COMMIT);
         return wait_verified(1 + k);
     }
@@ -293,7 +294,7 @@ private:
             const bool write = pick(2) && !((t.frozen >> 1 | t.protect) >> k & 1);
             t.drive_req |= 1 << k;
             t.drive_we = (t.drive_we & ~(1 << k)) | write << k;
-            t.drive_addr[k] = chance(0.5) ? pick(64) : pick(ADF / 2);
+            t.drive_addr[k] = chance(0.5) ? pick(64) : pick(floppy[k].size() / 2);
             t.drive_wdata[k] = random();
         }
     }
@@ -310,7 +311,7 @@ int main(int argc, char **argv) {
     // What the units say of themselves, and what they refuse.
     auto size = [&](int unit, int field) { return b.info(unit, field) | b.info(unit, field + 1) << 16; };
     require(size(0, 0) == MiB && size(0, 2) == 0x80000000 && b.info(0, 4) == 128, "wrong limits for the hard disk");
-    for (int unit : {1, 2}) require(size(unit, 0) == ADF && size(unit, 2) == ADF && b.info(unit, 4) == 0, "wrong limits for a floppy");
+    for (int unit : {1, 2}) require(size(unit, 0) == ADF && size(unit, 2) == TRACKS && b.info(unit, 4) == 0, "wrong limits for a floppy");
     for (int unit : {0, 1, 2}) require(b.info(unit, STATE) == EMPTY && b.info(unit, FLAGS) == 0, "a unit should be empty");
     for (int f = 0; f < 8; f++) require(b.info(3, f) == 0, "unit 3 should read as nothing");
     b.refuses(BAD_INDEX, INFO, 64, 0); b.refuses(BAD_ARGUMENT, INFO, 5, 1);
@@ -348,6 +349,15 @@ int main(int argc, char **argv) {
     require(b.info(0, 2) == 0 && b.info(0, 3) == 0x8000, "DiskInfo should still say 2 GiB");
     b.ask(CONTROL, 1, PREPARE);
     b.refuses(BAD_ARGUMENT, COMMIT_WORD, 8, 1440);
+    // An ADF and raw tracks each have their own shape.
+    for (bool raw : {false, true}) {
+        const uint32_t shape[] = {raw ? TRACKS / 512 : ADF / 512, 0, raw ? 84u : 80u, 2, raw ? 32u : 11u};
+        b.ask(CONTROL, 1, PREPARE);
+        b.ask(COMMIT_WORD, 8, shape[0]); b.ask(COMMIT_WORD, 9, 0);
+        b.refuses(BAD_ARGUMENT, COMMIT_WORD, 10, raw ? 80 : 84); b.ask(COMMIT_WORD, 10, shape[2]);
+        b.refuses(BAD_ARGUMENT, COMMIT_WORD, 11, 1); b.ask(COMMIT_WORD, 11, 2);
+        b.refuses(BAD_ARGUMENT, COMMIT_WORD, 12, raw ? 11 : 32); b.ask(COMMIT_WORD, 12, shape[4]);
+    }
 
     // A hard disk goes in as soon as the grant is there.
     t.grant_valid = 1;
@@ -396,6 +406,15 @@ int main(int argc, char **argv) {
     require(!(t.present & 2) && b.info(1, FLAGS) == 0, "DF0 should be empty");
     require(b.insert_floppy(0, false, false) == READY, "DF0 takes no second disk");
     b.run(200000);
+    // Raw tracks, larger than an ADF, and an ADF after them.
+    b.ask(CONTROL, 2, EJECT);
+    require(b.insert_floppy(1, false, false, true) == READY, "DF1 takes no raw tracks");
+    b.run(200000);
+    b.ask(CONTROL, 1, FREEZE); b.ask(CONTROL, 1, SAVED); b.ask(CONTROL, 1, EJECT);
+    require(b.insert_floppy(0, false, true, true) == LOADING, "damaged raw tracks are accepted");
+    b.ask(CONTROL, 1, EJECT);
+    require(b.insert_floppy(0, false, false) == READY, "DF0 takes no ADF beside raw tracks");
+    b.run(100000);
 
     // Save the hard disk, then change it with a request cut off.
     b.freeze_hard = true;
