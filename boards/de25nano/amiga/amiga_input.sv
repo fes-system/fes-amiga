@@ -79,9 +79,10 @@ module amiga_input #(
 
     // Mouse. Software reads the counters once a frame and takes the difference as
     // a signed byte, so movement leaves at one count in 5000 clocks, about 113
-    // in a frame, and what a fast hand adds beyond four frames is dropped.
+    // in a frame. What a fast hand adds beyond about a frame is dropped: sent
+    // later, it would keep the pointer moving after the hand has stopped.
     localparam logic [12:0] STEP = 13'd4999;
-    localparam logic signed [16:0] MOST = 17'sd512;
+    localparam logic signed [16:0] MOST = 17'sd128;
     function automatic logic signed [16:0] clip(input logic signed [16:0] v);
         return v > MOST ? MOST : v < -MOST ? -MOST : v;
     endfunction
