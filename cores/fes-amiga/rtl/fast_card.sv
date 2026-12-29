@@ -45,7 +45,9 @@ module fast_card (
     input  logic         mem_wrote,                // toggles
     output logic         halted
 );
-    localparam logic [15:0] MANUFACTURER = 16'd2011;
+    // Nobody has this number. It is not 2011, which is reserved for boards that aren't sold: UAE's boards have it, so
+    // WHDLoad takes a machine with such a board for UAE and looks for UAE's debugger at 00A10000, a bus error here.
+    localparam logic [15:0] MANUFACTURER = 16'hFE50;
     localparam logic [7:0]  PRODUCT = 8'd81;
 
     // The processor. -------------------------------------------------------------------------
