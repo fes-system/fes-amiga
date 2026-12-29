@@ -6,7 +6,7 @@ played games from disc.
 [`tested.toml`](../fes/tested.toml) holds the same results for the
 [Games page](https://fes-system.org/games/), one entry per title. A [second round](#second-round) on 27 and
 28 December ran the A1200 with a 68030, with and without its FPU, and repeated eight of the first ten
-models with later builds.
+models with later builds. The [Amiga 4000](#the-amiga-4000) followed on 29 December.
 
 ## How it was tested
 
@@ -205,6 +205,27 @@ On the A600 and the A1200, the last sectors of some images could not be read, su
 that left a rest. [fes PR 1490](https://github.com/fes-system/fes/pull/1490) picks a geometry without one;
 set by hand, it read and wrote such an image to its end. An image of a whole number of 516,096 bytes is
 not affected.
+
+## The Amiga 4000
+
+On 29 December 2026, tested the same way. Both packages passed the diagnostic, whose Fat Gary test was
+corrected after a first run on a board ([PR 43](https://github.com/fes-system/fes-amiga/pull/43)).
+
+| Key | Core | Commit | Package |
+| --- | --- | --- | --- |
+| B1 | `fes.amiga-4000` | c388d6d, the branch of PR 41 | `91b14d7d389bf99d` |
+| B2 | `fes.amiga-4000-ntsc` | c388d6d, the branch of PR 41 | `e2cff8b99fefcd9a` |
+
+| Software | Medium | PAL (B1) | NTSC (B2) |
+| --- | --- | --- | --- |
+| Workbench 3.1 on Kickstart 3.1 | Hard disk | The mouse opened a window. In a Shell, `CPU` reports a 68030 and a 68882 | The mouse opened a window |
+| | Floppy | The mouse opened a window | |
+| Workbench 3.1 on Kickstart 3.0 | Hard disk | Reaches the desktop, the pointer moves | |
+| SysInfo 4.4 | Hard disk | 68030 at 27.90 MHz, 68882, 6.39 MIPS, 2.27 MFlops | |
+| The Chaos Engine | Floppy | Played 22 s with the pad, sound 14,419 | Played 22 s with the pad, sound 14,022 |
+| Gloom Deluxe | Floppy | Played 26 s with the pad, sound 16,214 | |
+| Lemmings | Hard disk with WHDLoad | Played 22 s with the mouse, sound 13,820 | |
+| Worms | Floppy | Played 25 s with the keyboard, sound 9,202 | |
 
 ## Faults found
 
