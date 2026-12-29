@@ -17,7 +17,7 @@ have run games there, and those with disks Workbench.
 [Real software on a DE25-Nano](cores/fes-amiga/docs/tested-software.md) lists the titles, and
 [What has run on a board](boards/de25nano/amiga/README.md#what-has-run-on-a-board) has the
 details and what is still untried. The A1200 with a 68030 has run Workbench and games too, and with its FPU programs that need one.
-The A4000 is new and has only run in simulation.
+The A4000 has run Workbench and games there as well, in PAL and NTSC.
 
 | Directory | Contents |
 | --- | --- |
