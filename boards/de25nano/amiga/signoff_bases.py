@@ -6,7 +6,7 @@ The Amiga's clock crossings are in FES's shared modules: the capture window's co
 that were reviewed for the Atari ST (atari-st/signoff_bases.py), which has the same modules under the
 same constraints. The first fits of the A500 and the A1200 (PAL, 5cabfe0, seed 1) match them.
 
-The last two bases are the Amiga's own: advisories about registers in its core.
+The last three bases are the Amiga's own: advisories about registers in its core.
 
 Each basis names its rows, the amiga-clocks.sdc and clocks_min.sdc lines that bound them, and the
 synchroniser or handshake that qualifies them.
@@ -130,6 +130,12 @@ TENSION = ('Placement advisory: a register with thousands of timing endpoints, s
            'their endpoints. The gate requires separately that every clock meets setup, hold, recovery and '
            'removal at every corner; in the first fits the machine clock kept 4.1 ns (A500) and 5.1 ns '
            '(A1200) of setup.')
+FAST_TENSION = ('Placement advisory: registers with thousands of timing endpoints in one block of the core. They are '
+                "the write stage's valid bit, two of its instruction's control bits and its exception state in the fast "
+                '680x0 (fast68k.sv: w.v, w.u.st, w.u.probe, w_x). They decide whether the instruction ends, and so '
+                'whether every stage before it moves on. All are registers on the processor clock, and so are their '
+                'endpoints. The gate requires separately that every clock meets setup, hold, recovery and removal at '
+                'every corner; the first fit with these rows (PAL, e71b892, seed 1) kept 0.238 ns of setup.')
 RESET_AND_ENABLE = ('Lint advisory: a register that fans out to synchronous clears and to clock enables. Synthesis '
                     'maps ordinary synchronous logic onto those pins; no asynchronous reset is involved, which '
                     'the match requires. phase_q[0] is the lowest bit of the colour clock\'s counter. It drives '
@@ -200,6 +206,8 @@ BASES = (
         'Platform Designer mm_ccb clock-crossing FIFOs for fes_win_cdc.'),
     advisory('TMC-20602', 'colour-clock-and-bus-tension', 0,
              CORE + r'(?:a(?:500|1200)\.machine\|phase_q\[[0-2]\]|a1200\.plain\.cpu\|cpu\|g_020\.bus\|left\[[0-2]\])' + COPY, TENSION),
+    advisory('TMC-20602', 'fast-680x0-write-stage-tension', 0,
+             CORE + r'a1200\.fast\.card\|cpu\|(?:w_x\[[0-2]\]|w\.v|w\.u\.(?:st|probe))' + COPY, FAST_TENSION),
     {'rule': 'LNT-30010', 'name': 'synchronous-reset-and-enable', 'count': None, 'sdc': (),
      'qualifier': RESET_AND_ENABLE,
      'match': {0: CORE + r'a(?:500|1200)\.machine\|phase_q\[0\]' + COPY,
