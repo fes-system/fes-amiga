@@ -92,6 +92,12 @@ class Component(unittest.TestCase):
                 self.assertEqual(nodes.count('core|a1200.card.card|' + chip), model.startswith(FPU), model)
             self.assertEqual(nodes.count('core|a500.cpu'), 0 if model.startswith(('a1200', 'cd32', FAST, *CARD)) else 2, model)
 
+    def test_only_the_fast_680x0_asks_for_more_effort(self):
+        for model in MODELS:
+            self.assertEqual(bool(self.build.effort_assignments(model)), model.startswith(FAST), model)
+            nodes = [node for _, _, node in self.build.assignments(model)]
+            self.assertEqual(any(node.startswith("core|a1200.fast.card|cpu|") for node in nodes), model.startswith(FAST), model)
+
     def test_only_aga_machines_have_a_clock_for_its_memory(self):
         files, _, _ = self.build.board.component_files(self.build, self.build.board.capture(self.build), model='a1200-pal')
         port = 'sdram_mem_clk mem_clk Input 1'

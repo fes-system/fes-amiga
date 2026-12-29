@@ -27,7 +27,7 @@ module fast_card_sdram #(
     input  logic [1:0]   mem_first,
     input  logic [255:0] mem_wdata,
     output logic [3:0]   mem_got,
-    output logic [63:0]  mem_rdata [4],
+    (* ramstyle = "logic" *) output logic [63:0] mem_rdata [4],          // a RAM with two clocks promises less than registers
     output logic         mem_wrote,
     // a1200_sdram.
     input  logic [4:0]   slot_step,

@@ -49,12 +49,24 @@ CARD_ASSIGNMENTS = (("MAX_FANOUT", "64", "core|a1200.card.card|en_p"),)
 # state of its sequencer as both (LNT-30010 again). Without clear pins there are only enables.
 FPU_ASSIGNMENTS = CARD_ASSIGNMENTS + (("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1200.card.card|cpu"),
                                       ("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1200.card.card|fpu.chip"))
+# The fast 680x0: its divider's enable in look-up tables, as above, and copies of what the end of an instruction
+# drives everywhere.
+FAST_ASSIGNMENTS = (("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1200.fast.card|cpu|md"),
+                    *(("MAX_FANOUT", "64", "core|a1200.fast.card|cpu|" + node)
+                      for node in ("w_x[0]", "w_x[1]", "w_x[2]", "w.u.st", "w.v", "w.u.probe", "wi.wt", "wi.nc")))
+# Its clock needs more of the compiler than the others do.
+FAST_EFFORT = (("OPTIMIZATION_MODE", '"HIGH PERFORMANCE EFFORT"'), ("ROUTER_TIMING_OPTIMIZATION_LEVEL", "MAXIMUM"))
+
+
+def effort_assignments(model=None):
+    """One model's settings for the whole compile, as machine/board.py takes them."""
+    return FAST_EFFORT if (model or "").startswith("a4000fast") else ()
 
 
 def assignments(model=None):
     """One model's synthesis assignments, as machine/board.py takes them."""
     machine = (model or "").split("-")[0]
-    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a4000fast": (), "a1230": CARD_ASSIGNMENTS, "a1230fpu": FPU_ASSIGNMENTS,
+    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a4000fast": FAST_ASSIGNMENTS, "a1230": CARD_ASSIGNMENTS, "a1230fpu": FPU_ASSIGNMENTS,
                           "a4000": FPU_ASSIGNMENTS}.get(machine, CPU_ASSIGNMENTS)
 
 
