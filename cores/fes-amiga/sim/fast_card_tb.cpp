@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
         // Traffic on the first chip changes from quiet to all slots.
         const unsigned load = n >> 12 & 3; t.ram_req = t.phase == 1 && rn(4) < load; if (t.phase == 1) { t.ram_we = rn(2); t.ram_be = rn(256); }
         if (t.phase == 4) t.cpu_req = rn(8) < load;
-        if (result >= 0) t.ipl_n = 0; else if (irq) { if (t.ipl_n == 7 && !rn(60)) t.ipl_n = 6 - rn(6); else if (t.ipl_n != 7 && !rn(20)) t.ipl_n = 7; }
+        if (result >= 0) t.ipl_n = 0; else if (irq) { if (t.ipl_n == 7 && !rn(1500)) t.ipl_n = 6 - rn(6); else if (t.ipl_n != 7 && !rn(100)) t.ipl_n = 7; }
         if (t.halted) { puts("the processor has halted"); return 1; }
         if (t.both) { puts("two drive the SDRAM's data lines"); return 1; }
     }
