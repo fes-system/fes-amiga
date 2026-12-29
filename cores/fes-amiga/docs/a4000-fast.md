@@ -49,7 +49,7 @@ A4000 answers with a bus error.
 | `boot-a4000fast` in `sim` | A Kickstart: `make boot-a4000fast ROM=<file>` |
 
 In simulation Kickstart 3.1 (40.68) starts Workbench 3.1 from a hard disk; its desktop is complete after 1.6 seconds.
-With `68040.library` on the disk, WHDLoad starts Lemmings there.
+On a DE25-Nano it runs Workbench and games: see [the list](tested-software.md#the-amiga-4000-with-fess-fast-680x0).
 A benchmark of integer code (Dhrystone, a sort, CRC, chunky to planar, Doom's drawing loops) takes a ninth to an
 eleventh of the 28 MHz 68030's time there, the better figure with an operating system that turns the MMU's copyback
 pages on. Anything that waits for the chips, such as drawing into chip RAM, gains far less.
@@ -57,5 +57,5 @@ pages on. Anything that waits for the chips, such as drawing into chip RAM, gain
 ## In the FPGA
 
 The PAL machine takes 61 % of a DE25-Nano's logic and half of its block RAM. The processor's clock is the tight one: it
-keeps 0.2 ns, and only with Quartus's high performance effort and its router's maximum timing effort, which `build.py`
+keeps 0.2 to 0.4 ns, and only with Quartus's high performance effort and its router's maximum timing effort, which `build.py`
 asks for in this model alone.
