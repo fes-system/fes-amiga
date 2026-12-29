@@ -145,8 +145,8 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `cd32-ntsc` | Not noted | The start screen, four discs and a high score kept in the save memory |
 | `a4000-pal` | Passed, with the FPU and 16 and 48 MiB of fast RAM | Kickstart 3.0 and 3.1, Workbench 3.1 from hard disk and floppy, three floppy games, a WHDLoad game |
 | `a4000-ntsc` | Passed, with the FPU and 16 and 48 MiB of fast RAM | Workbench 3.1 from hard disk, one floppy game |
-| `a4000fast-pal` | Passed, with 16 and 48 MiB of fast RAM | Workbench 3.1 from hard disk, two floppy games, a WHDLoad game |
-| `a4000fast-ntsc` | Passed, with 16 and 48 MiB of fast RAM | Workbench 3.1 from hard disk, one floppy game |
+| `a4000fast-pal` | Passed | Workbench 3.1 from hard disk, two floppy games, a WHDLoad game |
+| `a4000fast-ntsc` | Passed | Workbench 3.1 from hard disk, one floppy game |
 
 [Real software on a DE25-Nano](../../../cores/fes-amiga/docs/tested-software.md) lists every title,
 how far it was played, what failed and which build ran. Those builds have the 68000 and the 68EC020 from
