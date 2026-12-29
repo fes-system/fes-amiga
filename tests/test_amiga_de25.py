@@ -240,6 +240,11 @@ class Signoff(unittest.TestCase):
                           'Number of Clock Enable Signals ; Waived ;',
                           [f'; {name} ; {asynchronous} ; {core}a|SCLR ; {core}b|ENA ; {number} ; 11 ; 27 ;  ;'])
 
+        def pipeline(bus):
+            return report('FLP-40006', 'Pipelining Registers That Might Be Recoverable',
+                          '; Bus Name ; Recommended Pipeline Stage Adjustment ; Minimum Average Slack ; Bus Width ; Waived ;',
+                          [f'; {bus} ; -1 ; 5.09 ; 24 ;  ;'])
+
         def review(text, rule):
             bases = [basis for basis in table.BASES if basis['rule'] == rule]
             return machine_findings.review(text, '', bases)
@@ -248,13 +253,16 @@ class Signoff(unittest.TestCase):
         bus = [f'{core}a1200.plain.cpu|cpu|g_020.bus|left[{bit}]' for bit in range(3)]
         (entry,) = review(tension(*machine, *bus, machine[0] + '~DUPLICATE'), 'TMC-20602')
         self.assertEqual((entry['violations'], entry['groups'][0]['rows']), (10, 10))
-        fast = [f'{core}a1200.fast.card|cpu|{name}' for name in ('w_x[0]', 'w_x[2]', 'w.v~DUPLICATE', 'w.u.st', 'w.u.probe')]
+        fast = [f'{core}a1200.fast.card|cpu|{name}' for name in ('w_x[0]', 'w.v~DUPLICATE_Duplicate_2', 'mem|s[2]',
+                                                                  'w.u.st~BLOCK_INPUT_MUX_PASSTHROUGH_X73_Y26_N0_I20_dff')]
         (entry,) = review(tension(*machine, *fast), 'TMC-20602')
-        self.assertEqual([group['rows'] for group in entry['groups']], [6, 5])
+        self.assertEqual([group['rows'] for group in entry['groups']], [6, 4])
+        self.assertEqual(review(pipeline(core + 'a1200.fast.card|cpu|d.fall'), 'FLP-40006')[0]['violations'], 1)
         self.assertEqual(review(both(machine[3]), 'LNT-30010')[0]['violations'], 1)
         for text, rule in ((tension(core + 'a1200.plain.cpu|cpu|g_020.bus|a[1]'), 'TMC-20602'),
-                           (tension(core + 'a1200.fast.card|cpu|x.v'), 'TMC-20602'),
+                           (tension(core + 'a1200.fast.card|bridge|busy'), 'TMC-20602'),
                            (tension(machine[0].replace('|core|', '|display|')), 'TMC-20602'),
+                           (pipeline(core + 'a1200.machine|d.fall'), 'FLP-40006'),
                            (both(core + 'a1200.machine|sys_rst'), 'LNT-30010'),
                            (both(core + 'a500.cpu|cpu_rst'), 'LNT-30010'),
                            (both(machine[3], core + 'c|CLRN', 1), 'LNT-30010')):

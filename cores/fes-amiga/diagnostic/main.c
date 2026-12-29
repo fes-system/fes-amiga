@@ -484,13 +484,13 @@ static void find_card(void) {
 // 16 times 40000 rounds of two clocks, at six times the chips' clock, are 5333 E cycles. The calls, with their
 // stack in chip RAM, add 10 to 50.
 enum { FAST_ROUNDS = 5363 };
+static u32 spin_15_times(u32 rounds) { const u32 t = now(); for (u16 i = 0; i < 15; i++) spin(rounds); return t; }
 static u16 test_processor(void) {
     irq_off();
     REG(DMACON) = BITPLANES | COPPER;               // where both are busy, reading the clock waits for them
     if (aga) cache(fes_cpu ? FAST_CODE : CODE);
-    const u32 rounds = card ? 39999 : 9999, t = now();
+    const u32 rounds = card ? 39999 : 9999, t = fes_cpu ? spin_15_times(rounds) : now();
     spin(rounds);                                   // 10000 rounds of ten clocks, and the call
-    if (fes_cpu) for (u16 i = 1; i < 16; i++) spin(rounds);
     if (aga) cache(0);                              // as it was when the lag was measured
     const u32 took = since(t);
     irq_on();
