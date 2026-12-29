@@ -1,0 +1,4 @@
+`verilator_config
+// fast_card_tb.cpp looks into the SDRAM chip's memory and the second-level cache.
+public_flat_rw -module "fes_sdram_chip" -var "mem"
+public_flat_rw -module "fast68k_ram" -var "mem"

@@ -65,3 +65,12 @@ MODEL_CLOCKS.update({"a1230fpu-" + tv: dict(MODEL_CLOCKS["a1230-" + tv]) for tv 
 MODEL_CLOCKS.update({"cd32-" + tv: dict(MODEL_CLOCKS["a1200-" + tv]) for tv in ("pal", "ntsc")})
 # An A4000 has the A1200's clocks with the 68030 card.
 MODEL_CLOCKS.update({"a4000-" + tv: dict(MODEL_CLOCKS["a1230-" + tv]) for tv in ("pal", "ntsc")})
+# With the fast 680x0 its fourth clock is six times the machine clock instead of twice.
+MODEL_CLOCKS.update({
+    # 170.238095 MHz: six times 28.373016.
+    "a4000fast-pal": {**MODEL_CLOCKS["a1230-pal"], "c3": 21, "pll_ip": "machine_pll_a4000fast_pal.ip",
+                     "pll_ip_sha256": "5fdded335007d2bddc8445e724633c1bfb432865ec469a5f453a15aafc546d29"},
+    # 171.875000 MHz.
+    "a4000fast-ntsc": {**MODEL_CLOCKS["a1230-ntsc"], "c3": 16, "pll_ip": "machine_pll_a4000fast_ntsc.ip",
+                      "pll_ip_sha256": "8ddbe48c9978e77be22cdfc10d150c24cf9f312a6ad1ce4c38e265faeef1497d"},
+})

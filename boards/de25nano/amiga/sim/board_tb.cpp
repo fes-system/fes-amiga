@@ -2,7 +2,7 @@
 // The whole board as its host sees it: a mailbox to command it, and memory in
 // which its picture and sound arrive.
 //
-//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200 | --card | --a4000 | --cd32] [--seed N]
+//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200 | --card | --a4000 | --fast | --cd32] [--seed N]
 //
 // The diagnostic ROM goes in through the mailbox and tests the machine from the
 // inside. The bench reads the results off the Amiga's screen, moves the
@@ -69,7 +69,7 @@ class Board {
 public:
     Vboard_top t;
     std::mt19937 random;
-    const bool ntsc, a1200;
+    const bool ntsc, a1200, fast;
     uint64_t clocks = 0;                      // of the machine
     int pictures = 0, sounds = 0, loud = 0;   // compared so far
     std::vector<uint8_t> hard_disk;           // the image behind the page
@@ -78,7 +78,7 @@ public:
     int tables = 0;                           // how often its contents were asked for
     bool all_clocks = true;                   // or only the machine's, and the bus's while it is in use
 
-    Board(bool ntsc, bool a1200, int seed) : random(seed), ntsc(ntsc), a1200(a1200) {
+    Board(bool ntsc, bool a1200, bool fast, int seed) : random(seed), ntsc(ntsc), a1200(a1200), fast(fast) {
         t.clk_sys = t.machine_clk = t.mem_clk = t.cpu_clk = t.pixel_clk = t.reset_n = 0;
         t.computer_read = t.computer_write = t.window_read = t.window_write = 0;
         t.computer_address = t.window_address = 0; t.computer_writedata = t.window_writedata = 0;
@@ -200,8 +200,9 @@ private:
 
     // The next clock edge. Returns true if clk_sys has risen.
     bool step(bool bus, bool hdmi) {
-        // An A1200's clocks come from one PLL: three of mem_clk in one of machine_clk.
-        const uint64_t half[3] = {a1200 ? (ntsc ? 5818u : 5874u) : ntsc ? 17460u : 17621u, 5000, 6734};
+        // An A1200's clocks come from one PLL: three of mem_clk in one of machine_clk. sixth_ counts half clocks of mem_clk,
+        // or of cpu_clk with the fast 680x0.
+        const uint64_t half[3] = {fast ? (ntsc ? 2909u : 2937u) : a1200 ? (ntsc ? 5818u : 5874u) : ntsc ? 17460u : 17621u, 5000, 6734};
         if (!bus) next_[1] = next_[0];                                  // a clock that stands still
         if (!hdmi) next_[2] = next_[0];
         int c = 0;
@@ -209,7 +210,13 @@ private:
         if (hdmi && next_[2] < next_[c]) c = 2;
         next_[c] += half[c];
         if (c == 0) {
-            if (a1200) {
+            if (fast) {                                                  // the fast 680x0's: six of them
+                sixth_ = (sixth_ + 1) % 12;
+                t.mem_clk = sixth_ % 4 < 2;
+                t.cpu_clk = sixth_ % 2 == 0;
+                if (sixth_ == 6) t.machine_clk = 0;
+                if (sixth_ == 0) machine_clock(); else t.eval();
+            } else if (a1200) {
                 sixth_ = (sixth_ + 1) % 6;
                 t.mem_clk = sixth_ % 2 == 0;
                 t.cpu_clk = sixth_ % 3 == 0;                             // the 68030 card's: two of them
@@ -434,7 +441,7 @@ private:
 
 int main(int argc, char **argv) {
     std::string rom_path, font;
-    bool ntsc = false, plus = false, a600 = false, a1200 = false, card = false, a4000 = false, cd32 = false;
+    bool ntsc = false, plus = false, a600 = false, a1200 = false, card = false, a4000 = false, fast = false, cd32 = false;
     int seed = 1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -444,6 +451,7 @@ int main(int argc, char **argv) {
         else if (a == "--a1200") plus = a600 = a1200 = true;
         else if (a == "--card") plus = a600 = a1200 = card = true;
         else if (a == "--a4000") plus = a600 = a1200 = card = a4000 = true;
+        else if (a == "--fast") plus = a600 = a1200 = card = a4000 = fast = true;
         else if (a == "--cd32") plus = a600 = a1200 = cd32 = true;
         else if (a == "--rom" && i + 1 < argc) rom_path = argv[++i];
         else if (a == "--font" && i + 1 < argc) font = argv[++i];
@@ -453,7 +461,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     Verilated::randReset(2);
     Verilated::randSeed(seed);
-    Board b(ntsc, a1200, seed);
+    Board b(ntsc, a1200, fast, seed);
     Screen screen(b, font);
     const int frame = ntsc ? 4 * 227.5 * 2 * 262.5 : 4 * 227 * 2 * 312.5;     // clocks
 

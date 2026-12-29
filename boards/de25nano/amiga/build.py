@@ -26,7 +26,8 @@ MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC",
           "a1230-pal": "FES_AMIGA_1200_030", "a1230-ntsc": "FES_AMIGA_1200_030_NTSC",
           "a1230fpu-pal": "FES_AMIGA_1200_030_FPU", "a1230fpu-ntsc": "FES_AMIGA_1200_030_FPU_NTSC",
           "cd32-pal": "FES_AMIGA_CD32", "cd32-ntsc": "FES_AMIGA_CD32_NTSC",
-          "a4000-pal": "FES_AMIGA_4000", "a4000-ntsc": "FES_AMIGA_4000_NTSC"}
+          "a4000-pal": "FES_AMIGA_4000", "a4000-ntsc": "FES_AMIGA_4000_NTSC",
+          "a4000fast-pal": "FES_AMIGA_4000_FAST", "a4000fast-ntsc": "FES_AMIGA_4000_FAST_NTSC"}
 WINDOW = True
 MINIMAL_SCANOUT = True
 STEREO_AUDIO = True
@@ -53,7 +54,7 @@ FPU_ASSIGNMENTS = CARD_ASSIGNMENTS + (("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1
 def assignments(model=None):
     """One model's synthesis assignments, as machine/board.py takes them."""
     machine = (model or "").split("-")[0]
-    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a1230": CARD_ASSIGNMENTS, "a1230fpu": FPU_ASSIGNMENTS,
+    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a4000fast": (), "a1230": CARD_ASSIGNMENTS, "a1230fpu": FPU_ASSIGNMENTS,
                           "a4000": FPU_ASSIGNMENTS}.get(machine, CPU_ASSIGNMENTS)
 
 
@@ -63,13 +64,15 @@ CPU_FILES = ("m68000/m68000_pkg.sv", "m68000/m68000_ucode.sv", "m68000/m68000_de
              "m68020/m68020_pkg.sv", "m68020/m68020_decode.sv", "m68020/m68020_alu.sv",
              "m68020/m68020_muldiv.sv", "m68020/m68020_bus.sv", "m68020/m68020_fetch.sv", "m68020/m68030_clocks.sv",
              "m68020/m68030_ram.sv", "m68020/m68030_mmu.sv", "m68020/m68030_bus.sv", "m68020/m680x0.sv", "m68020/m68020.sv",
-             "m68020/m68030.sv", "m68882/m68882_rom.sv", "m68882/m68882_engine.sv", "m68882/m68882.sv")
+             "m68020/m68030.sv", "m68882/m68882_rom.sv", "m68882/m68882_engine.sv", "m68882/m68882.sv",
+             "fast68k/fast68k_pkg.sv", "fast68k/fast68k_ram.sv", "fast68k/fast68k_front.sv", "fast68k/fast68k_decode.sv",
+             "fast68k/fast68k_alu.sv", "fast68k/fast68k_slow.sv", "fast68k/fast68k_mem.sv", "fast68k/fast68k_seq.sv", "fast68k/fast68k.sv")
 CORE_FILES = ("amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "lisa.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
               "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",
               "ata_drive.sv", "disk_rom.sv", "zorro.sv", "akiko.sv", "cd32_drive.sv", "eeprom_24c08.sv", "cd32_pad.sv",
-              "fat_gary.sv", "a1200_machine.sv", "a1200_fast_ram.sv", "a1230_card.sv")
-BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "a1200_sdram.sv", "a1230_sdram.sv", "amiga_memory_clear.sv", "amiga_firmware.sv",
+              "fat_gary.sv", "a1200_machine.sv", "a1200_fast_ram.sv", "a1230_card.sv", "fast_card.sv")
+BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "a1200_sdram.sv", "a1230_sdram.sv", "fast_card_sdram.sv", "amiga_memory_clear.sv", "amiga_firmware.sv",
                "amiga_picture.sv", "amiga_input.sv", "amiga_disks.sv", "amiga_disk_link.sv", "amiga_window.sv", "amiga_cd_link.sv", "amiga_cd_unit.sv",
                "amiga_save_memory.sv", "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
                "fes_de25_amiga_standard_hw.tcl")
@@ -116,7 +119,7 @@ def model_clock(model=None):
     if "c3" in entry:
         processor = vco / entry["c3"]
         third.update({"gui_number_of_clocks": "4", "gui_output_clock_frequency3": megahertz(processor)})
-        words += f"// Output 3, /{entry['c3']}, is the {megahertz(processor)} MHz clock of the 68030 card, twice the machine's.\n"
+        words += f"// Output 3, /{entry['c3']}, is the {megahertz(processor)} MHz clock of the processor card, {entry['c0'] // entry['c3']} times the machine's.\n"
         clocks += (("cpu_clk", 3),)
     return {"hz": round(machine), "pll_ip": LOCAL + entry["pll_ip"],
             "pll_parameters": {"gui_number_of_clocks": "2", "gui_output_clock_frequency0": megahertz(machine),

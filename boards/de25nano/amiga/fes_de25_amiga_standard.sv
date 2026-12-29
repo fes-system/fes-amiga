@@ -17,13 +17,20 @@
 // there.
 //
 // A model is one define: the television standard, and an A500, an A500+, an A600, an A1200, one with a
-// 68030 card, a CD32 or an A4000.
+// 68030 card, a CD32, an A4000, or one with the fast 680x0.
 `ifdef FES_AMIGA_CD32_NTSC
   `define FES_AMIGA_CD32
   `define FES_AMIGA_1200_NTSC
 `endif
 `ifdef FES_AMIGA_CD32
   `define FES_AMIGA_1200
+`endif
+`ifdef FES_AMIGA_4000_FAST_NTSC
+  `define FES_AMIGA_4000_FAST
+  `define FES_AMIGA_4000_NTSC
+`endif
+`ifdef FES_AMIGA_4000_FAST
+  `define FES_AMIGA_4000
 `endif
 `ifdef FES_AMIGA_4000_NTSC
   `define FES_AMIGA_4000
@@ -145,6 +152,11 @@ module fes_de25_amiga_standard #(
     localparam bit A4000 = 1'b1;
 `else
     localparam bit A4000 = 1'b0;
+`endif
+`ifdef FES_AMIGA_4000_FAST
+    localparam bit FAST = 1'b1;
+`else
+    localparam bit FAST = 1'b0;
 `endif
 `ifdef FES_AMIGA_600_NTSC
   `define FES_AMIGA_600
@@ -326,7 +338,7 @@ module fes_de25_amiga_standard #(
     logic [27:4]  disk_addr;
     logic [15:0]  disk_be;
     logic [127:0] disk_wdata, disk_rdata;
-    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .CD32(CD32), .CARD(CARD), .FPU(FPU), .A4000(A4000), .ECS(ECS), .GAYLE(GAYLE),
+    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .CD32(CD32), .CARD(CARD), .FPU(FPU), .A4000(A4000), .FAST(FAST), .ECS(ECS), .GAYLE(GAYLE),
         .CHIP_MASK(CHIP_MASK), .SLOW_RAM(SLOW_RAM), .FIRMWARE_BYTES(FIRMWARE_BYTES)) core (
         .clk(machine_clk), .mem_clk, .cpu_clk, .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
         .gpo(machine_gpo), .gpi(machine_gpi), .exec_reset(mailbox_exec_reset), .machine_held(exec_reset),

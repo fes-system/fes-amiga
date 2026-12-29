@@ -4,10 +4,10 @@
 .PHONY: sim-fes-amiga sim-fes-amiga-chips sim-fes-amiga-machine sim-fes-amiga-a1200 sim-fes-amiga-de25 sim-fes-amiga-de25-aga
 sim-fes-amiga: sim-fes-amiga-chips sim-fes-amiga-machine sim-fes-amiga-a1200 sim-fes-amiga-de25 sim-fes-amiga-de25-aga
 
-# Each chip against a software model, PAL and NTSC, and the CD32's and A4000's.
+# Each chip against a software model, PAL and NTSC, the CD32's and A4000's, and the fast processor card.
 sim-fes-amiga-chips:
 	$(require_local_sim)
-	$(MAKE) -C cores/fes-amiga/sim lint chips cd32 gary VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga"
+	$(MAKE) -C cores/fes-amiga/sim lint chips cd32 gary fast VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga"
 
 # The diagnostic ROM on the whole Amiga 500, PAL and NTSC.
 sim-fes-amiga-machine:
