@@ -1,1 +1,0 @@
-verilator --cc --exe --build -j 4 -O3 --no-timing -Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN --x-assign 0 --x-initial 0 --public-flat-rw --top-module trial_core --Mdir ${O:-obj} -CFLAGS "-O2 -std=c++17" $X trial_pkg.sv trial_ram.sv trial_front.sv trial_decode.sv trial_exec.sv trial_core.sv tb.cpp > ${O:-obj}.log 2>&1 || grep -E "rror" ${O:-obj}.log | head

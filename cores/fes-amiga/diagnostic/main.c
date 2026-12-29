@@ -181,11 +181,9 @@ static u16 wait_for(u16 sources) {
 
 static void measure_lags(void) {
     irq_off();
-    for (u16 i = 0; i < 2; i++) {                   // the second time, a cache on the card has the code
-        lag = 0;
-        const u32 t = now();
-        lag = since(t);
-    }
+    lag = 0;
+    const u32 t = now();
+    lag = since(t);
     irq_on();
     wait_frame();                                   // nothing else comes for a while
     timed = SOFT; seen = 0; REG(INTENA) = SET | SOFT;
@@ -1161,6 +1159,7 @@ int main(void) {
     akiko = aga && AKIKO_ID == 0xcafe;
     if (gayle || akiko || a4000) draw_letters();
     if (aga) find_card();
+    if (fes_cpu) measure_lags();                    // again: now its second-level cache has the code
     configure_boards();
 
     show(1, 0, WHITE, akiko ? "Amiga CD32 with a 68EC020 and the AGA chip set" :
