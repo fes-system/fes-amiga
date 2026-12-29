@@ -21,6 +21,7 @@ each:
 | `fes.amiga-1200-030-fpu`, `fes.amiga-1200-030-fpu-ntsc` | `a1230fpu-pal`, `a1230fpu-ntsc` | The same with a 68882 FPU beside the 68030 |
 | `fes.amiga-cd32`, `fes.amiga-cd32-ntsc` | `cd32-pal`, `cd32-ntsc` | [CD32](../../../cores/fes-amiga/docs/cd32.md): an A1200 with Akiko and a CD drive, without disks, Kickstart 3.1 and its extended ROM |
 | `fes.amiga-4000`, `fes.amiga-4000-ntsc` | `a4000-pal`, `a4000-ntsc` | [A4000](../../../cores/fes-amiga/docs/a4000.md): a 28 MHz 68030 with a 68882, AGA chips, 2 MiB of chip RAM, 16 MiB of fast RAM and 48 on a Zorro III board, the A4000's Kickstart 3.0 or 3.1 |
+| `fes.amiga-4000-fast`, `fes.amiga-4000-fast-ntsc` | `a4000fast-pal`, `a4000fast-ntsc` | [A4000 with FES's fast 680x0](../../../cores/fes-amiga/docs/a4000-fast.md): the same with a 68040-compatible processor at 170 MHz and 128 KiB of second-level cache, without an FPU |
 
 ## What is here
 
@@ -29,7 +30,7 @@ each:
 | `fes_de25_amiga_standard.sv` | The component for Platform Designer: clocks, host window, HDMI scanout. Follows the Atari ST's |
 | `fes_amiga_core.sv` | The machine, its processor and everything below, on the machine clock |
 | `amiga_sdram.sv`, `a1200_sdram.sv` | The machine's memories in one SDRAM chip; the A1200's at three times the clock |
-| `a1230_sdram.sv` | The 68030 card's fast RAM in the other SDRAM chip |
+| `a1230_sdram.sv`, `fast_card_sdram.sv` | The processor cards' fast RAM in the other SDRAM chip: the 68030's and the fast 680x0's |
 | `amiga_memory_clear.sv` | Zeros for the RAM before the machine starts |
 | `amiga_firmware.sv` | The Kickstart on its way into the first chip |
 | `amiga_disks.sv` | The host's Disk operations: what is in each drive |

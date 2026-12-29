@@ -8,7 +8,8 @@ chip set, PAL and NTSC, and fes's
 [shared 68000](https://github.com/fes-system/fes/blob/main/sources/misteross/cores/fes-common/rtl/m68000/README.md).
 The A500+, the A600, the [Amiga 1200](cores/fes-amiga/docs/a1200.md) and the [CD32](cores/fes-amiga/docs/cd32.md)
 are built from the same parts, and so is an [A1200 with a 68030 card](cores/fes-amiga/docs/a1200-68030.md), with or without an FPU,
-and an [Amiga 4000 with a 68030](cores/fes-amiga/docs/a4000.md).
+and an [Amiga 4000 with a 68030](cores/fes-amiga/docs/a4000.md), or with
+[FES's own fast 680x0](cores/fes-amiga/docs/a4000-fast.md), which has only run in simulation so far.
 [How accurate it is](cores/fes-amiga/docs/accuracy.md) has a page of its own. The
 [DE25-Nano layer](boards/de25nano/amiga/README.md) puts it on the first board.
 
