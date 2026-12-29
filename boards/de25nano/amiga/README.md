@@ -164,6 +164,7 @@ The whole design takes this much of the device's 46,800 ALMs:
 | `a1230fpu-pal`, `a1230fpu-ntsc` | 27,826 and 27,831 | e80c6e8 |
 | `cd32-pal` | 18,957 | eddb1c3 |
 | `a4000-pal`, `a4000-ntsc` | 27,984 and 28,045 | c388d6d |
+| `a4000fast-pal`, `a4000fast-ntsc` | 28,518 and 28,599 | 4ff9cd9 |
 
 ## Run
 
@@ -199,6 +200,7 @@ CD32 also gets a save memory from the host, and a small program changes a page o
   is in the host's software.
 - **The 68030's clock.** Without the FPU it has 0.70 ns to spare in PAL and 0.62 ns in NTSC, with it
   0.63 and 0.47 ns, and in the A4000 0.65 and 0.61 ns. The FPU isn't what limits it. That changes from fit to fit: an earlier one had 0.003 ns.
+- **The fast 680x0's clock.** It has 0.22 ns to spare in PAL and 0.19 ns in NTSC. Earlier fits had up to 0.30 ns.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,

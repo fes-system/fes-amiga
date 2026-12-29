@@ -30,6 +30,16 @@ register on another, and the timing analyser checks every such path.
   handler before Paula has taken the request away, and enter it again. The card hides requests until such
   a write has had its effect.
 
+## Software for a 68040
+
+As on an A4000 with a 68040, the hard disk should have Commodore's `68040.library` in `LIBS:`; Workbench 3.1's Install
+disk has it. Without it Kickstart 3.1 passes every bus error to the illegal instruction vector, which ends the program.
+WHDLoad 20.0 needs it: while it unpacks itself it can read two bytes past the end of the memory at 07000000.
+
+The card's memory gives FE50 as its manufacturer in the autoconfiguration, a number that no maker has. 2011, which the
+other models use, is the emulator UAE's. WHDLoad looks for UAE's debugger when it finds that number, at an address where an
+A4000 answers with a bus error.
+
 ## Tests
 
 | Where | What it checks |
@@ -39,6 +49,7 @@ register on another, and the timing analyser checks every such path.
 | `boot-a4000fast` in `sim` | A Kickstart: `make boot-a4000fast ROM=<file>` |
 
 In simulation Kickstart 3.1 (40.68) starts Workbench 3.1 from a hard disk; its desktop is complete after 1.6 seconds.
+With `68040.library` on the disk, WHDLoad starts Lemmings there.
 A benchmark of integer code (Dhrystone, a sort, CRC, chunky to planar, Doom's drawing loops) takes a ninth to an
 eleventh of the 28 MHz 68030's time there, the better figure with an operating system that turns the MMU's copyback
 pages on. Anything that waits for the chips, such as drawing into chip RAM, gains far less.
