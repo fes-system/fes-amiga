@@ -11,11 +11,13 @@
 #              one with fast RAM and a hard disk, and on an A600 with a hard disk (machine_tb.cpp)
 #   a1200      Lisa against a model (lisa_tb.cpp), and random AGA pictures on the whole
 #              A1200 with the FES 68EC020 (a1200_scenes.cpp)
+#   gary       an A4000's Fat Gary and Ramsey (fat_gary_tb.cpp)
 #   cd32       Akiko, the drive, the save memory and the pad against models (cd32_chips_tb.cpp)
 #   boot-cd32  the CD32 with its two ROMs and a disc (cd32_tb.cpp)
 #   boot       a 512 KB Kickstart on the A1200: make boot ROM=<file> (a1200_tb.cpp)
 #   boot-030   the same with the 68030 card, and its SDRAM on the DE25-Nano (boards/de25nano/amiga)
 #   boot-030fpu   and with the card's FPU
+#   boot-a4000    an A4000's Kickstart on the A4000 with its 68030, FPU and SDRAM
 #   vats       the test disks of vAmigaTS against the vAmiga emulator's pictures (vats.py), on an
 #              A500, one with an ECS Agnus and an A500+:
 #              make vats VATS=<a clone of vAmigaTS> [PATTERNS='Copper/ bltint'] [VATS_CHIPS=ocs]
@@ -42,8 +44,8 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
-.PHONY: test lint chips ata machine a1200 cd32 lisa scenes boot boot-030 boot-030fpu boot-cd32 vats clean
-test: lint chips ata machine a1200 cd32
+.PHONY: test lint chips ata machine a1200 cd32 gary lisa scenes boot boot-030 boot-030fpu boot-a4000 boot-cd32 vats clean
+test: lint chips ata machine a1200 cd32 gary
 a1200: lisa scenes
 
 lint:
@@ -52,9 +54,11 @@ lint:
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module zorro $(RTL)/zorro.sv $(RTL)/disk_rom.sv
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_machine $(CHIPS)
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_machine "-GCD32=1'b1" $(CHIPS)
+	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_machine "-GA4000=1'b1" $(CHIPS)
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_fast_ram $(RTL)/a1200_fast_ram.sv
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1230_card $(CPU030) $(RTL)/a1230_card.sv
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1230_card "-GFPU=1'b1" $(CPU030) $(RTL)/a1230_card.sv
+	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1230_card "-GFPU=1'b1" "-GA4000=1'b1" $(CPU030) $(RTL)/a1230_card.sv
 
 $(BUILD)/chips/Va500_sim_top: $(CHIPS) a500_sim_top.sv tests.vlt chips_tb.cpp bus.h models.h
 	@mkdir -p $(BUILD)
@@ -87,8 +91,8 @@ $(BUILD)/machine/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv machine_tb.cpp b
 		$(abspath machine_tb.cpp) > $(BUILD)/machine.log || { tail -40 $(BUILD)/machine.log; exit 1; }
 
 machine: $(BUILD)/machine/Va500_sim_top
-	@for run in '--expect 19552401' '--ntsc --fast 8 --hdf noise --expect 9b2732b2' \
-			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect 865862d1'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
+	@for run in '--expect 9c8f31cc' '--ntsc --fast 8 --hdf noise --expect 7954d602' \
+			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect e53b3374'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
 		| xargs -P $(JOBS) -L 1 $<
 
 # The A1200. Lisa alone against a model and beside Denise, then random scenes with
@@ -117,6 +121,15 @@ $(BUILD)/scenes/Va1200_sim_top $(BUILD)/boot/Va1200_sim_top: $(CHIPS) $(CPU020) 
 scenes: $(BUILD)/scenes/Va1200_sim_top
 	@for seed in 1 2 3 4; do echo "--seed $$seed --count $(A1200_SCENES)"; done | xargs -P $(JOBS) -L 1 $<
 
+# What an A4000 has in Gayle's place.
+gary: $(BUILD)/gary/Vfat_gary
+	$<
+$(BUILD)/gary/Vfat_gary: $(RTL)/fat_gary.sv fat_gary_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) --cc --exe --build -j $(JOBS) -O3 $(WARNINGS) --x-assign unique --x-initial unique \
+		-CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2" --top-module fat_gary --Mdir $(@D) \
+		$< $(abspath fat_gary_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+
 # What a CD32 has beside an A1200, against models.
 cd32: $(BUILD)/cd32_chips/Vcd32_chips_top
 	@for seed in 1 2 3 4; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
@@ -141,15 +154,17 @@ CPU030 := $(filter-out %/m68020.sv, $(CPU020)) $(M68020)/m68030.sv \
 	$(addprefix $(M68020)/../m68882/, m68882_rom.sv m68882_engine.sv m68882.sv)
 BOARD ?= ../../../boards/de25nano/amiga
 SDRAM_CHIP ?= $(M68020)/../../sim/sdram/fes_sdram_chip.v
-$(BUILD)/boot030/Va1200_sim_top $(BUILD)/boot030fpu/Va1200_sim_top: $(CHIPS) $(CPU030) $(RTL)/a1230_card.sv $(BOARD)/a1200_sdram.sv $(BOARD)/a1230_sdram.sv $(SDRAM_CHIP) a1200_sim_top.sv card.vlt a1200_tb.cpp
+$(BUILD)/boot030/Va1200_sim_top $(BUILD)/boot030fpu/Va1200_sim_top $(BUILD)/boot_a4000/Va1200_sim_top: $(CHIPS) $(CPU030) $(RTL)/a1230_card.sv $(BOARD)/a1200_sdram.sv $(BOARD)/a1230_sdram.sv $(SDRAM_CHIP) a1200_sim_top.sv card.vlt a1200_tb.cpp
 	@mkdir -p $(BUILD)
-	$(VERILATOR) $(subst a500_sim_top,a1200_sim_top,$(SIMFLAGS)) -DA1200_CARD -CFLAGS -DA1200_CARD=1 $(if $(findstring fpu,$@),"-GFPU=1'b1") --Mdir $(@D) card.vlt $(A1200_RTL) $(CPU030) $(RTL)/a1230_card.sv \
+	$(VERILATOR) $(subst a500_sim_top,a1200_sim_top,$(SIMFLAGS)) -DA1200_CARD -CFLAGS -DA1200_CARD=1 $(if $(findstring fpu,$@),"-GFPU=1'b1") $(if $(findstring a4000,$@),"-GFPU=1'b1" "-GA4000=1'b1") --Mdir $(@D) card.vlt $(A1200_RTL) $(CPU030) $(RTL)/a1230_card.sv \
 		$(BOARD)/a1200_sdram.sv $(BOARD)/a1230_sdram.sv $(SDRAM_CHIP) a1200_sim_top.sv $(abspath a1200_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 boot-030: $(BUILD)/boot030/Va1200_sim_top
 	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot030.ppm
 boot-030fpu: $(BUILD)/boot030fpu/Va1200_sim_top
 	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot030fpu.ppm
+boot-a4000: $(BUILD)/boot_a4000/Va1200_sim_top
+	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot_a4000.ppm
 
 boot: $(BUILD)/boot/Va1200_sim_top
 	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot.ppm

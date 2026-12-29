@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Amiga family's make targets. FES's misteross Makefile includes this file.
 
-.PHONY: sim-fes-amiga sim-fes-amiga-chips sim-fes-amiga-machine sim-fes-amiga-a1200 sim-fes-amiga-de25
-sim-fes-amiga: sim-fes-amiga-chips sim-fes-amiga-machine sim-fes-amiga-a1200 sim-fes-amiga-de25
+.PHONY: sim-fes-amiga sim-fes-amiga-chips sim-fes-amiga-machine sim-fes-amiga-a1200 sim-fes-amiga-de25 sim-fes-amiga-de25-aga
+sim-fes-amiga: sim-fes-amiga-chips sim-fes-amiga-machine sim-fes-amiga-a1200 sim-fes-amiga-de25 sim-fes-amiga-de25-aga
 
-# Each chip against a software model, PAL and NTSC, and the CD32's.
+# Each chip against a software model, PAL and NTSC, and the CD32's and A4000's.
 sim-fes-amiga-chips:
 	$(require_local_sim)
-	$(MAKE) -C cores/fes-amiga/sim lint chips cd32 VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga"
+	$(MAKE) -C cores/fes-amiga/sim lint chips cd32 gary VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga"
 
 # The diagnostic ROM on the whole Amiga 500, PAL and NTSC.
 sim-fes-amiga-machine:
@@ -22,4 +22,9 @@ sim-fes-amiga-a1200:
 # The DE25-Nano's board layer, up to the host's mailbox and memory.
 sim-fes-amiga-de25:
 	$(require_local_sim)
-	$(MAKE) -C boards/de25nano/amiga/sim test VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga-de25"
+	$(MAKE) -C boards/de25nano/amiga/sim test-rest VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga-de25"
+
+# The same with the AGA machines. CI gives each target an hour, and one had no room for them all.
+sim-fes-amiga-de25-aga:
+	$(require_local_sim)
+	$(MAKE) -C boards/de25nano/amiga/sim test-aga VERILATOR="$(VERILATOR)" BUILD="$(CURDIR)/build/sim/fes-amiga-de25-aga"

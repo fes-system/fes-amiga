@@ -134,3 +134,19 @@ slow_ram:
         move.l  %a0,%d0
         movem.l (%sp)+,%d2-%d7/%a2-%a6
         rts
+
+        | u32 lost(u32 address): reads a byte where nothing answers. Returns it, or
+        | 0x100 if that ended in a bus error. Interrupts are off.
+        .globl  lost
+lost:   move.l  4(%sp),%a0
+        move.l  8.w,%d1
+        lea     12f(%pc),%a1
+        move.l  %a1,8.w
+        move.l  %sp,%a1
+        moveq   #0,%d0
+        move.b  (%a0),%d0
+        bra.s   13f
+12:     move.l  %a1,%sp                 | without the frame
+        move.w  #0x100,%d0
+13:     move.l  %d1,8.w
+        rts

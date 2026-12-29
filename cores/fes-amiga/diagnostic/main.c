@@ -17,7 +17,7 @@ typedef long s32;
 #include "font.h"
 
 extern const u32 image_end[];                       // start.S and link.ld
-extern u32 spin(u32 rounds), slow_ram(const u32 *pattern);
+extern u32 spin(u32 rounds), slow_ram(const u32 *pattern), lost(u32 address);
 
 #define REG(offset) (*(volatile u16 *)(0xdff000 + (offset)))
 #define PTR(offset) (*(volatile u32 *)(0xdff000 + (offset)))
@@ -61,8 +61,9 @@ struct report {
 enum { FAILED, PASSED, ABSENT };
 enum { WHITE = 1, GREEN, RED };
 
-static u16 ntsc, ecs, aga;                          // ecs: Agnus is ECS or later; aga: an A1200 or CD32, with a 68EC020
-static u16 card;                                    // an A1200 with the 68030 card
+static u16 ntsc, ecs, aga;                          // ecs: Agnus is ECS or later; aga: an A1200, CD32 or A4000, with a 68EC020
+static u16 card;                                    // or with a 68030: the A1200's card, or an A4000
+static u16 a4000;
 static u16 fpu_found;                               // and its FPU: 1, or 2 if that gets something wrong
 extern u32 fpu(void);
 
@@ -266,7 +267,7 @@ static u16 sprite_word(u16 v, u16 h, u16 stop, u16 *ctl) {
 
 static u8 gayle, akiko;                             // an A600 or A1200, a CD32
 static void draw_letters(void) {
-    const char *const title = akiko ? "  CD32  " : aga ? " A1200  " : gayle ? "FES A600" : ecs ? " A500+  " : "FES A500";
+    const char *const title = akiko ? "  CD32  " : a4000 ? " A4000  " : aga ? " A1200  " : gayle ? "FES A600" : ecs ? " A500+  " : "FES A500";
     const u16 top = ntsc ? 55 : 79;
     for (u16 i = 0; i < 8; i++) {
         const u8 *glyph = font[title[i] - 32];
@@ -410,11 +411,36 @@ static void find_gayle(void) {
 // Akiko is in a CD32 and says CAFE. An A1200 has nothing in her place, and that reads as ones.
 #define AKIKO_ID (*(volatile u16 *)0xb80002)
 
+// Fat Gary and Ramsey, an A4000's address decoder and memory controller. Ramsey has a version.
+// An A1200 has nothing there, and that reads as ones.
+#define GARY(offset) (*(volatile u8 *)(0xde0000 + (offset)))
+enum { NO_ANSWER = 0, NEVER = 1, COLD = 2, RAMSEY = 3, RAMSEY_VERSION = 0x43 };
+enum { NOWHERE = 0x10000000 };                      // no board gets this address from us
+
+// What becomes of a cycle that nobody answers: it ends after 9 us, or in a bus error after 250 ms.
+static u16 test_gary(void) {
+    irq_off();
+    GARY(COLD) = 0; GARY(NEVER) = 0; GARY(RAMSEY) = 0x5a;
+    u16 ok = !(GARY(COLD) & 0x80) && !(GARY(NEVER) & 0x80) && GARY(RAMSEY) == 0x5a;
+    GARY(RAMSEY) = 0x08;
+    GARY(NO_ANSWER) = 0x80;
+    u32 t = now();
+    const u32 slow = lost(NOWHERE), error = since(t);
+    ok &= GARY(NO_ANSWER) >> 7;
+    GARY(NO_ANSWER) = 0;
+    t = now();
+    const u32 quick = lost(NOWHERE), answer = since(t);
+    irq_on();
+    add_dec(answer); add(" and "); add_dec(error); add(" E");
+    return ok && quick == 0xff && slow == 0x100 && near(answer, 8, 4) && near(error, ntsc ? 178977 : 177345, 16);
+}
+
 static u16 test_slow_ram(void) {
     static const u32 pattern[26] = {
         0x00000000, 0xffffffff, 0x5555aaaa, 0x01020408, 0x33cc33cc, 0x0f0ff0f0, 0x80402010, 0x12345678, 0x9abcdef0,
         0x00ff00ff, 0xc3a5695a, 0x7fff8000, 0xe1d2c3b4, 0xffffffff, 0x00000000, 0xaaaa5555, 0xfefdfbf7, 0xcc33cc33,
         0xf0f00f0f, 0x7fbfdfef, 0xedcba987, 0x6543210f, 0xff00ff00, 0x3c5a96a5, 0x80007fff, 0x1e2d3c4b};
+    if (a4000) return test_gary();                  // it has no such RAM
     if (gayle || akiko || registers_at(0xc00000)) { add("none"); return ABSENT; }
     u32 bad = slow_ram(pattern);
     if (!bad) bad = slow_ram(pattern + 13);
@@ -900,10 +926,10 @@ static u16 test_drive(void) {
 }
 
 // Expansion boards. The first one without an address answers at E80000, a nibble
-// at a time. Fast RAM goes to 200000, or to 40000000 if it is Zorro III, our disk
-// controller to E90000, and any other board is told to be quiet.
-#define SLOT(offset) (*(volatile u8 *)(0xe80000 + (offset)))
-static u8 board_byte(u16 offset) { return (SLOT(offset) & 0xf0) | SLOT(offset + 2) >> 4; }
+// at a time, and an A4000's at FF000000. Fast RAM goes to 200000, or to 40000000 if it
+// is Zorro III, our disk controller to E90000, and any other board is told to be quiet.
+#define SLOT(offset) (*(volatile u8 *)((a4000 ? 0xff000000 : 0xe80000) + (offset)))
+static u8 board_byte(u16 offset) { return (SLOT(offset) & 0xf0) | SLOT(offset + (a4000 ? 0x100 : 2)) >> 4; }
 static u8 megabytes, controller;
 static void configure_boards(void) {
     static u16 done;                                // they keep their addresses until RESET
@@ -914,8 +940,8 @@ static void configure_boards(void) {
         const u16 manufacturer = ~(board_byte(0x10) << 8 | board_byte(0x14));
         // An empty bus gives itself away: zeros in reserved bytes read as ones, and nobody is manufacturer 0.
         if (!(type & 0x80) || board_byte(0x0c) != 0xff || board_byte(0x38) != 0xff || !manufacturer) return;
-        if (!(type & 0x40)) {                       // Zorro III: the 68030 card's
-            megabytes = 64;
+        if (!(type & 0x40)) {                       // Zorro III: the 68030 card's, or our board in an A4000
+            megabytes = a4000 ? 48 : 64;
             SLOT(0x44) = 0x40;
         } else if (type & 0x20 && !megabytes) {
             const u16 size = type & 7;
@@ -926,12 +952,11 @@ static void configure_boards(void) {
     }
 }
 
-static u16 test_fast_ram(void) {
-    const u32 fast_ram = megabytes == 64 ? 0x40000000 : 0x200000;
+// Returns the first address that is wrong, or 0.
+static u32 check_fast_ram(u32 fast_ram, u16 size) {
     volatile u32 *const m = (volatile u32 *)fast_ram;
-    const u32 longs = (u32)megabytes << 18;
+    const u32 longs = (u32)size << 18;
     u32 bad = 0;
-    if (!longs) { add("none"); return ABSENT; }
     m[0] = 0;                                       // the address lines
     for (u32 i = 1; i < longs; i <<= 1) m[i] = ~i;
     for (u32 i = 1; i < longs; i <<= 1) if (m[i] != ~i || m[0]) bad = fast_ram + 4 * i;
@@ -944,17 +969,30 @@ static u16 test_fast_ram(void) {
         for (u32 i = 1; i < 0x800; i++) if (m[i] != i * 0x01020305) bad = fast_ram + 4 * i;
         cache(CLEAR_DATA);
     }
-    if (bad) { add("bad at "); add_hex(bad, card ? 8 : 6); } else { add_dec(megabytes); add(" MB"); }
-    return !bad;
+    return bad;
+}
+static u16 test_fast_ram(void) {
+    if (!megabytes && !a4000) { add("none"); return ABSENT; }
+    u32 bad = megabytes ? check_fast_ram(megabytes >= 48 ? 0x40000000 : 0x200000, megabytes) : 0;
+    if (a4000) {                                    // and what is on its main board, in the same chip as the other
+        volatile u32 *const board = (volatile u32 *)0x40000000, *const main_board = (volatile u32 *)0x07000000;
+        if (!bad) bad = check_fast_ram(0x07000000, 16);
+        board[0x1000] = 0x89abcdef; main_board[0x1000] = 0x76543210;
+        if (board[0x1000] != 0x89abcdef) bad = 0x40004000;
+        add("16 + ");
+    }
+    if (bad) { begin(); add("bad at "); add_hex(bad, card ? 8 : 6); } else { add_dec(megabytes); add(" MB"); }
+    return !bad && megabytes;
 }
 
 // The drive's registers are bytes at even addresses; the sectors' bytes come in
 // the order that they have on the disk. An A600 has them at DA0000, and its Gayle
-// keeps the interrupt in DA9000 until it is told to forget it.
+// keeps the interrupt in DA9000 until it is told to forget it. An A4000 has the bytes at
+// DD2022 and the words at DD2020, and nothing to forget or to allow the interrupt.
 static u32 ata_base;
 #define ATA(offset) (*(volatile u8 *)(ata_base + (offset)))
-#define ATA_DATA (*(volatile u16 *)ata_base)
-#define ATA_IRQ (*(volatile u16 *)(gayle ? 0xda8000 : 0xe9c000))
+#define ATA_DATA (*(volatile u16 *)(ata_base & ~2))
+#define ATA_IRQ (*(volatile u16 *)(a4000 ? 0xdd3020 : gayle ? 0xda8000 : 0xe9c000))
 #define ATA_ENABLE (*(volatile u16 *)(gayle ? 0xdaa000 : 0xe9c000))
 #define GAYLE_CHANGE (*(volatile u8 *)0xda9000)
 enum { ATA_COUNT = 0x08, ATA_LBA = 0x0c, ATA_DEVICE = 0x18, ATA_COMMAND = 0x1c, ATA_STATUS = 0x1c, ATA_CONTROL = 0x1018 };
@@ -982,12 +1020,12 @@ static u16 ata_read(u32 sector, u8 command, u16 *to) {
 // Writes only what it has just read, so the disk stays as it was.
 static u16 test_hard_disk(void) {
     u16 *const first = (u16 *)WORK, *const again = (u16 *)(WORK + 0x200), ok = 0;
-    ata_base = gayle ? 0xda0000 : 0xe98000;
-    // An empty port of Gayle's has no register that remembers.
-    if (gayle) { ATA(ATA_LBA) = 0x5a; controller = ATA(ATA_LBA) == 0x5a; }
+    ata_base = a4000 ? 0xdd2022 : gayle ? 0xda0000 : 0xe98000;
+    // An empty port of Gayle's or an A4000's has no register that remembers.
+    if (gayle || a4000) { ATA(ATA_LBA) = 0x5a; controller = ATA(ATA_LBA) == 0x5a; }
     if (!controller) { add("none"); return ABSENT; }
     irq_off();
-    ATA(ATA_CONTROL) = 0; ATA_ENABLE = 0x8000;
+    ATA(ATA_CONTROL) = 0; if (!a4000) ATA_ENABLE = 0x8000;
     if (ata_read(0, 0xec, first)) {                 // IDENTIFY DEVICE, in the PC's byte order
         const u16 low = first[60] << 8 | first[60] >> 8, high = first[61] << 8 | first[61] >> 8;
         const u32 sectors = (u32)high << 16 | low, last = sectors - 1;
@@ -1000,7 +1038,8 @@ static u16 test_hard_disk(void) {
             ok = ata_step(0x00) && ata_read(last, 0x20, again) && same(first, again, 256);
         }
     }
-    ATA_ENABLE = 0; REG(INTREQ) = PORTS;
+    if (!a4000) ATA_ENABLE = 0;
+    REG(INTREQ) = PORTS;
     irq_on();
     return ok;
 }
@@ -1083,13 +1122,15 @@ int main(void) {
     REG(INTREQ) = 0x7fff; REG(INTENA) = 0xc000 | VERTB | PORTS | EXTER;
     irq_on();
     measure_lags();
-    find_gayle();
+    a4000 = aga && GARY(RAMSEY_VERSION) == 0x0f;
+    if (!a4000) find_gayle();
     akiko = aga && AKIKO_ID == 0xcafe;
-    if (gayle || akiko) draw_letters();
+    if (gayle || akiko || a4000) draw_letters();
     if (aga) find_card();
     configure_boards();
 
     show(1, 0, WHITE, akiko ? "Amiga CD32 with a 68EC020 and the AGA chip set" :
+                            a4000 ? "Amiga 4000 with a 68030, an FPU and the AGA chip set" :
                             fpu_found ? "Amiga 1200 with a 68030 and FPU card and the AGA chip set" :
                             card ? "Amiga 1200 with a 68030 card and the AGA chip set" :
                             aga ? "Amiga 1200 with a 68EC020 and the AGA chip set" :
@@ -1102,7 +1143,9 @@ int main(void) {
         for (u16 i = 0; i < TESTS; i++) {
             static const char *const words[3] = {"FAIL", "OK  ", "-   "};
             const u16 x = (i < 16 ? i < 8 : !(i & 1)) ? 1 : 41, y = i < 16 ? 2 + (i & 7) : 10 + (i - 16) / 2;
-            show(x, y, WHITE, aga && tests[i].run == test_processor ? card ? "68030" : "68EC020" : tests[i].name); show(x + 34, y, WHITE, "... ");
+            const char *const name = a4000 && tests[i].run == test_slow_ram ? "Fat Gary" :
+                                     aga && tests[i].run == test_processor ? card ? "68030" : "68EC020" : tests[i].name;
+            show(x, y, WHITE, name); show(x + 34, y, WHITE, "... ");
             begin();
             const u16 result = tests[i].run();
             REPORT->result[i] = result;

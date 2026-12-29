@@ -19,12 +19,22 @@
 // CD32 makes it that machine: Akiko (akiko.sv) at B80000-B87FFF instead of Gayle, with
 // the drive's controller, the save memory and pads behind it, and CIA A's overlay
 // line, once it has let go of the ROM, mutes the disc's sound.
+//
+// A4000 makes it an A4000's main board: Fat Gary's and Ramsey's registers (fat_gary.sv) at
+// DE0000 and an IDE port at DD2020 instead of Gayle, and no trapdoor. The processor there has
+// 32 address lines, and a cycle that nobody answers takes time or ends in a bus error.
+//   DC0000-DCFFFF  the clock, which isn't there: reads as ones
+//   DD2020-DD203F  the IDE port's command block, the byte registers at DD2022 + 4n
+//   DD303A         its control block; bit 15 of DD3020 is its interrupt
+//   DE0000-DEFFFF  Fat Gary and Ramsey
+//   F00000-F7FFFF  the socket for a diagnostic ROM, empty: reads as ones
 module a1200_machine
     import amiga_pkg::*;
 #(
     parameter int DRIVES = 1,             // 1 to 4; DF0 is the internal drive
     parameter bit CD32 = 1'b0,
-    parameter int CLOCK_HZ = 28_375_160   // for the disc
+    parameter bit A4000 = 1'b0,           // not with CD32
+    parameter int CLOCK_HZ = 28_375_160   // for the disc and Fat Gary
 ) (
     input  logic        clk, rst,         // rst: power-on or host reset
     input  logic        ntsc,
@@ -36,6 +46,7 @@ module a1200_machine
     output logic        cpu_reset_in_n,
     input  logic        cpu_reset_out,    // the RESET instruction, active high
     input  logic [23:0] cpu_addr,
+    input  logic        cpu_beyond,       // the A4000's: A31 to A24 are not all 0, and the card has nothing there
     input  logic        cpu_as_n, cpu_rw,
     input  logic [2:0]  cpu_fc,
     input  logic [1:0]  cpu_siz,
@@ -165,14 +176,18 @@ module a1200_machine
 
     // Address decoding. --------------------------------------------------------------
     logic ovl, chip_grant;
-    wire start    = !cpu_as_n && cpu_fc != 3'd7;
+    wire start    = !cpu_as_n && cpu_fc != 3'd7 && !cpu_beyond;
     wire low_2m   = cpu_addr[23:21] == 3'b000;
     wire is_chip  = low_2m && !ovl;
     wire is_reg   = cpu_addr[23:16] == 8'hDF;
     wire is_cia   = cpu_addr[23:16] == 8'hBF;
-    wire is_ide   = cpu_addr[23:15] == {8'hDA, 1'b0};
-    wire is_id    = cpu_addr[23:12] == 12'hDE1;
-    wire is_gayle = !CD32 && (cpu_addr[23:16] == 8'hDA || is_id);
+    wire is_ideirq = A4000 && cpu_addr[12] && !cpu_addr[1];
+    wire is_ide   = A4000 ? cpu_addr[23:13] == {8'hDD, 3'b001} && cpu_addr[5] && !is_ideirq : cpu_addr[23:15] == {8'hDA, 1'b0};
+    wire is_id    = !A4000 && cpu_addr[23:12] == 12'hDE1;
+    wire is_gary  = A4000 && cpu_addr[23:16] == 8'hDE;
+    wire is_quiet = A4000 && (cpu_addr[23:16] == 8'hDC || cpu_addr[23:19] == 5'b11110);
+    // 16-bit registers behind Gayle, or the A4000's IDE port.
+    wire is_gayle = !CD32 && (cpu_addr[23:16] == (A4000 ? 8'hDD : 8'hDA) || is_id);
     wire is_akiko = CD32 && cpu_addr[23:15] == {8'hB8, 1'b0};
     wire is_ext   = ext_rom && cpu_addr[23:19] == 5'b11100;
     wire is_rom   = cpu_addr[23:19] == 5'b11111 || is_ext || (low_2m && ovl);
@@ -210,7 +225,10 @@ module a1200_machine
     // How each cycle ends. The processor takes the data two clocks after it has seen
     // DSACK, at the end of an even phase; a slot's data is there from phase 5.
     logic rom_wait, rom_done, cia_on, cia_ack;
-    logic [2:0] io_time;                  // clocks into a cycle of Gayle's
+    logic [2:0] io_time;                  // clocks into a cycle of Gayle's or Fat Gary's
+    logic lost_done, lost_berr;           // Fat Gary ends a cycle that nobody answers
+    wire  lost = A4000 && !cpu_as_n && cpu_fc != 3'd7 && (cpu_beyond ||
+        !(is_chip || is_reg || is_cia || is_rom || is_exp || is_gayle || is_gary || is_quiet));
     logic [1:0] ack;
     always_comb begin
         ack = 2'b11;
@@ -221,14 +239,16 @@ module a1200_machine
             else if (is_rom)       begin if (rom_done) ack = 2'b00; end
             else if (is_exp)       begin if (exp_ready) ack = 2'b00; end
             else if (is_gayle)     begin if (io_time == 3'd5 && !(is_ide && ide_wait)) ack = 2'b01; end
-            else                   ack = 2'b00;
+            else if (is_gary)      begin if (io_time == 3'd5) ack = 2'b00; end
+            else if (!lost)        ack = 2'b00;
         end
+        if (lost_done) ack = 2'b00;
     end
     assign cpu_dsack_n = ack;
     // Function code 7: interrupts have automatic vectors, and nothing else is there.
     wire cpu_space = !cpu_as_n && cpu_fc == 3'd7;
     assign cpu_avec_n = !(cpu_space && cpu_addr[19:16] == 4'hF);
-    assign cpu_berr_n = !(cpu_space && cpu_addr[19:16] != 4'hF);
+    assign cpu_berr_n = !(cpu_space && cpu_addr[19:16] != 4'hF) && !lost_berr;
 
     // Which of the four bytes the processor writes on a 32-bit port.
     logic [3:0] cpu_be;
@@ -390,19 +410,30 @@ module a1200_machine
     // cycles are longer; how long is not known here.
     always_ff @(posedge clk)
         if (chip_rst || cpu_as_n) io_time <= 3'd0;
-        else if (start && is_gayle && io_time != 3'd5) io_time <= io_time + 3'd1;
+        else if (start && (is_gayle || is_gary) && io_time != 3'd5) io_time <= io_time + 3'd1;
     wire        io_strobe = start && is_gayle && io_time >= 3'd2;
-    wire        io_upper  = io_strobe && !cpu_addr[0];
-    logic [7:0] gayle_reg;
-    gayle #(.ID(8'hD1)) gayle_i (.clk, .rst(chip_rst), .sel_reg(!is_ide && !is_id), .sel_id(is_id), .addr(cpu_addr[13:12]),
-        .rd(io_upper && !is_ide && cpu_rw), .wr(io_upper && !is_ide && !cpu_rw), .wdata(cpu_dout[31:24]), .rdata(gayle_reg),
-        .ide_irq, .int2_n(gayle_int2_n));
+    logic [15:0] gayle_dout;
+    logic [31:0] gary_dout;
+    if (A4000) begin : a4000
+        fat_gary #(.CLOCK_HZ(CLOCK_HZ)) gary_i (.clk, .rst(chip_rst), .sel(start && is_gary && io_time == 3'd2 && cpu_addr[15:7] == 0
+            && cpu_addr[5:2] == 0), .wr(!cpu_rw), .version(cpu_addr[6]), .be(cpu_be), .wdata(cpu_dout), .rdata(gary_dout),
+            .lost, .done(lost_done), .berr(lost_berr));
+        assign gayle_int2_n = !ide_irq;
+        assign gayle_dout = is_ide ? ide_rdata : is_ideirq ? {ide_irq, 15'd0} : 16'hFFFF;
+    end else begin : a1200
+        wire        io_upper  = io_strobe && !cpu_addr[0];
+        logic [7:0] gayle_reg;
+        gayle #(.ID(8'hD1)) gayle_i (.clk, .rst(chip_rst), .sel_reg(!is_ide && !is_id), .sel_id(is_id), .addr(cpu_addr[13:12]),
+            .rd(io_upper && !is_ide && cpu_rw), .wr(io_upper && !is_ide && !cpu_rw), .wdata(cpu_dout[31:24]), .rdata(gayle_reg),
+            .ide_irq, .int2_n(gayle_int2_n));
+        assign gayle_dout = is_ide ? ide_rdata : {gayle_reg, 8'hFF};
+        assign {lost_done, lost_berr, gary_dout} = '0;
+    end
     assign ide_cs_n  = {!cpu_addr[12], cpu_addr[12]};
     assign ide_addr  = cpu_addr[4:2];
     assign ide_rd    = io_strobe && is_ide && cpu_rw;
     assign ide_wr    = io_strobe && is_ide && !cpu_rw;
     assign ide_wdata = cpu_dout[31:16];
-    wire [15:0] gayle_dout = is_ide ? ide_rdata : {gayle_reg, 8'hFF};
 
     // The CD32. ------------------------------------------------------------------------------
     logic [31:0] akiko_dout;
@@ -475,13 +506,15 @@ module a1200_machine
     end
     always_comb begin
         cpu_din = 32'hFFFF_FFFF;
-        if (is_chip)       cpu_din = cpu_addr[2] ? ram_rdata[31:0] : ram_rdata[63:32];
+        if (cpu_beyond)    cpu_din = 32'hFFFF_FFFF;
+        else if (is_chip)  cpu_din = cpu_addr[2] ? ram_rdata[31:0] : ram_rdata[63:32];
         else if (is_reg)   cpu_din = {2{cdb}};
         else if (is_cia)   cpu_din = {2{cpu_addr[13] ? 8'hFF : ciab_dout, cpu_addr[12] ? 8'hFF : ciaa_dout}};
         else if (is_rom)   cpu_din = rom_rdata;
         else if (is_exp)   cpu_din = exp_rdata;
         else if (is_akiko) cpu_din = akiko_dout;
         else if (is_gayle) cpu_din = {2{gayle_dout}};
+        else if (is_gary)  cpu_din = gary_dout;
     end
 
     assign dbg_hpos = hpos;

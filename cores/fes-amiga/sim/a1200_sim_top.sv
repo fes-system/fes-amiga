@@ -7,6 +7,7 @@ module a1200_sim_top
     import amiga_pkg::*;
 #(
     parameter bit FPU = 1'b0,             // on the 68030 card
+    parameter bit A4000 = 1'b0,           // with the 68030 card
     parameter bit CD32 = 1'b0             // with the extension ROM in the upper half of rom
 ) (
     input  logic        clk, rst, ntsc,
@@ -76,7 +77,7 @@ module a1200_sim_top
     output logic        dbg_rga_we,
     output logic [15:0] dbg_cdb
 );
-    logic        clk_en_p, clk_en_n, reset_in_n, reset_out, as_n, rw, berr_n, avec_n;
+    logic        beyond, clk_en_p, clk_en_n, reset_in_n, reset_out, as_n, rw, berr_n, avec_n;
     logic [31:0] addr;
     logic [2:0]  fc, ipl_n;
     logic [1:0]  siz, dsack_n;
@@ -182,8 +183,8 @@ module a1200_sim_top
     logic [18:0] fda [1];
     logic [15:0] fdw [1];
     assign fd_addr = fda[0]; assign fd_wdata = fdw[0];
-    a1200_machine #(.CD32(CD32)) machine (.clk, .rst(held), .ntsc, .ext_rom(CD32), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
-        .cpu_reset_in_n(reset_in_n), .cpu_reset_out(reset_out), .cpu_addr(addr[23:0]), .cpu_as_n(as_n), .cpu_rw(rw), .cpu_fc(fc),
+    a1200_machine #(.CD32(CD32), .A4000(A4000)) machine (.clk, .rst(held), .ntsc, .ext_rom(CD32), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
+        .cpu_reset_in_n(reset_in_n), .cpu_reset_out(reset_out), .cpu_addr(addr[23:0]), .cpu_beyond(beyond), .cpu_as_n(as_n), .cpu_rw(rw), .cpu_fc(fc),
         .cpu_siz(siz), .cpu_dout(dout), .cpu_din(din), .cpu_dsack_n(dsack_n), .cpu_berr_n(berr_n), .cpu_avec_n(avec_n),
         .cpu_ipl_n(ipl_n), .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr, .rom_valid, .rom_rdata,
         .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n(1'b1), .exp_int6_n(1'b1),
@@ -198,14 +199,15 @@ module a1200_sim_top
         .par_busy_o(), .par_pout_o(), .par_sel_o(), .dbg_owner, .dbg_hpos, .dbg_rga, .dbg_rga_we, .dbg_cdb);
 
 `ifndef A1200_CARD
+    assign beyond = 1'b0;
     m68020 cpu (.clk, .rst, .clk_en_p, .clk_en_n, .addr, .fc, .siz, .as_n, .ds_n(), .rw, .rmc_n(), .data_in(din), .data_out(dout),
         .data_oe(), .dsack_n, .berr_n, .avec_n, .ipl_n, .br_n(1'b1), .bg_n(), .bus_oe(), .cdis_n(1'b1), .reset_in_n,
         .halt_in_n(reset_in_n), .reset_out, .halt_out(o_halted));
 `else
     assign addr[31:24] = '0;
-    a1230_card #(.FPU(FPU)) card (.clk, .cpu_clk, .rst(held), .phase0(phase[0]), .board_reset_in_n(reset_in_n), .board_reset_out(reset_out),
-        .board_addr(addr[23:0]), .board_as_n(as_n), .board_rw(rw), .board_fc(fc), .board_siz(siz), .board_dout(dout), .board_din(din),
-        .board_dsack_n(dsack_n), .board_ipl_n(ipl_n), .halted(o_halted), .*);
+    a1230_card #(.FPU(FPU), .A4000(A4000)) card (.clk, .cpu_clk, .rst(held), .phase0(phase[0]), .board_reset_in_n(reset_in_n), .board_reset_out(reset_out),
+        .board_addr(addr[23:0]), .board_beyond(beyond), .board_as_n(as_n), .board_rw(rw), .board_fc(fc), .board_siz(siz), .board_dout(dout), .board_din(din),
+        .board_dsack_n(dsack_n), .board_berr_n(berr_n), .board_ipl_n(ipl_n), .halted(o_halted), .*);
     assign {c_addr, c_as_n, c_rw, c_din, c_dout, c_fc} = {card.a, card.as_n, card.a_rw, card.din, card.wdata, card.a_fc};
 `endif
     assign {o_addr, o_as_n, o_rw, o_din, o_dout} = {addr[23:0], as_n, rw, din, dout};
