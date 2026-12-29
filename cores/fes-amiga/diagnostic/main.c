@@ -418,21 +418,31 @@ enum { NO_ANSWER = 0, NEVER = 1, COLD = 2, RAMSEY = 3, RAMSEY_VERSION = 0x43 };
 enum { NOWHERE = 0x10000000 };                      // no board gets this address from us
 
 // What becomes of a cycle that nobody answers: it ends after 9 us, or in a bus error after 250 ms.
+// Reading the clock varies by some E, so 100 of the short ones are timed, and 100 reads of
+// the empty ROM socket, which answers at once, are taken off.
+static u32 hundred(u32 address) {
+    const u32 t = now();
+    for (u16 i = 0; i < 100; i++) lost(address);
+    return since(t);
+}
 static u16 test_gary(void) {
     irq_off();
+    REG(DMACON) = BITPLANES | COPPER | SPRITES;     // the processor would wait for them
     GARY(COLD) = 0; GARY(NEVER) = 0; GARY(RAMSEY) = 0x5a;
     u16 ok = !(GARY(COLD) & 0x80) && !(GARY(NEVER) & 0x80) && GARY(RAMSEY) == 0x5a;
     GARY(RAMSEY) = 0x08;
     GARY(NO_ANSWER) = 0x80;
-    u32 t = now();
+    const u32 t = now();
     const u32 slow = lost(NOWHERE), error = since(t);
     ok &= GARY(NO_ANSWER) >> 7;
     GARY(NO_ANSWER) = 0;
-    t = now();
-    const u32 quick = lost(NOWHERE), answer = since(t);
+    const u32 quick = lost(NOWHERE), answer = hundred(NOWHERE) - hundred(0xf00000);
     irq_on();
-    add_dec(answer); add(" and "); add_dec(error); add(" E");
-    return ok && quick == 0xff && slow == 0x100 && near(answer, 8, 4) && near(error, ntsc ? 178977 : 177345, 16);
+    wait_frame();
+    REG(COPJMP1) = 0; REG(DMACON) = SET | BITPLANES | COPPER | SPRITES;
+    add_dec(answer); add(", "); add_dec(error); add(" E");
+    // The clock may be 0.04 % off, as a DE25-Nano's is in NTSC, and the times are no closer than that.
+    return ok && quick == 0xff && slow == 0x100 && near(answer, 638, 30) && near(error, ntsc ? 178977 : 177345, 200);
 }
 
 static u16 test_slow_ram(void) {
