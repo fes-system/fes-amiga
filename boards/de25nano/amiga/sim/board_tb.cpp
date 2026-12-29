@@ -2,7 +2,7 @@
 // The whole board as its host sees it: a mailbox to command it, and memory in
 // which its picture and sound arrive.
 //
-//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200 | --card | --cd32] [--seed N]
+//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200 | --card | --a4000 | --cd32] [--seed N]
 //
 // The diagnostic ROM goes in through the mailbox and tests the machine from the
 // inside. The bench reads the results off the Amiga's screen, moves the
@@ -11,7 +11,8 @@
 // sent. The hard disk is served from a sector page, as fes's runtime does it.
 // --plus is for an A500+.
 // An A600 has no slow RAM either, and its hard disk is behind Gayle. An A1200 is
-// like it, but with a 68EC020, and with a clock of its own for the SDRAM. A CD32 is an
+// like it, but with a 68EC020, and with a clock of its own for the SDRAM. An A4000
+// is an A1200 with the 68030 card to the bench: the diagnostic knows the difference. A CD32 is an
 // A1200 with twice the ROM and a CD, whose contents the bench tells it, and without disks.
 // Its save memory comes from the host, and goes back after a small program has written to it.
 #include "Vboard_top.h"
@@ -433,7 +434,7 @@ private:
 
 int main(int argc, char **argv) {
     std::string rom_path, font;
-    bool ntsc = false, plus = false, a600 = false, a1200 = false, card = false, cd32 = false;
+    bool ntsc = false, plus = false, a600 = false, a1200 = false, card = false, a4000 = false, cd32 = false;
     int seed = 1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -442,6 +443,7 @@ int main(int argc, char **argv) {
         else if (a == "--a600") plus = a600 = true;
         else if (a == "--a1200") plus = a600 = a1200 = true;
         else if (a == "--card") plus = a600 = a1200 = card = true;
+        else if (a == "--a4000") plus = a600 = a1200 = card = a4000 = true;
         else if (a == "--cd32") plus = a600 = a1200 = cd32 = true;
         else if (a == "--rom" && i + 1 < argc) rom_path = argv[++i];
         else if (a == "--font" && i + 1 < argc) font = argv[++i];
@@ -544,7 +546,7 @@ int main(int argc, char **argv) {
     require(report(4) == 19 && report(6) == 0, "tests failed");
     for (int i = 0; i < 19; i++) {
         const int result = b.peek(RAM + 0x408 + i) >> (i & 1 ? 0 : 8) & 0xff;
-        const bool absent = (i == 2 && plus) || (i == 16 && a600 && !a1200) || (i == 18 && !plus) ||
+        const bool absent = (i == 2 && plus && !a4000) || (i == 16 && a600 && !a1200) || (i == 18 && !plus) ||
                             (cd32 && i >= 15 && i <= 17);                          // slow RAM, fast RAM, ECS, disks
         require(result == (absent ? 2 : 1), "result of test " + std::to_string(i));
     }

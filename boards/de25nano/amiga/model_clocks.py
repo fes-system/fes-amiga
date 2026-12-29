@@ -63,3 +63,5 @@ MODEL_CLOCKS.update({
 MODEL_CLOCKS.update({"a1230fpu-" + tv: dict(MODEL_CLOCKS["a1230-" + tv]) for tv in ("pal", "ntsc")})
 # A CD32 is an A1200 with a CD drive.
 MODEL_CLOCKS.update({"cd32-" + tv: dict(MODEL_CLOCKS["a1200-" + tv]) for tv in ("pal", "ntsc")})
+# An A4000 has the A1200's clocks with the 68030 card.
+MODEL_CLOCKS.update({"a4000-" + tv: dict(MODEL_CLOCKS["a1230-" + tv]) for tv in ("pal", "ntsc")})

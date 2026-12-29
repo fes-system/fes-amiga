@@ -5,7 +5,7 @@ cores = ["fes.amiga", "fes.amiga-ntsc", "fes.amiga-500plus", "fes.amiga-500plus-
          "fes.amiga-600", "fes.amiga-600-ntsc", "fes.amiga-1200", "fes.amiga-1200-ntsc",
          "fes.amiga-1200-030", "fes.amiga-1200-030-ntsc",
          "fes.amiga-1200-030-fpu", "fes.amiga-1200-030-fpu-ntsc",
-         "fes.amiga-cd32", "fes.amiga-cd32-ntsc"]
+         "fes.amiga-cd32", "fes.amiga-cd32-ntsc", "fes.amiga-4000", "fes.amiga-4000-ntsc"]
 fes_ref = "d07e8d8408a87a5cd094379ab202c65f2a04fb0a"
 
 [de25]
@@ -20,6 +20,7 @@ full = [
     "sim-fes-amiga-machine",
     "sim-fes-amiga-a1200",
     "sim-fes-amiga-de25",
+    "sim-fes-amiga-de25-aga",
 ]
 
 [[recipes]]
@@ -348,6 +349,54 @@ selection_filename = "fes-amiga-cd32-ntsc.package-selection.toml"
 package_dir_env = "FES_AMIGA_CD32_NTSC_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_CD32_NTSC_PACKAGE_SELECTION"
 quartus_role = "DE25 SDRAM NTSC Amiga CD32 package producer"
+
+[recipes.quartus]
+version = "26.3.0"
+edition = "pro"
+device_family = "agilex5"
+seeds = [1]
+threads = 2
+
+[[recipes]]
+core_id = "fes.amiga-4000"
+board = "de25-nano"
+toolchain = "quartus"
+front_end = "quartus-pro"
+identity_version = 2
+producer_script = "boards/de25nano/producers/build_amiga_package.py"
+producer_module = "boards.de25nano.producers.build_amiga_package"
+producer_arguments = ["--model", "a4000-pal"]
+producer_options = { model = "a4000-pal" }
+authenticate = "_authenticate_tools"
+lock_path = "boards/de25nano/quartus.lock"
+selection_filename = "fes-amiga-4000.package-selection.toml"
+package_dir_env = "FES_AMIGA_4000_PACKAGE_DIR"
+package_selection_env = "FES_AMIGA_4000_PACKAGE_SELECTION"
+quartus_role = "DE25 SDRAM PAL Amiga 4000 package producer"
+
+[recipes.quartus]
+version = "26.3.0"
+edition = "pro"
+device_family = "agilex5"
+seeds = [1]
+threads = 2
+
+[[recipes]]
+core_id = "fes.amiga-4000-ntsc"
+board = "de25-nano"
+toolchain = "quartus"
+front_end = "quartus-pro"
+identity_version = 2
+producer_script = "boards/de25nano/producers/build_amiga_package.py"
+producer_module = "boards.de25nano.producers.build_amiga_package"
+producer_arguments = ["--model", "a4000-ntsc"]
+producer_options = { model = "a4000-ntsc" }
+authenticate = "_authenticate_tools"
+lock_path = "boards/de25nano/quartus.lock"
+selection_filename = "fes-amiga-4000-ntsc.package-selection.toml"
+package_dir_env = "FES_AMIGA_4000_NTSC_PACKAGE_DIR"
+package_selection_env = "FES_AMIGA_4000_NTSC_PACKAGE_SELECTION"
+quartus_role = "DE25 SDRAM NTSC Amiga 4000 package producer"
 
 [recipes.quartus]
 version = "26.3.0"

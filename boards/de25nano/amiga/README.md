@@ -1,11 +1,11 @@
-# DE25-Nano standard Amiga 500, 500 Plus, 600, 1200 and CD32
+# DE25-Nano standard Amiga 500, 500 Plus, 600, 1200, 4000 and CD32
 
 This directory puts the [FES Amiga 500](../../../cores/fes-amiga/README.md) on
 the DE25-Nano behind the same shell as FES's other computers there: the board
 recipe's computer mailbox, the Kickstart uploaded at launch, the machine in
 the board's SDRAM, and pictures and sound handed to the host's CPU.
 
-Every machine has been through Quartus and has run on a board:
+Every machine but the A4000 has been through Quartus and has run on a board:
 [What has run on a board](#what-has-run-on-a-board). What is left is under [Open](#open).
 
 PAL and NTSC run on different clocks, so each machine is two cores with a bitstream
@@ -20,6 +20,7 @@ each:
 | `fes.amiga-1200-030`, `fes.amiga-1200-030-ntsc` | `a1230-pal`, `a1230-ntsc` | [A1200 with a 68030 card](../../../cores/fes-amiga/docs/a1200-68030.md): the same with a 28 MHz 68030 and 64 MiB of fast RAM |
 | `fes.amiga-1200-030-fpu`, `fes.amiga-1200-030-fpu-ntsc` | `a1230fpu-pal`, `a1230fpu-ntsc` | The same with a 68882 FPU beside the 68030 |
 | `fes.amiga-cd32`, `fes.amiga-cd32-ntsc` | `cd32-pal`, `cd32-ntsc` | [CD32](../../../cores/fes-amiga/docs/cd32.md): an A1200 with Akiko and a CD drive, without disks, Kickstart 3.1 and its extended ROM |
+| `fes.amiga-4000`, `fes.amiga-4000-ntsc` | `a4000-pal`, `a4000-ntsc` | [A4000](../../../cores/fes-amiga/docs/a4000.md): a 28 MHz 68030 with a 68882, AGA chips, 2 MiB of chip RAM, 16 MiB of fast RAM and 48 on a Zorro III board, the A4000's Kickstart 3.0 or 3.1 |
 
 ## What is here
 
@@ -59,7 +60,8 @@ host's memory.
 
 An A1200 has the same two accesses per slot and the same map, but each is a burst of
 64 bits: Alice reads four words at once, and the 68EC020 gets its 32 bits. The 68030 card's fast RAM
-is the board's second SDRAM chip, which the other models leave alone.
+is the board's second SDRAM chip, which the other models but the A4000 leave alone. The A4000 has its
+main board's 16 MiB in the last quarter of that chip and its Zorro III board in the others.
 
 All RAM is cleared each time the core is loaded, because the SDRAM keeps its contents through that and
 Kickstart would run what the last game left resident. It takes 0.8 s, on an A1200 0.4 s and with the
@@ -86,7 +88,7 @@ A CD32's pad has seven buttons and FES's has four: the first is red, the second 
 play. With Select held, the first two are green and yellow, and left and right the shoulders.
 
 **Hard disk.** `fes.media.ata-disk`, served sector by sector through FES's paged
-window. An A600 or A1200 has it on its IDE port, the A1200 with 8 MiB of fast RAM beside it.
+window. An A600, A1200 or A4000 has it on its IDE port, the A1200 with 8 MiB of fast RAM beside it.
 With a disk the others get the [controller](../../../cores/fes-amiga/README.md#hard-disk)
 and 8 MiB of fast RAM, for what starts from it. Without one it is a plain A500, as
 games on floppies expect. The disk goes in while the machine is held. It needs
@@ -123,7 +125,7 @@ save memory for each game and disc, where a real CD32 has one for all.
 ## What has run on a board
 
 As of 28 December 2026. A package is only built if it meets timing at every corner and passes
-FES's sign-off, and every model has had one. "Diagnostic" is the
+FES's sign-off, and every model but the A4000 has had one. "Diagnostic" is the
 [open ROM](../../../cores/fes-amiga/README.md#tests) reporting "Every test passed" on a
 DE25-Nano. A result belongs to the build that ran, so a later change to the RTL has to earn it again.
 
@@ -143,6 +145,7 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `a1230fpu-ntsc` | Passed, with the FPU and all 64 MiB of fast RAM | Workbench 3.1 from hard disk, one floppy game |
 | `cd32-pal` | Passed | Seven discs with the pad or the mouse, CD music, and a high score kept in the save memory |
 | `cd32-ntsc` | Not noted | The start screen, four discs and a high score kept in the save memory |
+| `a4000-pal`, `a4000-ntsc` | Not yet | None |
 
 [Real software on a DE25-Nano](../../../cores/fes-amiga/docs/tested-software.md) lists every title,
 how far it was played, what failed and which build ran. Those builds have the 68000 and the 68EC020 from
@@ -184,14 +187,15 @@ host: it uploads the open diagnostic ROM through the mailbox, releases the
 machine, and compares every picture and every sound sample that arrives in the
 host's memory with what the machine sent. It serves a hard disk, which the
 diagnostic reads and writes, and a floppy. The A500+, the A600, the A1200
-with and without the 68030, the 68030 with its FPU and the CD32 run in PAL, the last without disks. The
+with and without the 68030, the 68030 with its FPU, the A4000 and the CD32 run in PAL, the last without disks. The
 CD32 also gets a save memory from the host, and a small program changes a page of it.
 
 ## Open
 
+- **The A4000** has not been built or run on a board.
 - **Not tried on a board.** Picture and sound on a screen at the HDMI connector, and any game for
   longer than about a minute.
-- **The end of a hard disk.** On an A600 or A1200 the last sectors of an image whose size is not a whole
+- **The end of a hard disk.** On an A600, A1200 or A4000 the last sectors of an image whose size is not a whole
   number of 516,096 bytes can't be read until [fes PR 1490](https://github.com/fes-system/fes/pull/1490)
   is in the host's software.
 - **The 68030's clock.** Without the FPU it has 0.70 ns to spare in PAL and 0.62 ns in NTSC, with it

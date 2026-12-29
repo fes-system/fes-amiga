@@ -14,10 +14,18 @@
 // The caches get fast RAM and the Kickstart, and nothing else of the board: the chips write to
 // chip RAM behind the processor's back.
 //
+// A4000 makes it that machine's processor card, with the rest of the fast RAM's side of its main
+// board (a1200_machine.sv has the other). Every address that is not the fast RAM's goes to the
+// board, whose Fat Gary ends the cycle. The memory chip is divided:
+//   07000000-07FFFFFF  16 MiB on the main board, as much as an A4000 takes
+//   FF000000-FF00FFFF  the configuration of a Zorro III board until it has an address
+//   a 64 MiB block     that board's 48 MiB from its start on; the last quarter is empty
+//
 // The fast RAM is a Zorro III board to the operating system, because a Zorro II one can't be
 // larger than 8 MiB. The manufacturer and product numbers are those of the other boards here.
 module a1230_card #(
-    parameter bit FPU = 1'b0
+    parameter bit FPU = 1'b0,
+    parameter bit A4000 = 1'b0
 ) (
     input  logic        clk, cpu_clk,
     input  logic        rst,              // on clk
@@ -27,12 +35,14 @@ module a1230_card #(
     input  logic        board_reset_in_n,
     output logic        board_reset_out,
     output logic [23:0] board_addr,
+    output logic        board_beyond,     // A31 to A24 are not all 0; only for the A4000
     output logic        board_as_n, board_rw,
     output logic [2:0]  board_fc,
     output logic [1:0]  board_siz,
     output logic [31:0] board_dout,
     input  logic [31:0] board_din,
     input  logic [1:0]  board_dsack_n,
+    input  logic        board_berr_n,
     input  logic [2:0]  board_ipl_n,
 
     // Fast RAM, on cpu_clk. A request lasts as long as the bus cycle. The memory reads whole lines
@@ -82,9 +92,10 @@ module a1230_card #(
 
     logic       done, on;                 // the fast RAM has its address, or was told to be quiet
     logic [5:0] base;                     // A31..A26
-    wire is_fast   = on && a[31:26] == base;
-    wire is_config = !done && a[31:16] == 16'h00E8;
-    wire is_board  = a[31:24] == 8'd0 && !is_config;
+    wire is_zorro  = on && a[31:26] == base && !(A4000 && a[25:24] == 2'b11);
+    wire is_fast   = is_zorro || (A4000 && a[31:24] == 8'h07);
+    wire is_config = !done && a[31:16] == (A4000 ? 16'hFF00 : 16'h00E8);
+    wire is_board  = A4000 ? !is_fast && !is_config : a[31:24] == 8'd0 && !is_config;
 
     always_comb begin
         case (a_siz)
@@ -114,21 +125,22 @@ module a1230_card #(
     // The board's bus: a 68EC020's cycle on the 14 MHz clock, and its answer one clk later. ----
     typedef enum logic [1:0] {B_IDLE, B_WAIT, B_DATA} bridge_t;
     bridge_t     bridge;
-    logic        answered;
+    logic        answered, failed;        // failed: the answer is a bus error
     logic [1:0]  answer_n;
     logic [31:0] answer;
     always_ff @(posedge clk)
         if (rst || !board_reset_in_n) begin
-            bridge <= B_IDLE; board_as_n <= 1'b1; answered <= 1'b0;
+            bridge <= B_IDLE; board_as_n <= 1'b1; board_beyond <= 1'b0; answered <= 1'b0;
         end else begin
             if (as_n) answered <= 1'b0;
             case (bridge)
                 B_IDLE: if (cycle && is_board && !answered && !phase0) begin
                     bridge <= B_WAIT; board_as_n <= 1'b0;
                     {board_addr, board_rw, board_fc, board_siz, board_dout} <= {a[23:0], a_rw, a_fc, a_siz, wdata};
+                    board_beyond <= A4000 && a[31:24] != 8'd0;
                 end
-                B_WAIT: if (!phase0 && board_dsack_n != 2'b11) begin
-                    bridge <= B_DATA; answer_n <= board_dsack_n;
+                B_WAIT: if (!phase0 && (board_dsack_n != 2'b11 || !board_berr_n)) begin
+                    bridge <= B_DATA; answer_n <= board_dsack_n; failed <= !board_berr_n;
                 end
                 default: begin
                     answered <= 1'b1;             // seen one clk later, and its data another one later
@@ -158,13 +170,13 @@ module a1230_card #(
     logic [3:0] nibble;
     always_comb begin
         dsack_n = 2'b11;
-        if (cycle && !is_fast) dsack_n = !is_board ? 2'b00 : answered ? answer_n : 2'b11;
+        if (cycle && !is_fast) dsack_n = !is_board ? 2'b00 : answered && !failed ? answer_n : 2'b11;
         if (is_fpu && fpu_ready) dsack_n = 2'b00;
     end
     wire iack = !as_n && cpu_space && a[19:16] == 4'hF;
     assign avec_n = !iack;
-    assign berr_n = !(!as_n && cpu_space && a[19:16] != 4'hF && !is_fpu);
-    assign ciin_n = is_fast || (is_board && a[23:19] == 5'b11111);
+    assign berr_n = !(!as_n && cpu_space && a[19:16] != 4'hF && !is_fpu) && !(cycle && is_board && answered && failed);
+    assign ciin_n = is_fast || (a[31:19] == 13'b0_0000_0001_1111);
     always_comb begin
         if (is_fpu)         din = fpu_out;
         else if (is_fast)   din = fast_line[word];
@@ -174,14 +186,16 @@ module a1230_card #(
     end
 
     // Configuration: registers of one nibble at even addresses. All but the first two read
-    // inverted. It takes effect when the bus cycle ends.
+    // inverted. It takes effect when the bus cycle ends. In the A4000's configuration space the
+    // second nibble of a byte is 100 above the first, and not 2.
     always_comb
-        case (a[7:1])
+        case ({a[7:2], A4000 ? a[8] : a[1]})
             7'h00: nibble = 4'b1010;                       // Zorro III, memory
             7'h01: nibble = 4'b0010;                       // 64 MiB, in the larger sizes
             7'h02: nibble = ~PRODUCT[7:4];
             7'h03: nibble = ~PRODUCT[3:0];
             7'h04: nibble = ~4'b0011;                      // larger sizes; Zorro III
+            7'h05: nibble = A4000 ? ~4'b0001 : ~4'b0000;   // the system finds out how much is there, or all of it is
             7'h08: nibble = ~MANUFACTURER[15:12];
             7'h09: nibble = ~MANUFACTURER[11:8];
             7'h0A: nibble = ~MANUFACTURER[7:4];

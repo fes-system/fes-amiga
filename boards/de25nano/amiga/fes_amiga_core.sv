@@ -19,6 +19,8 @@
 // of fast RAM in the board's second SDRAM chip. The machine beside it does not change. FPU gives that
 // card a 68882.
 //
+// A4000, with CARD, makes the whole an Amiga 4000: its main board, and the 68030 on its processor card.
+//
 // CD32, with AGA, makes the A1200 a CD32: the upload is its Kickstart and then its extended
 // ROM, 512 KiB each. It has no floppies and no hard disk. Its disc is fes.media.atapi-cd,
 // which is unit 3.
@@ -35,6 +37,7 @@ module fes_amiga_core
     parameter bit CD32 = 1'b0,
     parameter bit CARD = 1'b0,
     parameter bit FPU = 1'b0,
+    parameter bit A4000 = 1'b0,
     parameter bit ECS = 1'b0,
     parameter bit GAYLE = 1'b0,
     parameter logic [1:0] CHIP_MASK = 2'b00,
@@ -264,6 +267,7 @@ module fes_amiga_core
         wire unused = &{1'b0, mem_clk, cpu_clk};
     end else begin : a1200
         logic [23:0] cpu_addr;
+        logic        cpu_beyond;
         logic [31:0] cpu_din, cpu_dout;
         logic        cpu_as_n, cpu_rw, cpu_berr_n, cpu_avec_n;
         logic [1:0]  cpu_siz, cpu_dsack_n;
@@ -284,9 +288,9 @@ module fes_amiga_core
         logic [9:0]  nv_addr;
         logic [7:0]  nv_wdata, nv_rdata;
         // The clock is the PLL's (model_clocks.py).
-        a1200_machine #(.DRIVES(2), .CD32(CD32), .CLOCK_HZ(NTSC ? 28_645_833 : 28_373_016)) machine (
+        a1200_machine #(.DRIVES(2), .CD32(CD32), .A4000(A4000), .CLOCK_HZ(NTSC ? 28_645_833 : 28_373_016)) machine (
             .clk, .rst(machine_reset), .ntsc(NTSC), .ext_rom(CD32), .phase, .cpu_clk_en_p, .cpu_clk_en_n,
-            .cpu_reset_in_n, .cpu_reset_out, .cpu_addr, .cpu_as_n, .cpu_rw, .cpu_fc, .cpu_siz, .cpu_dout,
+            .cpu_reset_in_n, .cpu_reset_out, .cpu_addr, .cpu_beyond, .cpu_as_n, .cpu_rw, .cpu_fc, .cpu_siz, .cpu_dout,
             .cpu_din, .cpu_dsack_n, .cpu_berr_n, .cpu_avec_n, .cpu_ipl_n,
             .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr,
             .rom_valid(rom_wait && memory_ack), .rom_rdata(cpu_memory), .exp_sel, .exp_ready, .exp_rdata,
@@ -319,10 +323,10 @@ module fes_amiga_core
             logic [25:2] line_addr;
             logic [3:0]  line_be, fast_valid;
             logic [31:0] line_wdata, fast_line [4];
-            a1230_card #(.FPU(FPU)) card (
+            a1230_card #(.FPU(FPU), .A4000(A4000)) card (
                 .clk, .cpu_clk, .rst(cpu_reset), .phase0(phase[0]), .board_reset_in_n(cpu_reset_in_n), .board_reset_out(cpu_reset_out),
-                .board_addr(cpu_addr), .board_as_n(cpu_as_n), .board_rw(cpu_rw), .board_fc(cpu_fc), .board_siz(cpu_siz),
-                .board_dout(cpu_dout), .board_din(cpu_din), .board_dsack_n(cpu_dsack_n), .board_ipl_n(cpu_ipl_n),
+                .board_addr(cpu_addr), .board_beyond(cpu_beyond), .board_as_n(cpu_as_n), .board_rw(cpu_rw), .board_fc(cpu_fc), .board_siz(cpu_siz),
+                .board_dout(cpu_dout), .board_din(cpu_din), .board_dsack_n(cpu_dsack_n), .board_berr_n(cpu_berr_n), .board_ipl_n(cpu_ipl_n),
                 .fast_read, .fast_write, .fast_addr(line_addr), .fast_be(line_be), .fast_wdata(line_wdata), .fast_hit,
                 .fast_valid, .fast_line, .fast_taken, .halted());
             a1230_sdram fast_memory (
@@ -332,10 +336,11 @@ module fes_amiga_core
                 .own_go, .own_command, .own_ba, .own_dqm, .own_a, .own_oe, .own_dq, .in_words);
             assign {exp_sel, fast_req, fast_we, fast_be, fast_addr, fast_wdata} = '0;
             assign {exp_ready, exp_rdata} = '1;
-            wire unused_card = &{1'b0, cpu_clk_en_p, cpu_clk_en_n, cpu_berr_n, cpu_avec_n, expansion_reset};
+            wire unused_card = &{1'b0, cpu_clk_en_p, cpu_clk_en_n, cpu_avec_n, expansion_reset};
         end else begin : plain
             logic [31:0] addr;
             assign cpu_addr = addr[23:0];
+            assign cpu_beyond = 1'b0;
             m68020 cpu (
                 .clk, .rst(cpu_reset), .clk_en_p(cpu_clk_en_p), .clk_en_n(cpu_clk_en_n), .addr, .fc(cpu_fc),
                 .siz(cpu_siz), .as_n(cpu_as_n), .ds_n(), .rw(cpu_rw), .rmc_n(), .data_in(cpu_din), .data_out(cpu_dout),
