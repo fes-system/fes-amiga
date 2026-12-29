@@ -221,7 +221,7 @@ corrected after a first run on a board ([PR 43](https://github.com/fes-system/fe
 | Workbench 3.1 on Kickstart 3.1 | Hard disk | The mouse opened a window. In a Shell, `CPU` reports a 68030 and a 68882 | The mouse opened a window |
 | | Floppy | The mouse opened a window | |
 | Workbench 3.1 on Kickstart 3.0 | Hard disk | Reaches the desktop, the pointer moves | |
-| SysInfo 4.4 | Hard disk | 68030 at 27.90 MHz, 68882, 6.39 MIPS, 2.27 MFlops | |
+| SysInfo 4.4 | Not noted | 68030 at 27.90 MHz, 68882, 6.39 MIPS, 2.27 MFlops | |
 | The Chaos Engine | Floppy | Played 22 s with the pad, sound 14,419 | Played 22 s with the pad, sound 14,022 |
 | Gloom Deluxe | Floppy | Played 26 s with the pad, sound 16,214 | |
 | Lemmings | Hard disk with WHDLoad | Played 22 s with the mouse, sound 13,820 | |
