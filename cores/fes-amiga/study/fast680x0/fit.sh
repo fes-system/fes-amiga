@@ -31,18 +31,26 @@ project_open trial
 create_timing_netlist
 read_sdc
 update_timing_netlist
+set low 1000; set lowname ""
 foreach_in_collection c [get_available_operating_conditions] {
     set_operating_conditions $c
     update_timing_netlist
-    foreach r [get_clock_fmax_info] {puts "FMAX [get_operating_conditions_info -display_name $c]: $r"}
-    set worst [get_timing_paths -setup -npaths 1]
-    foreach_in_collection p $worst {puts "SETUP [get_path_info -slack $p]"}
+    set name [get_operating_conditions_info -display_name $c]
+    foreach r [get_clock_fmax_info] {puts "FMAX $name: $r"}
+    foreach_in_collection p [get_timing_paths -setup -npaths 1] {
+        set slack [get_path_info -slack $p]; puts "SETUP $slack"
+        if {$slack < $low} {set low $slack; set lowname $name}
+    }
     foreach_in_collection p [get_timing_paths -hold -npaths 1] {puts "HOLD [get_path_info -slack $p]"}
 }
-set_operating_conditions [lindex [list {*}[query_collection -all -list [get_available_operating_conditions]]] 0]
-update_timing_netlist
-foreach_in_collection p [get_timing_paths -setup -npaths 400 -nworst 1 -pairs_only] {
-    puts "PATH [format %.3f [get_path_info -slack $p]] [get_node_info -name [get_path_info -from $p]] -> [get_node_info -name [get_path_info -to $p]] levels [get_path_info -num_logic_levels $p]"
+foreach_in_collection c [get_available_operating_conditions] {
+    if {[get_operating_conditions_info -display_name $c] eq $lowname} {
+        set_operating_conditions $c
+        update_timing_netlist
+        foreach_in_collection p [get_timing_paths -setup -npaths 1500 -nworst 1] {
+            puts "PATH [format %.3f [get_path_info -slack $p]] [get_node_info -name [get_path_info -from $p]] -> [get_node_info -name [get_path_info -to $p]] levels [get_path_info -num_logic_levels $p]"
+        }
+    }
 }
 S
 for step in "quartus_syn trial" "quartus_fit trial" "quartus_sta trial" "quartus_sta -t paths.tcl"; do
@@ -50,3 +58,5 @@ for step in "quartus_syn trial" "quartus_fit trial" "quartus_sta trial" "quartus
 done
 grep -E "^(FMAX|SETUP|HOLD)" "log.quartus_sta_-t_paths.tcl" || tail -20 "log.quartus_sta_-t_paths.tcl"
 grep -hE "ALMs needed|Total dedicated logic registers|M20K blocks|DSP Blocks Needed|MLAB" output_files/trial.fit.rpt | sort -u | head -20
+# The worst path between each pair of registers, bit numbers left out.
+grep ^PATH "log.quartus_sta_-t_paths.tcl" | sed -E 's/\[[0-9]+\]//g; s/_BLOCK_INPUT[A-Za-z0-9_]*//g; s/~[A-Za-z0-9_]+//g' | awk '{k=$3" "$5; if(!(k in s)||$2<s[k]){s[k]=$2;l[k]=$7} n[k]++} END{for(k in s) print "GROUP",s[k],k,"levels",l[k],"count",n[k]}' | sort -k2 -n | head -45

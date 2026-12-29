@@ -8,13 +8,12 @@ module trial_front import trial_pkg::*; #(parameter logic [31:0] RESET_PC = 32'h
     input  logic        redirect, input logic [31:1] redirect_pc,
     input  logic        restore,                                    // the return stack's pointer, too
     input  logic [2:0]  ras_restore, input logic ras_push, input logic [31:1] ras_ret,
-    input  logic        skip, input logic [1:0] skip_n,             // the extension words of the first step are used up
-    // The queue's head: the first word and its length, the words behind the pointer xp.
-    output logic [15:0] head, output logic [15:0] ext [3],
-    output logic [3:0]  pre, output logic [4:0] count,
-    output logic        head_mark, output logic [2:0] mark_at,      // a predicted branch ends at word mark_at from the head
+    // The window: a whole instruction in registers, the lengths assuming short index words. ID drops it, shifts its
+    // extension words or, for a long index word, has it read again with the right length.
+    output logic        win_v, output logic [15:0] win_op, output logic [15:0] win_x [5], output logic [3:0] win_pre, output logic [2:0] win_len,
+    output logic [5:0]  win_mark,                                    // a predicted branch ends at this word
     output logic [31:1] mark_target, output logic [1:0] mark_ctr, output logic mark_taken,
-    input  logic        take, input logic [2:0] take_n, input logic take_mark,
+    input  logic        drop, skip, input logic [1:0] skip_n, input logic redo, input logic [2:0] redo_len, input logic take_mark,
     // Learning, from retired branches.
     input  logic        learn, input logic [31:1] learn_pc, learn_target, input logic [1:0] learn_kind, learn_ctr,
     // Line reads.
@@ -80,38 +79,36 @@ module trial_front import trial_pkg::*; #(parameter logic [31:0] RESET_PC = 32'h
         if (rst) begin refilling <= 1'b0; asked <= 1'b0; beat_v <= 1'b0; victim <= '0; end
     end
     // The queue ---------------------------------------------------------------------------
-    logic [19:0] q [16]; logic [3:0] hp, tp, xp;
+    logic [20:0] q [16]; logic [3:0] hp, tp, win_hp;
     logic [79:0] sel; logic [2:0] nw;
     always_comb begin
         sel = '0; for (int i = 0; i < 4; i++) if (c_hit[i]) sel |= c_way[i];
         nw = c_taken ? 3'(c_at) - 3'(c.first) + 3'd1 : 3'd4 - 3'(c.first);
     end
     wire push = c.v && c_hit != 0;
-    // Marks: where in the queue a branch that the branch cache knows ends.
-    typedef struct packed {logic [3:0] at; logic taken; logic [1:0] ctr; logic [31:1] target;} mark_t;
-    mark_t mq [4]; logic [1:0] mh, mt; logic [2:0] mc;
-    wire push_mark = push && c_mark;
+    // Marks: the branches that the branch cache knows, in order. The queue has a bit where each ends.
+    typedef struct packed {logic taken; logic [1:0] ctr; logic [31:1] target;} mark_t;
+    mark_t mq [8]; logic [2:0] mh, mt;
+    logic forced; logic [2:0] flen, len;
+    assign len = forced ? flen : q[hp][18:16];
+    wire take = cnt != 0 && cnt >= 5'(len) && (!win_v || drop) && !redo;
     always_ff @(posedge clk) begin
         for (int i = 0; i < 16; i++) begin
-            logic [1:0] s; s = 2'(i) - tp[1:0] + c.first;
-            if (push) begin
-                logic [3:0] d; d = 4'(i) - tp;
-                if (d < 4'(nw)) q[i] <= sel[79 - 20 * s -: 20];
-            end
+            logic [1:0] s; logic [3:0] d; s = 2'(i) - tp[1:0] + c.first; d = 4'(i) - tp;
+            if (push && d < 4'(nw)) q[i] <= {c_mark && s == c_at, sel[79 - 20 * s -: 20]};
         end
         if (push) tp <= tp + 4'(nw);
-        if (take) begin hp <= hp + 4'(take_n); xp <= hp + 4'(take_n) + 4'd1; end
-        else if (skip) xp <= xp + 4'(skip_n);
-        cnt <= cnt + (push ? 5'(nw) : 5'd0) - (take ? 5'(take_n) : 5'd0);
-        if (push_mark) begin mq[mt] <= '{at: tp + 4'(c_at) - 4'(c.first), taken: c_taken, ctr: c_ctr, target: c_target}; mt <= mt + 2'd1; end
-        if (take && take_mark) mh <= mh + 2'd1;
-        mc <= mc + 3'(push_mark) - 3'(take && take_mark);
-        if (rst || redirect) begin hp <= '0; xp <= 4'd1; tp <= '0; cnt <= '0; mh <= '0; mt <= '0; mc <= '0; end
+        if (take) begin
+            hp <= hp + 4'(len); win_hp <= hp; win_op <= q[hp][15:0]; win_pre <= q[hp][19:16]; win_len <= len; forced <= 1'b0;
+            for (int k = 0; k < 5; k++) win_x[k] <= q[hp + 4'(k) + 4'd1][15:0];
+            for (int k = 0; k < 6; k++) win_mark[k] <= q[hp + 4'(k)][20];
+        end else if (skip) for (int k = 0; k < 5; k++) win_x[k] <= 3'(k) + 3'(skip_n) < 3'd5 ? win_x[3'(k) + 3'(skip_n)] : win_x[k];
+        win_v <= take || (win_v && !drop && !redo);
+        if (redo) begin hp <= win_hp; forced <= 1'b1; flen <= redo_len; end
+        cnt <= cnt + (push ? 5'(nw) : 5'd0) - (take ? 5'(len) : 5'd0) + (redo ? 5'(win_len) : 5'd0);
+        if (push && c_mark) begin mq[mt] <= '{taken: c_taken, ctr: c_ctr, target: c_target}; mt <= mt + 3'd1; end
+        if (take_mark) mh <= mh + 3'd1;
+        if (rst || redirect) begin hp <= '0; tp <= '0; cnt <= '0; mh <= '0; mt <= '0; win_v <= 1'b0; forced <= 1'b0; end
     end
-    assign count = cnt;
-    assign {pre, head} = q[hp];
-    for (genvar k = 0; k < 3; k++) assign ext[k] = q[xp + 4'(k)][15:0];
-    logic [3:0] ma; assign ma = mq[mh].at - hp;
-    assign head_mark = mc != 0 && ma < 4'd6; assign mark_at = ma[2:0];
     assign mark_target = mq[mh].target; assign mark_ctr = mq[mh].ctr; assign mark_taken = mq[mh].taken;
 endmodule

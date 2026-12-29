@@ -6,7 +6,9 @@
 //   RR      registers for the address    AG  address adder; An changes here
 //   M1      data cache and tags          M2  way, alignment, operands
 //   EX      ALU, branches                W   registers, stores; a wrong branch restarts fetch
-module trial_core import trial_pkg::*; #(parameter bit PREDICT = 1'b1) (
+module trial_core import trial_pkg::*; #(parameter bit PREDICT = 1'b1,
+    parameter int BYPASS = 0)                // to addresses: 0 registers only; 1 also the ALU's result; 2 also a load's as it arrives
+    (
     input  logic         clk, rst,
     output logic         i_req, output logic [31:5] i_addr, input logic i_ack, i_valid, input logic [63:0] i_data,
     output logic         d_req, d_we, output logic [31:5] d_addr, output logic [255:0] d_wdata, input logic d_ack, d_valid, input logic [63:0] d_data,
@@ -21,12 +23,12 @@ module trial_core import trial_pkg::*; #(parameter bit PREDICT = 1'b1) (
     wire hold_d = hold_a || rrstall;
 
     // ID ------------------------------------------------------------------------------------
-    logic [15:0] head, ext [3]; logic [3:0] pre; logic [4:0] count; logic head_mark; logic [2:0] mark_at; logic [31:1] mark_target;
-    logic [1:0] mark_ctr; logic mark_taken, take, take_mark, skip; logic [2:0] take_n; logic [1:0] skip_n;
+    logic win_v; logic [15:0] head, win_x [5], ext [3]; logic [3:0] pre; logic [5:0] win_mark; logic [2:0] mark_at; logic [31:1] mark_target;
+    logic [1:0] mark_ctr; logic mark_taken, take, take_mark, skip, redo; logic [2:0] win_len; logic [1:0] skip_n;
     logic redirect, restore, ras_push; logic [31:1] redirect_pc, ras_ret; logic [2:0] rp_c, rp_next;
     logic learn; logic [31:1] learn_pc, learn_target; logic [1:0] learn_kind, learn_ctr;
-    trial_front #(.PREDICT(PREDICT)) front (.clk, .rst, .redirect, .redirect_pc, .restore, .ras_restore(rp_next), .ras_push, .ras_ret, .skip, .skip_n,
-        .head, .ext, .pre, .count, .head_mark, .mark_at, .mark_target, .mark_ctr, .mark_taken, .take, .take_n, .take_mark,
+    trial_front #(.PREDICT(PREDICT)) front (.clk, .rst, .redirect, .redirect_pc, .restore, .ras_restore(rp_next), .ras_push, .ras_ret, .win_v, .win_op(head), .win_x, .win_pre(pre), .win_len, .win_mark,
+        .mark_target, .mark_ctr, .mark_taken, .drop(take), .skip, .skip_n, .redo, .redo_len(len), .take_mark,
         .learn, .learn_pc, .learn_target, .learn_kind, .learn_ctr, .mreq(i_req), .maddr(i_addr), .mack(i_ack), .mvalid(i_valid), .mdata(i_data));
     logic [31:1] pc; logic step, early, kill; logic [2:0] len; logic [15:0] mask; logic first_m; logic [5:0] mdisp;
     logic more, movem, direct, bad; logic [31:0] target; uop_t du; logic [3:0] mreg; logic [15:0] mleft;
@@ -43,20 +45,28 @@ module trial_core import trial_pkg::*; #(parameter bit PREDICT = 1'b1) (
         len = pre[2:0] + 3'(adj);
     end
     always_ff @(posedge clk) if (!step) adj_q <= adj;
+    for (genvar k = 0; k < 3; k++) assign ext[k] = win_x[k];
+    // The window was read for a short index word: read it again.
+    wire wrong_len = win_v && !step && len != win_len;
+    assign redo = wrong_len && !flush && !early && !kill;
     always_comb begin
         mleft = first_m ? ext[0] : mask; mreg = 4'd0;
         for (int i = 15; i >= 0; i--) if (mleft[i]) mreg = 4'(i);
     end
     wire [15:0] mnext = mleft & (mleft - 16'd1);
-    trial_decode dec (.w(head), .x(ext), .pc({pc, 1'b0}), .len, .step, .mask(mleft), .mreg, .u(du), .more, .movem, .target, .direct, .bad);
-    wire have = count != 0 && count >= 5'(len) && !early && !kill;
-    wire mark_in = head_mark && mark_at < len;
+    trial_decode dec (.w(head), .x(ext), .pc({pc, 1'b0}), .len(win_len), .step, .mask(mleft), .mreg, .u(du), .more, .movem, .target, .direct, .bad);
+    wire have = win_v && !early && !kill && !wrong_len;
+    logic mark_in;
+    always_comb begin
+        mark_in = 1'b0; mark_at = 3'd0;
+        for (int k = 5; k >= 0; k--) if (win_mark[k] && 3'(k) < win_len) begin mark_in = 1'b1; mark_at = 3'(k); end
+    end
     wire is_br = head[15:12] == 4'h6 || head == 16'h4E75 || head[15:7] == 9'b0100_1110_1 || (head[15:12] == 4'h5 && head[7:3] == 5'b11001);
-    wire mark_ok = mark_in && mark_at == len - 3'd1 && is_br;
+    wire mark_ok = mark_in && mark_at == win_len - 3'd1 && is_br;
     wire bogus = have && mark_in && mark_taken && !mark_ok && !step && first_m;
     wire issue = have && !hold_d && !flush && !bogus;
     wire final_step = !more && !(movem && mnext != 0);
-    assign take = issue && final_step; assign take_n = len; assign take_mark = mark_in;
+    assign take = issue && final_step; assign take_mark = take && mark_in;
     assign skip = issue && more;
     assign skip_n = head[15:12] == 4'h0 ? 2'd2 : head[15:14] == 2'd0 ? ea_words(head[5:0], head[13:12] == 2'd2) + (src_ix ? adj : 2'd0) : 2'd0;
     logic [31:1] kill_pc;
@@ -64,14 +74,14 @@ module trial_core import trial_pkg::*; #(parameter bit PREDICT = 1'b1) (
         if (!hold_d) begin
             d.v <= issue; d.u <= du; d.last <= final_step;
             if (movem && head[5:3] == 3'd2) d.u.disp <= {26'd0, mdisp};
-            d.fall <= pc + 31'(len); d.tgt <= du.br == B_IND ? mark_target : target[31:1];
+            d.fall <= pc + 31'(win_len); d.tgt <= du.br == B_IND ? mark_target : target[31:1];
             d.ptaken <= mark_ok && mark_taken; d.pmark <= mark_ok; d.pctr <= mark_ctr; d.tbad <= mark_target != target[31:1];
         end
         early <= 1'b0; kill <= kill && !flush && learn_busy;
         if (issue) begin
             step <= more; first_m <= final_step; mask <= mnext; mdisp <= final_step ? 6'd0 : mdisp + (head[6] ? 6'd4 : 6'd2);
             if (final_step) begin
-                pc <= mark_ok && mark_taken ? mark_target : pc + 31'(len);
+                pc <= mark_ok && mark_taken ? mark_target : pc + 31'(win_len);
                 if (direct && !(mark_ok && mark_taken)) early <= 1'b1;             // fetch goes on at the target
             end
         end
@@ -82,7 +92,7 @@ module trial_core import trial_pkg::*; #(parameter bit PREDICT = 1'b1) (
     end
     // A direct branch that nobody predicted: the target is known one clock after ID, whatever RR does.
     logic [31:1] d_tgt_q, d_fall_q; logic d_call_q;
-    always_ff @(posedge clk) if (issue) begin d_tgt_q <= target[31:1]; d_fall_q <= pc + 31'(len); d_call_q <= du.call; end
+    always_ff @(posedge clk) if (issue) begin d_tgt_q <= target[31:1]; d_fall_q <= pc + 31'(win_len); d_call_q <= du.call; end
     logic [31:1] w_pc;
     logic learn_busy;
     wire killing = kill && !learn_busy && !flush;
@@ -97,12 +107,13 @@ module trial_core import trial_pkg::*; #(parameter bit PREDICT = 1'b1) (
     function automatic logic late(input pipe_t p, input logic [4:0] r); late = p.v && p.u.wr && p.u.rd == r; endfunction
     function automatic logic [31:0] pick(input logic [4:0] r);
         if (a.v && a.u.upd && r[3] && a.u.ua == r[2:0]) pick = ag_upd;
-        else if (late(x, r)) pick = x_a;
+        else if (BYPASS >= 2 && late(n, r)) pick = n_load;
+        else if (late(x, r)) pick = BYPASS >= 1 && !x_plain ? x_res : x_a;
         else if (late(w, r)) pick = w_res;
         else pick = r[3] ? fa[r[2:0]] : gr[r];
     endfunction
     function automatic logic wait_for(input logic [4:0] r);
-        wait_for = late(a, r) || late(m, r) || late(n, r) || (late(x, r) && !x_plain);
+        wait_for = late(a, r) || late(m, r) || (late(n, r) && !(BYPASS >= 2 && n_plain)) || (late(x, r) && !x_plain && BYPASS == 0);
     endfunction
     assign base_v = d.u.pcrel || !d.u.bv ? 32'd0 : pick({2'b01, d.u.base});
     assign idx_v = pick({1'b0, d.u.idx});
@@ -185,12 +196,18 @@ module trial_core import trial_pkg::*; #(parameter bit PREDICT = 1'b1) (
     assign mfa = from(m.u.ra); assign mfb = from(m.u.rb);
 
     // M2 ------------------------------------------------------------------------------------
-    logic [3:0] n_hit; logic [63:0] n_q [4]; fwd_t nfa, nfb, nsf; logic n_sf, n_filled, n_latched; logic [31:0] n_la, n_lb, n_ls; logic [63:0] crit;
+    logic [3:0] n_hit; logic [63:0] n_q [4]; fwd_t nfa, nfb, nsf; logic n_sf, n_filled, n_latched; logic [31:0] n_la, n_lb, n_ls; logic [31:0] sfx; logic [2:0] n_lane [4]; logic [3:0] n_keep; logic n_sx;
     always_ff @(posedge clk) begin
         if (!hold_m) begin
             n <= m; n.v <= m.v && !mconf; nl <= ml; n_upd <= m_upd; n_hit <= mhit; for (int i = 0; i < 4; i++) n_q[i] <= dq[i];
+            for (int j = 0; j < 4; j++) n_lane[j] <= ml.addr[2:0] + 3'(m.u.sz == 2'd2 ? 3 - j : m.u.sz == 2'd1 ? 1 - j : 0);
+            n_keep <= m.u.sz == 2'd2 ? 4'hF : m.u.sz == 2'd1 ? 4'h3 : 4'h1; n_sx <= m.u.asx && m.u.sz == 2'd1;
             nfa <= mfa; nfb <= mfb; nsf <= msf; n_sf <= msfwd; n_filled <= 1'b0; n_latched <= 1'b0;
         end else if (!xhold && !n_latched) begin n_latched <= 1'b1; n_la <= opa_r; n_lb <= opb_r; n_ls <= sfv; end
+        if (d_valid) for (int i = 0; i < 4; i++) begin
+            if (got[1:0] == nl.ei[4:3]) n_q[i][63:32] <= d_data[63:32];
+            if (got[1:0] == nl.oi[4:3]) n_q[i][31:0] <= d_data[31:0];
+        end
         if (fill_done) begin n_filled <= 1'b1; n_hit <= 4'b0001 << victim; end
         if (flush || rst) n.v <= 1'b0;
     end
@@ -205,17 +222,16 @@ module trial_core import trial_pkg::*; #(parameter bit PREDICT = 1'b1) (
     endfunction
     always_comb begin
         n_line = '0; for (int i = 0; i < 4; i++) if (n_hit[i]) n_line |= n_q[i];
-        if (n_filled) n_line = crit;
-        for (int i = 0; i < 4; i++) begin logic [2:0] b; b = nl.addr[2:0] + 3'(i); n_raw[31 - 8 * i -: 8] = n_line[63 - 8 * b -: 8]; end
+        for (int j = 0; j < 4; j++) n_raw[8 * j +: 8] = n_line[63 - 8 * n_lane[j] -: 8] & {8{n_keep[j]}};
+        n_raw[31:16] = n_raw[31:16] | {16{n_sx && n_raw[15]}};
         opa_r = fv(nfa, n.u.ra); opb_r = fv(nfb, n.u.rb); sfv = fv(nsf, 5'd0);
-        n_load = n.u.sz == 2'd2 ? n_raw : n.u.sz == 2'd1 ? {16'd0, n_raw[31:16]} : {24'd0, n_raw[31:24]};
-        if (n_sf) n_load = n_latched ? n_ls : sfv;
-        if (n.u.asx && n.u.sz == 2'd1) n_load[31:16] = {16{n_load[15]}};
+        sfx = n_latched ? n_ls : sfv; if (n_sx) sfx[31:16] = {16{sfx[15]}};
+        n_load = n_sf ? sfx : n_raw;
     end
 
     // EX ------------------------------------------------------------------------------------
     logic [31:0] alu_r, md_r; logic fn, fv_, fc, fzo, fzu; logic cN, cV, cC, cZo, cZu; logic [31:0] cR; logic cond, md_done, md_go, md_busy;
-    logic [3:0] x_hit;
+    logic [3:0] x_hit; logic n_plain; assign n_plain = n.u.a == S_MEM && n.u.op == A_MOVE && n.u.wl;
     always_ff @(posedge clk) if (!xhold) begin
         x <= n; x.v <= n.v && !mhold && !flush && !rst; xl <= nl; x_upd <= n_upd; x_hit <= n_hit;
         x_a <= n.u.a == S_MEM ? n_load : n.u.a == S_REG ? (n_latched ? n_la : opa_r) : n.u.imm;
@@ -309,8 +325,6 @@ module trial_core import trial_pkg::*; #(parameter bit PREDICT = 1'b1) (
     always_ff @(posedge clk) begin
         if (d_valid) begin
             fbuf[got[1:0]] <= d_data; got <= got + 3'd1;
-            if (got[1:0] == nl.ei[4:3]) crit[63:32] <= d_data[63:32];
-            if (got[1:0] == nl.oi[4:3]) crit[31:0] <= d_data[31:0];
         end
         if (d_req && d_ack) begin if (wb_req) wb_req <= 1'b0; else asked <= 1'b1; end
         case (ds)
