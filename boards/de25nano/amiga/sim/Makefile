@@ -7,6 +7,7 @@
 #   memory     the memory controller and image storage on FES's SDRAM chip model
 #   a1200-memory   the same for the A1200's memory controller, and for the 68030 card's
 #   disks      hard disk and floppies between the host's operations and its memory
+#   graphics   the AmigaNext's graphics board, its blitter and its picture, beside a capture and a disk
 #   cd         the CD32's disc between the same two
 #   save       the CD32's save memory between its machine and the host's memory
 #   input      keyboard, mouse and pads
@@ -63,9 +64,9 @@ next_run := --next
 cd32_model := -DFES_AMIGA_CD32
 cd32_run := --cd32
 
-.PHONY: test test-rest test-aga test-a4000 lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-next lint-cd32 memory a1200-memory disks cd save input picture pal ntsc plus a600 a1200 a1230 fpu a4000 fast next cd32 clean
+.PHONY: test test-rest test-aga test-a4000 lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-next lint-cd32 memory a1200-memory disks graphics cd save input picture pal ntsc plus a600 a1200 a1230 fpu a4000 fast next cd32 clean
 test: test-rest test-aga test-a4000
-test-rest: lint memory a1200-memory disks cd save input picture pal ntsc plus a600
+test-rest: lint memory a1200-memory disks graphics cd save input picture pal ntsc plus a600
 test-aga: a1200 a1230 fpu cd32
 test-a4000: a4000 fast next
 
@@ -102,6 +103,13 @@ $(BUILD)/disks/Vdisks_top: ../amiga_board_pkg.sv ../amiga_disks.sv ../amiga_disk
 	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) --x-assign unique --x-initial unique -I$(MISTEROSS)/cores/fes-common/generated \
 		-I$(FES)/pc386/generated --top-module disks_top --Mdir $(@D) $(filter %.sv, $^) $(HERE)/disks_tb.cpp \
 		> $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+graphics: $(BUILD)/graphics/Vgraphics_top
+	@for seed in 1 2 3 4 5 6 7 8; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
+$(BUILD)/graphics/Vgraphics_top: $(AMIGA)/rtl/gfx_port.sv $(AMIGA)/rtl/gfx_board.sv ../amiga_screen.sv ../amiga_window.sv graphics_top.sv graphics_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) --x-assign unique --x-initial unique --top-module graphics_top --Mdir $(@D) \
+		$(filter %.sv, $^) $(HERE)/graphics_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 cd: $(BUILD)/cd/Vcd_top
 	@for seed in 1 2 3 4; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<

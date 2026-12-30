@@ -5,6 +5,7 @@
 //   07000000-07FFFFFF  16 MiB on the main board
 //   FF000000-FF00FFFF  the configuration of a Zorro III board until it has an address
 //   a 64 MiB block     that board's 48 MiB from its start on; the last quarter is empty
+//   a 128 MiB block    with GFX, the graphics board, which is configured after that one
 //   everything else    the board, whose Fat Gary ends the cycle
 //
 // fast_clk is six times clk and they rise together, so nothing here crosses between clocks that are strangers. What goes
@@ -16,7 +17,8 @@
 // The second-level cache is direct mapped, with lines of 32 bytes. It writes back, so memory is not up to date.
 // A reset of the processor leaves it alone. When the machine starts anew the Kickstart may be another one, so its lines go.
 module fast_card #(
-    parameter bit EXT_ROM = 1'b0          // the machine has a second ROM of 512 KiB at E00000: cached like the Kickstart
+    parameter bit EXT_ROM = 1'b0,         // the machine has a second ROM of 512 KiB at E00000: cached like the Kickstart
+    parameter bit GFX = 1'b0              // the graphics board has the port of its name (gfx_port.sv)
 ) (
     input  logic         clk, fast_clk,
     input  logic         rst,              // on clk
@@ -45,12 +47,19 @@ module fast_card #(
     input  logic [3:0]   mem_got,                  // [n] toggles when the nth eight bytes are in mem_rdata[n]
     input  logic [63:0]  mem_rdata [4],
     input  logic         mem_wrote,                // toggles
+    // The graphics board: single operands, on fast_clk. The request stays until the answer.
+    output logic         gfx_req, gfx_we,
+    output logic [26:0]  gfx_addr,
+    output logic [1:0]   gfx_size,
+    output logic [31:0]  gfx_wdata,
+    input  logic         gfx_ack,
+    input  logic [31:0]  gfx_rdata,
     output logic         halted
 );
     // Nobody has this number. It is not 2011, which is reserved for boards that aren't sold: UAE's boards have it, so
     // WHDLoad takes a machine with such a board for UAE and looks for UAE's debugger at 00A10000, a bus error here.
     localparam logic [15:0] MANUFACTURER = 16'hFE50;
-    localparam logic [7:0]  PRODUCT = 8'd81;
+    localparam logic [7:0]  PRODUCT = 8'd81, GFX_PRODUCT = 8'd82;
 
     // The processor. -------------------------------------------------------------------------
     logic        cpu_rst = 1'b1, i_req, i_ack, i_nc, i_valid, d_req, d_we, d_ack, d_valid, u_req, u_we, u_ack, u_err, look_nc, reset_out;
@@ -69,6 +78,8 @@ module fast_card #(
     // Which memory an address belongs to. ------------------------------------------------------
     logic       done, on;                 // the Zorro board has its address, or was told to be quiet
     logic [5:0] base;                     // A31..A26
+    logic       gfx_done, gfx_on;         // the same for the graphics board
+    logic [4:0] gfx_base;                 // A31..A27
     function automatic logic in_fast(input logic [31:19] a, input logic there, input logic [5:0] start);
         in_fast = a[31:24] == 8'h07 || (there && a[31:26] == start && a[25:24] != 2'b11);
     endfunction
@@ -179,12 +190,12 @@ module fast_card #(
     end
 
     // Single operands: to the second-level cache, the configuration registers or the board. -------
-    typedef enum logic [2:0] {U_IDLE, U_SORT, U_BOARD, U_CACHE, U_CACHED} single_t;
+    typedef enum logic [2:0] {U_IDLE, U_SORT, U_BOARD, U_CACHE, U_CACHED, U_GFX} single_t;
     single_t     us = U_IDLE;
     logic        p_req, p_take, p_done, p_bytes;
     logic [31:0] ua, uw;
     logic [1:0]  un, ucount;
-    logic        uwe, cached_u, config_u;
+    logic        uwe, cached_u, config_u, gfx_u;
     logic [63:0] p_line;
     logic [31:0] p_got;
     wire  [31:0] pa = ua + 32'(ucount);
@@ -200,16 +211,20 @@ module fast_card #(
     logic        set_base;
     assign u_idle = us == U_IDLE;
     assign p_req = us == U_CACHE;
+    assign gfx_req = us == U_GFX;
+    assign {gfx_we, gfx_addr, gfx_size, gfx_wdata} = {uwe, ua[26:0], un, uw};
     always_ff @(posedge fast_clk) begin
         u_ack <= 1'b0;
         case (us)
             U_IDLE: if (u_req && !u_ack && !cpu_rst) begin
                 {ua, uw, un, uwe} <= {u_addr, u_wdata, u_size, u_we}; us <= U_SORT; ucount <= '0; p_got <= '0;
-                cached_u <= in_fast(u_addr[31:19], on, base) || (in_rom(u_addr[31:19]) && !u_we); config_u <= !done && u_addr[31:16] == 16'hFF00;
+                cached_u <= in_fast(u_addr[31:19], on, base) || (in_rom(u_addr[31:19]) && !u_we); config_u <= !(done && gfx_done) && u_addr[31:16] == 16'hFF00;
+                gfx_u <= GFX && gfx_on && u_addr[31:27] == gfx_base;
                 p_bytes <= {1'b0, u_addr[2:0]} + (4'd1 << u_size) > 4'd8;
             end
             U_SORT:
                 if (cached_u) us <= U_CACHE;
+                else if (gfx_u) us <= U_GFX;
                 else if (config_u) begin
                     us <= U_IDLE; u_ack <= 1'b1; u_err <= 1'b0;
                     u_rdata <= un == 2'd0 ? 32'(config_q[31:24]) : un == 2'd1 ? 32'(config_q[31:16]) : config_q;
@@ -220,6 +235,7 @@ module fast_card #(
             U_BOARD: if (one_done == one_go) begin
                 us <= U_IDLE; u_ack <= 1'b1; u_err <= one_err; u_rdata <= one_rdata; to_chips <= 1'b0;
             end
+            U_GFX: if (gfx_ack) begin us <= U_IDLE; u_ack <= 1'b1; u_err <= 1'b0; u_rdata <= gfx_rdata; end
             U_CACHE: if (p_take) us <= U_CACHED;
             default: if (p_done) begin
                 p_got <= pn == 2'd0 ? {p_got[23:0], p_left[63:56]} : pn == 2'd1 ? {16'd0, p_left[63:48]} : p_left[63:32];
@@ -238,12 +254,12 @@ module fast_card #(
     // inverted. The second nibble of a byte is 100 above the first.
     always_comb
         case ({ua[7:2], ua[8]})
-            7'h00: nibble = 4'b1010;                       // Zorro III, memory
-            7'h01: nibble = 4'b0010;                       // 64 MiB, in the larger sizes
-            7'h02: nibble = ~PRODUCT[7:4];
-            7'h03: nibble = ~PRODUCT[3:0];
+            7'h00: nibble = done ? 4'b1000 : 4'b1010;      // Zorro III; the first is memory
+            7'h01: nibble = done ? 4'b0011 : 4'b0010;      // 128 or 64 MiB, in the larger sizes
+            7'h02: nibble = ~(done ? GFX_PRODUCT[7:4] : PRODUCT[7:4]);
+            7'h03: nibble = ~(done ? GFX_PRODUCT[3:0] : PRODUCT[3:0]);
             7'h04: nibble = ~4'b0011;                      // larger sizes; Zorro III
-            7'h05: nibble = ~4'b0001;                      // the system finds out how much is there
+            7'h05: nibble = done ? ~4'b0000 : ~4'b0001;    // the system finds out how much memory is there
             7'h08: nibble = ~MANUFACTURER[15:12];
             7'h09: nibble = ~MANUFACTURER[11:8];
             7'h0A: nibble = ~MANUFACTURER[7:4];
@@ -252,11 +268,13 @@ module fast_card #(
             default: nibble = 4'hF;
         endcase
     assign set_base = us == U_SORT && config_u && !cached_u && uwe && ua[1:0] == 2'd0;
+    wire [7:0] at_base = un == 2'd0 ? uw[7:0] : un == 2'd1 ? uw[15:8] : uw[31:24];
     always_ff @(posedge fast_clk)
-        if (board_reset || reset_out) {done, on, base} <= '0;
-        else if (set_base && ua[7:2] == 6'h11) begin                                // 44: A31..A24
-            base <= un == 2'd0 ? uw[7:2] : un == 2'd1 ? uw[15:10] : uw[31:26]; done <= 1'b1; on <= 1'b1;
-        end else if (set_base && ua[7:2] == 6'h13) done <= 1'b1;                     // 4C: be quiet
+        if (board_reset || reset_out) begin {done, on, base, gfx_on, gfx_base} <= '0; gfx_done <= !GFX; end
+        else if (set_base && (ua[7:2] == 6'h11 || ua[7:2] == 6'h13)) begin          // 44: A31..A24; 4C: be quiet
+            if (!done) begin done <= 1'b1; on <= !ua[3]; base <= at_base[7:2]; end
+            else begin gfx_done <= 1'b1; gfx_on <= !ua[3]; gfx_base <= at_base[7:3]; end
+        end
 
     // The second-level cache. --------------------------------------------------------------------
     // An address in it: bit 26 is set for the Kickstart; the rest is the place in the fast RAM.

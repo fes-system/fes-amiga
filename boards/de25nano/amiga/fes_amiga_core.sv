@@ -23,6 +23,8 @@
 // FES's fast 680x0 on that card instead, with cpu_clk at six times clk, and no FPU. EXT_ROM, with FAST, adds a second ROM
 // at E00000, as AROS needs it: the upload is the ROM of F80000 and then that one, 512 KiB each.
 //
+// GFX, with FAST, adds the graphics board (gfx_board.sv), whose memory is in the host's window as well.
+//
 // CD32, with AGA, makes the A1200 a CD32: the upload is its Kickstart and then its extended
 // ROM, 512 KiB each. It has no floppies and no hard disk. Its disc is fes.media.atapi-cd,
 // which is unit 3.
@@ -42,6 +44,7 @@ module fes_amiga_core
     parameter bit A4000 = 1'b0,
     parameter bit FAST = 1'b0,
     parameter bit EXT_ROM = 1'b0,
+    parameter bit GFX = 1'b0,
     parameter bit ECS = 1'b0,
     parameter bit GAYLE = 1'b0,
     parameter logic [1:0] CHIP_MASK = 2'b00,
@@ -84,6 +87,22 @@ module fes_amiga_core
     input  logic [127:0] window_rdata,
     output logic         save_busy,       // the save memory's copy is still under way
 
+    // The graphics board: its accesses to the window's upper half, and where its picture is.
+    input  logic         gfx_hold,
+    output logic         gfx_idle,
+    output logic [26:4]  gfx_address,
+    output logic [6:0]   gfx_burstcount,
+    output logic         gfx_read, gfx_write,
+    output logic [127:0] gfx_writedata,
+    output logic [15:0]  gfx_byteenable,
+    input  logic         gfx_waitrequest, gfx_readdatavalid, gfx_writeresponsevalid,
+    input  logic [127:0] gfx_readdata,
+    output logic         gfx_show, gfx_changed,
+    output logic [26:0]  gfx_start,
+    output logic [15:0]  gfx_stride,
+    input  logic         gfx_seen, gfx_between,       // the picture was taken; HDMI is between two
+    input  logic [15:0]  gfx_pictures,
+
     output logic         sdram_clk, sdram_cke, sdram_ras_n, sdram_cas_n, sdram_we_n,
     output logic [1:0]   sdram_cs_n, sdram_ba, sdram_dqm,
     output logic [12:0]  sdram_a,
@@ -93,6 +112,13 @@ module fes_amiga_core
 );
 
     // Host. ------------------------------------------------------------------------
+    if (!GFX) begin : no_board
+        assign {gfx_address, gfx_burstcount, gfx_read, gfx_write, gfx_writedata, gfx_byteenable, gfx_show, gfx_changed,
+                gfx_start, gfx_stride} = '0;
+        assign gfx_idle = 1'b1;
+        wire unused_gfx = &{1'b0, gfx_hold, gfx_waitrequest, gfx_readdatavalid, gfx_writeresponsevalid, gfx_readdata,
+                            gfx_seen, gfx_between, gfx_pictures};
+    end
     logic [31:0] mailbox_gpo, mailbox_gpi;
     logic [19:0] firmware_addr;
     logic [15:0] firmware_data;
@@ -328,12 +354,40 @@ module fes_amiga_core
             logic [255:0] mem_wdata;
             logic [3:0]   mem_got;
             logic [63:0]  mem_rdata [4];
-            fast_card #(.EXT_ROM(EXT_ROM)) card (
+            logic         port_req, port_we, port_ack;
+            logic [26:0]  port_addr;
+            logic [1:0]   port_size;
+            logic [31:0]  port_wdata, port_rdata;
+            fast_card #(.EXT_ROM(EXT_ROM), .GFX(GFX)) card (
                 .clk, .fast_clk(cpu_clk), .rst(cpu_reset), .memory_ready(card_cleared), .phase0(phase[0]),
                 .board_reset_in_n(cpu_reset_in_n), .board_reset_out(cpu_reset_out),
                 .board_addr(cpu_addr), .board_beyond(cpu_beyond), .board_as_n(cpu_as_n), .board_rw(cpu_rw), .board_fc(cpu_fc), .board_siz(cpu_siz),
                 .board_dout(cpu_dout), .board_din(cpu_din), .board_dsack_n(cpu_dsack_n), .board_berr_n(cpu_berr_n), .board_ipl_n(cpu_ipl_n),
-                .mem_read, .mem_write, .mem_addr, .mem_first, .mem_wdata, .mem_got, .mem_rdata, .mem_wrote, .halted());
+                .mem_read, .mem_write, .mem_addr, .mem_first, .mem_wdata, .mem_got, .mem_rdata, .mem_wrote,
+                .gfx_req(port_req), .gfx_we(port_we), .gfx_addr(port_addr), .gfx_size(port_size), .gfx_wdata(port_wdata),
+                .gfx_ack(port_ack), .gfx_rdata(port_rdata), .halted());
+            if (GFX) begin : gfx
+                logic         e_valid, e_read, e_take, answer, working;
+                logic [26:4]  e_addr;
+                logic [15:0]  e_be;
+                logic [127:0] e_data, answer_data;
+                (* preserve, dont_merge *) logic port_reset = 1'b1;
+                always_ff @(posedge clk) port_reset <= !card_cleared;
+                gfx_port port (
+                    .clk, .fast_clk(cpu_clk), .rst(port_reset), .req(port_req), .we(port_we), .addr(port_addr), .size(port_size),
+                    .wdata(port_wdata), .ack(port_ack), .rdata(port_rdata), .e_valid, .e_read, .e_addr, .e_be, .e_data,
+                    .e_take, .answer, .answer_data, .status({gfx_pictures, 14'd0, gfx_between}), .working);
+                gfx_board board (
+                    .clk, .reset_n(!cold_reset), .hold(gfx_hold), .board_off(expansion_reset), .e_valid, .e_read, .e_addr, .e_be,
+                    .e_data, .e_take, .answer, .answer_data, .working, .show(gfx_show), .start(gfx_start), .stride(gfx_stride),
+                    .changed(gfx_changed), .seen(gfx_seen), .m_address(gfx_address), .m_burstcount(gfx_burstcount),
+                    .m_read(gfx_read), .m_write(gfx_write), .m_writedata(gfx_writedata), .m_byteenable(gfx_byteenable),
+                    .m_waitrequest(gfx_waitrequest), .m_readdata(gfx_readdata), .m_readdatavalid(gfx_readdatavalid),
+                    .m_writeresponsevalid(gfx_writeresponsevalid), .idle(gfx_idle));
+            end else begin : no_gfx
+                assign {port_ack, port_rdata} = '0;
+                wire unused_port = &{1'b0, port_req, port_we, port_addr, port_size, port_wdata};
+            end
             fast_card_sdram fast_memory (
                 .clk3(mem_clk), .rst(!memory_reset_n), .start(memory_ready), .cleared(card_cleared),
                 .mem_read, .mem_write, .mem_addr, .mem_first, .mem_wdata, .mem_got, .mem_rdata, .mem_wrote,

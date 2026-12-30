@@ -35,9 +35,9 @@ foreach file {fes_firmware_upload.v fes_computer_mailbox.v fes_de25_min_session_
     amiga_pkg.sv agnus_beam.sv agnus_copper.sv agnus_blitter.sv agnus.sv denise.sv lisa.sv
     paula_audio.sv paula_disk.sv paula.sv cia8520.sv gary.sv gayle.sv a500_keyboard.sv floppy_drive.sv floppy_tracks.sv
     a500_audio.sv a500_machine.sv ata_drive.sv disk_rom.sv zorro.sv
-    akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv fat_gary.sv a1200_machine.sv a1200_fast_ram.sv a1230_card.sv fast_card.sv
+    akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv fat_gary.sv a1200_machine.sv a1200_fast_ram.sv a1230_card.sv fast_card.sv gfx_port.sv gfx_board.sv
     amiga_board_pkg.sv amiga_sdram.sv a1200_sdram.sv a1230_sdram.sv fast_card_sdram.sv amiga_memory_clear.sv amiga_firmware.sv amiga_picture.sv amiga_input.sv amiga_disks.sv
-    amiga_disk_link.sv amiga_window.sv amiga_cd_link.sv amiga_cd_unit.sv amiga_save_memory.sv fes_amiga_core.sv} {
+    amiga_disk_link.sv amiga_window.sv amiga_screen.sv amiga_cd_link.sv amiga_cd_unit.sv amiga_save_memory.sv fes_amiga_core.sv} {
     add_fileset_file $file SYSTEM_VERILOG PATH $file
 }
 foreach file {fes_de25_computer.vh fes_de25_scanout.vh fes_de25_hps_window.vh} {
@@ -95,7 +95,7 @@ foreach {signal direction width} {address Output 32 burstcount Output 7 read Out
     waitrequest Input 1 readdata Input 128 readdatavalid Input 1 response Input 2} {
     add_interface_port avm avm_$signal $signal $direction $width
 }
-# The master of the capture window in the host's memory; it only writes.
+# The master of the window in the host's memory.
 add_interface win avalon start
 set_interface_property win associatedClock machine_clk
 set_interface_property win associatedReset machine_reset

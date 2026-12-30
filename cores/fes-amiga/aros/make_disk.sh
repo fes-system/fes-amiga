@@ -6,6 +6,7 @@
 # Needs unzip, a tar that reads ISO images (bsdtar, macOS's tar) or xorriso, and amitools (pip install amitools).
 set -euo pipefail
 zip=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+driver=$(cd "$(dirname "$0")" && pwd)/driver
 mkdir "$2"; cd "$2"
 unzip -q "$zip" '*.iso' -d zip
 iso=$(find zip -name '*.iso')
@@ -24,6 +25,11 @@ startup=system/S/Startup-Sequence
 grep -q '^    WANDERER:Wanderer$' "$startup"
 awk '/^    WANDERER:Wanderer$/ {print "    Stack 200000"} {print}' "$startup" > startup.new
 mv startup.new "$startup"
+# The graphics board's driver. AROS's monitor P96 loads the Picasso96 driver that has the monitor's own name.
+mkdir -p system/Libs/Picasso96
+cp "$driver/AmigaNext.card" system/Libs/Picasso96/
+cp system/Devs/Monitors/P96 system/Devs/Monitors/AmigaNext
+cp "$driver/ScreenMode.prefs" system/Prefs/Env-Archive/SYS/
 rdbtool aros.hdf create size=300Mi + init > /dev/null
 rdbtool aros.hdf add size=95% name=DH0 dostype=DOS3 bootable=True > /dev/null
 files=()

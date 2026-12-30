@@ -163,8 +163,10 @@ module fes_de25_amiga_standard #(
 `endif
 `ifdef FES_AMIGA_NEXT
     localparam bit EXT_ROM = 1'b1;                                    // AROS has two ROMs
+    localparam bit GFX = 1'b1;
 `else
     localparam bit EXT_ROM = 1'b0;
+    localparam bit GFX = 1'b0;
 `endif
 `ifdef FES_AMIGA_600_NTSC
   `define FES_AMIGA_600
@@ -346,7 +348,14 @@ module fes_de25_amiga_standard #(
     logic [27:4]  disk_addr;
     logic [15:0]  disk_be;
     logic [127:0] disk_wdata, disk_rdata;
-    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .CD32(CD32), .CARD(CARD), .FPU(FPU), .A4000(A4000), .FAST(FAST), .EXT_ROM(EXT_ROM), .ECS(ECS), .GAYLE(GAYLE),
+    logic         gfx_idle, gfx_read, gfx_write, gfx_waitrequest, gfx_readdatavalid, gfx_writeresponsevalid;
+    logic         gfx_show, gfx_changed, gfx_seen;
+    logic [26:4]  gfx_address;
+    logic [6:0]   gfx_burstcount;
+    logic [127:0] gfx_writedata;
+    logic [15:0]  gfx_byteenable, gfx_stride;
+    logic [26:0]  gfx_start;
+    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .CD32(CD32), .CARD(CARD), .FPU(FPU), .A4000(A4000), .FAST(FAST), .EXT_ROM(EXT_ROM), .GFX(GFX), .ECS(ECS), .GAYLE(GAYLE),
         .CHIP_MASK(CHIP_MASK), .SLOW_RAM(SLOW_RAM), .FIRMWARE_BYTES(FIRMWARE_BYTES)) core (
         .clk(machine_clk), .mem_clk, .cpu_clk, .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
         .gpo(machine_gpo), .gpi(machine_gpi), .exec_reset(mailbox_exec_reset), .machine_held(exec_reset),
@@ -359,6 +368,10 @@ module fes_de25_amiga_standard #(
         .display_response_data(cpu_hdmi ? cpu_hdmi_data : response_data), .display_quiesced,
         .window_req(disk_req), .window_we(disk_we), .window_addr(disk_addr), .window_be(disk_be),
         .window_wdata(disk_wdata), .window_done(disk_done), .window_rdata(disk_rdata), .save_busy,
+        .gfx_hold(window_hold), .gfx_idle, .gfx_address, .gfx_burstcount, .gfx_read, .gfx_write, .gfx_writedata,
+        .gfx_byteenable, .gfx_waitrequest, .gfx_readdatavalid, .gfx_writeresponsevalid, .gfx_readdata(win_readdata),
+        .gfx_show, .gfx_changed, .gfx_start, .gfx_stride, .gfx_seen, .gfx_between(beacon_line >= 10'd720),
+        .gfx_pictures(beacon_frame[15:0]),
         .sdram_clk(dram_clk), .sdram_cke(dram_cke), .sdram_cs_n(dram_cs_n), .sdram_ras_n(dram_ras_n),
         .sdram_cas_n(dram_cas_n), .sdram_we_n(dram_we_n), .sdram_ba(dram_ba), .sdram_dqm(dram_dqm),
         .sdram_a(dram_addr), .sdram_dq_o(dram_dq_o), .sdram_dq_oe(dram_dq_oe), .sdram_dq_i(dram_dq_i));
@@ -367,11 +380,11 @@ module fes_de25_amiga_standard #(
     logic [63:0]  clocks = '0;
     always_ff @(posedge machine_clk) clocks <= clocks + 64'd1;
 
-    logic [27:0]  raw_address, p0_address;
-    logic [7:0]   raw_burstcount, p0_burstcount;
-    logic         raw_write, raw_waitrequest, p0_write, p0_waitrequest;
-    logic [127:0] raw_writedata, p0_writedata;
-    logic [15:0]  raw_byteenable, p0_byteenable;
+    logic [27:0]  own_address, raw_address, p0_address;
+    logic [7:0]   own_burstcount, raw_burstcount, p0_burstcount;
+    logic         own_write, own_waitrequest, raw_write, raw_waitrequest, p0_write, p0_waitrequest;
+    logic [127:0] own_writedata, raw_writedata, p0_writedata;
+    logic [15:0]  own_byteenable, raw_byteenable, p0_byteenable;
     logic [31:0]  cap_address;
     logic [7:0]   cap_burstcount;
     logic         cap_write, cap_waitrequest, cap_writeresponsevalid;
@@ -386,8 +399,24 @@ module fes_de25_amiga_standard #(
         .frame_width, .frame_height, .frame_beats, .frame_interlaced(1'b0), .frame_field(1'b0),
         .frame_meta(2'b00), .active_meta(), .pal_beat(),
         .pal_data(128'd0), .beacon_valid, .beacon_word({beacon_frame, beacon_line}), .clocks,
-        .avm_address(raw_address), .avm_burstcount(raw_burstcount), .avm_write(raw_write),
-        .avm_writedata(raw_writedata), .avm_byteenable(raw_byteenable), .avm_waitrequest(raw_waitrequest));
+        .avm_address(own_address), .avm_burstcount(own_burstcount), .avm_write(own_write),
+        .avm_writedata(own_writedata), .avm_byteenable(own_byteenable), .avm_waitrequest(own_waitrequest));
+    // The Amiga's picture, or the graphics board's.
+    if (GFX) begin : with_gfx
+        amiga_screen screen (
+            .clk(machine_clk), .reset(p0_reset), .show(gfx_show), .start(gfx_start), .stride(gfx_stride),
+            .changed(gfx_changed), .seen(gfx_seen), .vsync(hdmi_vsync), .clocks, .s_address(own_address),
+            .s_burstcount(own_burstcount), .s_write(own_write), .s_writedata(own_writedata),
+            .s_byteenable(own_byteenable), .s_waitrequest(own_waitrequest), .m_address(raw_address),
+            .m_burstcount(raw_burstcount), .m_write(raw_write), .m_writedata(raw_writedata),
+            .m_byteenable(raw_byteenable), .m_waitrequest(raw_waitrequest));
+    end else begin : without_gfx
+        assign {raw_address, raw_burstcount, raw_write, raw_writedata, raw_byteenable} =
+               {own_address, own_burstcount, own_write, own_writedata, own_byteenable};
+        assign own_waitrequest = raw_waitrequest;
+        assign gfx_seen = 1'b0;
+        wire unused_gfx = &{1'b0, gfx_show, gfx_changed, gfx_start, gfx_stride};
+    end
     fes_de25_pcm_capture #(
         .BASE_WORD(28'h010_0500), .SAMPLE_ACC_INC(SAMPLE_INC), .SAMPLE_ACC_MOD(SAMPLE_MOD)
     ) pcm_capture (
@@ -406,14 +435,15 @@ module fes_de25_amiga_standard #(
         .clk(machine_clk), .reset_n(machine_reset_n), .grant_valid, .grant_base, .cap_address, .cap_burstcount,
         .cap_write, .cap_writedata, .cap_byteenable, .cap_waitrequest, .cap_writeresponsevalid,
         .req(disk_req), .we(disk_we), .addr(disk_addr), .be(disk_be), .wdata(disk_wdata), .done(disk_done),
-        .rdata(disk_rdata), .idle(disk_idle), .win_address, .win_burstcount, .win_read, .win_write, .win_writedata,
+        .rdata(disk_rdata), .idle(disk_idle), .gfx_address, .gfx_burstcount, .gfx_read, .gfx_write, .gfx_writedata,
+        .gfx_byteenable, .gfx_waitrequest, .gfx_readdatavalid, .gfx_writeresponsevalid, .win_address, .win_burstcount, .win_read, .win_write, .win_writedata,
         .win_byteenable, .win_waitrequest, .win_readdata, .win_readdatavalid, .win_writeresponsevalid);
     fes_de25_hps_window_control window_control (
         .clk_sys, .reset_n, .address(window_address), .read(window_read), .write(window_write),
         .byteenable(window_byteenable), .writedata(window_writedata), .readdata(window_readdata),
         .readdatavalid(window_readdatavalid), .writeresponsevalid(window_writeresponsevalid),
         .response(window_response), .waitrequest(window_waitrequest), .machine_clk, .machine_reset_n, .grant_valid,
-        .grant_base, .fault_clear, .machine_drained(window_idle && p0_drained && disk_idle && !save_busy), .machine_held(window_hold),
+        .grant_base, .fault_clear, .machine_drained(window_idle && p0_drained && disk_idle && gfx_idle && !save_busy), .machine_held(window_hold),
         .fault_port, .fault_no_grant, .fault_outside);
 
     // HDMI: 4:3 in the middle of 1280 x 720. -----------------------------------------

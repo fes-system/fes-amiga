@@ -39,6 +39,7 @@ module save_top (
         .req, .we, .addr, .be, .wdata, .done);
     amiga_window window (.clk, .reset_n(!rst), .grant_valid, .grant_base(32'h8000_0000), .cap_address('0), .cap_burstcount(8'd1),
         .cap_write(1'b0), .cap_writedata('0), .cap_byteenable('0), .cap_waitrequest(), .cap_writeresponsevalid(),
-        .req, .we, .addr, .be, .wdata, .done, .rdata, .idle, .win_address, .win_burstcount(), .win_read, .win_write,
+        .req, .we, .addr, .be, .wdata, .done, .rdata, .idle, .gfx_address('0), .gfx_burstcount(7'd1), .gfx_read(1'b0), .gfx_write(1'b0), .gfx_writedata('0),
+        .gfx_byteenable('0), .gfx_waitrequest(), .gfx_readdatavalid(), .gfx_writeresponsevalid(), .win_address, .win_burstcount(), .win_read, .win_write,
         .win_writedata, .win_byteenable, .win_waitrequest, .win_readdata, .win_readdatavalid, .win_writeresponsevalid);
 endmodule

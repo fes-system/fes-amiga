@@ -37,8 +37,9 @@ each:
 | `amiga_disks.sv` | The host's Disk operations: what is in each drive |
 | `amiga_disk_link.sv` | The disks' data between the machine and the host's memory |
 | `amiga_cd_unit.sv`, `amiga_cd_link.sv` | The same two for a CD32's disc |
-| `amiga_window.sv` | Picture, sound and disks on the one way into the host's memory |
+| `amiga_window.sv` | Picture, sound, disks and the AmigaNext's graphics board on the one way into the host's memory |
 | `amiga_picture.sv` | The visible part of the picture, as RGB565 for FES's capture |
+| `amiga_screen.sv` | The AmigaNext's choice of picture: the Amiga's frames or its graphics board's, which stay where they are |
 | `amiga_input.sv` | Keyboard, mouse and two pads on the A500's connectors |
 | `model_clocks.py`, `machine_pll_*.ip` | The clocks of each model |
 | `build.py`, `signoff_bases.py`, `amiga-clocks.sdc` | The Quartus project on FES's shared builder |
