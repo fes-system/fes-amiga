@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Simulations of the Amiga's DE25-Nano layer. They use FES's shared files, so
 # they run in an assembled FES tree (see ../README.md): make -C <this directory> TARGET
-#   test       everything; needs only Verilator, a C++ compiler and Python. In three parts, for CI:
-#   test-aga   the whole boards of the A1200s and the CD32, test-a4000 those of the A4000s, and test-rest
+#   test       everything; needs only Verilator, a C++ compiler and Python. Split for CI:
+#   test-aga   the whole boards of the A1200s and the CD32, test-a4000 those of the A4000s and AmigaNext (CI runs a4000, fast and next separately), and test-rest
 #   lint       Verilator lint of the whole component, with the files Quartus gets
 #   memory     the memory controller and image storage on FES's SDRAM chip model
 #   a1200-memory   the same for the A1200's memory controller, and for the 68030 card's

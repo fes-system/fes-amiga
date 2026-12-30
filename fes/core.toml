@@ -23,6 +23,8 @@ full = [
     "sim-fes-amiga-de25",
     "sim-fes-amiga-de25-aga",
     "sim-fes-amiga-de25-a4000",
+    "sim-fes-amiga-de25-a4000-fast",
+    "sim-fes-amiga-de25-next",
 ]
 
 [[recipes]]
