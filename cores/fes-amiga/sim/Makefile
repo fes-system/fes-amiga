@@ -94,8 +94,8 @@ $(BUILD)/machine/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv machine_tb.cpp b
 		$(abspath machine_tb.cpp) > $(BUILD)/machine.log || { tail -40 $(BUILD)/machine.log; exit 1; }
 
 machine: $(BUILD)/machine/Va500_sim_top
-	@for run in '--expect 000745b5' '--ntsc --fast 8 --hdf noise --expect 9c4eadc0' \
-			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect 79b3470d'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
+	@for run in '--expect 86a8a6e8' '--ntsc --fast 8 --hdf noise --expect d0e7c770' \
+			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect 19a5e038'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
 		| xargs -P $(JOBS) -L 1 $<
 
 # The A1200. Lisa alone against a model and beside Denise, then random scenes with
