@@ -31,7 +31,9 @@ rectangles. A full screen's fill takes about 9 ms and a scroll 10 ms in simulati
 The memory is the host's: the upper half of the core's window, less its first MiB, which has the hard disk's page. There is no
 scanout of its own. At each vertical sync `amiga_screen.sv` tells FES's CPU HDMI where the picture lies, in the format `FVD1`
 ([CPU HDMI capture path](https://github.com/fes-system/fes/blob/main/docs/design/cpu-hdmi-capture-path.md)), and the
-host's processor copies it. So the kit's software must know `FVD1`. While the board shows nothing, the Amiga's own
+host's processor copies it. On a DE25 with Linux a copy takes 9.5 ms, 10.8 ms at worst; while a text scrolls, 45 to 48
+pictures a second arrive and one in six is skipped. There is one picture memory, so a copy can catch AROS in the middle of
+drawing: a window's outline looks unfinished at times while it is dragged. The kit's software must know `FVD1`. While the board shows nothing, the Amiga's own
 picture goes the usual way.
 
 `rtl/gfx_port.sv` is the processor's side: writes are combined and don't wait, and one line of 16 bytes is kept for reads.
