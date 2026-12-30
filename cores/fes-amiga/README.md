@@ -25,6 +25,7 @@ says what that covers.
 [docs/cd32.md](docs/cd32.md). `rtl/a1230_card.sv` gives it a 68030 instead, with or without a 68882 FPU: [docs/a1200-68030.md](docs/a1200-68030.md).
 The two together also make an Amiga 4000: [docs/a4000.md](docs/a4000.md), and with
 fes's own fast processor for a 68040's programs: [docs/a4000-fast.md](docs/a4000-fast.md).
+The AmigaNext, for AROS, starts from that: [docs/amiganext.md](docs/amiganext.md).
 
 Not there: the real-time clock of the A501, the light pen and genlock. [docs/accuracy.md](docs/accuracy.md) says what the timing is
 based on and where it is known to differ from a real A500.
