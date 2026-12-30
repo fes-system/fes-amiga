@@ -123,7 +123,7 @@ save memory for each game and disc, where a real CD32 has one for all.
 
 ## What has run on a board
 
-As of 29 December 2026. A package is only built if it meets timing at every corner and passes
+As of 30 December 2026. A package is only built if it meets timing at every corner and passes
 FES's sign-off, and every model has had one. "Diagnostic" is the
 [open ROM](../../../cores/fes-amiga/README.md#tests) reporting "Every test passed" on a
 DE25-Nano. A result belongs to the build that ran, so a later change to the RTL has to earn it again.
@@ -148,6 +148,7 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `a4000-ntsc` | Passed, with the FPU and 16 and 48 MiB of fast RAM | Workbench 3.1 from hard disk, one floppy game |
 | `a4000fast-pal` | Passed | Workbench 3.1 from hard disk, two floppy games, a WHDLoad game |
 | `a4000fast-ntsc` | Passed | Workbench 3.1 from hard disk, one floppy game |
+| `amiganext-pal` | Passed | AROS from hard disk, with its desktop, mouse, keyboard and shell |
 
 [Real software on a DE25-Nano](../../../cores/fes-amiga/docs/tested-software.md) lists every title,
 how far it was played, what failed and which build ran. Those builds have the 68000 and the 68EC020 from
@@ -168,6 +169,7 @@ The whole design takes this much of the device's 46,800 ALMs:
 | `cd32-pal` | 18,957 | eddb1c3 |
 | `a4000-pal`, `a4000-ntsc` | 27,984 and 28,045 | c388d6d |
 | `a4000fast-pal`, `a4000fast-ntsc` | 28,645 and 28,381 | 2a14d61 |
+| `amiganext-pal` | 28,641 | dbd7aaa |
 
 ## Run
 
@@ -203,7 +205,7 @@ CD32 also gets a save memory from the host, and a small program changes a page o
   is in the host's software.
 - **The 68030's clock.** Without the FPU it has 0.70 ns to spare in PAL and 0.62 ns in NTSC, with it
   0.63 and 0.47 ns, and in the A4000 0.65 and 0.61 ns. The FPU isn't what limits it. That changes from fit to fit: an earlier one had 0.003 ns.
-- **The fast 680x0's clock.** It has 0.39 ns to spare in PAL and 0.21 ns in NTSC. Earlier fits had as little as 0.17 ns.
+- **The fast 680x0's clock.** It has 0.39 ns to spare in PAL and 0.21 ns in NTSC, and 0.25 ns in the AmigaNext. Earlier fits had as little as 0.17 ns.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,

@@ -7,7 +7,8 @@ played games from disc.
 [Games page](https://fes-system.org/games/), one entry per title. A [second round](#second-round) on 27 and
 28 December ran the A1200 with a 68030, with and without its FPU, and repeated eight of the first ten
 models with later builds. The [Amiga 4000](#the-amiga-4000) followed on 29 December,
-first with a 68030, then with [FES's fast 680x0](#the-amiga-4000-with-fess-fast-680x0).
+first with a 68030, then with [FES's fast 680x0](#the-amiga-4000-with-fess-fast-680x0), and the
+[AmigaNext](#the-amiganext) on 30 December.
 
 ## How it was tested
 
@@ -254,15 +255,25 @@ The disk of Gloom Deluxe starts with an intro, `DLM`, that somebody added. It st
 The cause is not known. Older builds failed in ways that the simulation had not shown: Workbench crashed from
 hard disk with the caches on, and WHDLoad's Lemmings when a level began. Both are fixed in F3 and F4.
 
+## The AmigaNext
+
+On 30 December 2026: `fes.amiga-next` from dbd7aaa, package `4c62553139273f4a`, PAL. The ROMs and the hard disk came from
+AROS's nightly build of 29 December, as [`make_disk.sh`](../aros/make_disk.sh) makes them.
+
+| Software | Medium | Result |
+| --- | --- | --- |
+| AROS | Hard disk | Desktop within 20 s. The mouse opened the disk's window, the keyboard a shell, where `version` says Kickstart 51.51 and `avail` shows 2 MB of chip and 64 MB of fast RAM |
+
 ## Faults found
 
-The games showed three faults in the core. All are fixed, and each fix was seen to work on a board.
+The software showed four faults in the core. All are fixed, and each fix was seen to work on a board.
 
 | Seen in | Fault | Fix |
 | --- | --- | --- |
 | Sensible Soccer, which failed on the A1200 | The floppy drive sent a sector with an empty header after a change of head, on every model | [PR 26](https://github.com/fes-system/fes-amiga/pull/26) |
 | The menu of Super Skidmarks 2, 8 pixels too far left | Lisa showed the three largest fine scrolls one fetch early | [PR 28](https://github.com/fes-system/fes-amiga/pull/28) |
 | Lotus Trilogy, which took no input | Paula held the pad's data line low after a write to `POTGO` | [PR 29](https://github.com/fes-system/fes-amiga/pull/29) |
+| The desktop of AROS, 128 pixels too far left | After lines whose `DDFSTRT` and `DDFSTOP` are 0, Agnus ended the picture's first line after two fetches | [PR 48](https://github.com/fes-system/fes-amiga/pull/48) |
 
 ## Not faults of the core
 
