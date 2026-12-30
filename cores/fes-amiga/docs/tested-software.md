@@ -265,7 +265,7 @@ hard disk with the caches on, and WHDLoad's Lemmings when a level began. Both ar
 
 ## The AmigaNext
 
-On 30 December 2026: `fes.amiga-next` from dbd7aaa, package `4c62553139273f4a`, PAL, still without the FPU. The ROMs and the hard disk came from
+On 30 December 2026: `fes.amiga-next` from 2a41bce, package `1cd7c76682389928`, PAL. A build without the FPU ran the same before it. The ROMs and the hard disk came from
 AROS's nightly build of 29 December, as [`make_disk.sh`](../aros/make_disk.sh) makes them.
 
 | Software | Medium | Result |
