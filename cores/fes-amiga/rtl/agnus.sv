@@ -187,7 +187,8 @@ module agnus
     //
     // A line that had no DMA and no DDFSTOP leaves its fixed stop behind. The next
     // fetch that begins when its DMA is switched on finds it, and ends after two
-    // units (photo: vAmigaTS onoff1).
+    // units (photo: vAmigaTS onoff1). One that DDFSTRT begins, with its DMA on, is as long
+    // as ever: AROS has empty lines with both registers 0 right above its screen.
     logic ddf_latch, ddf_win, ddf_left;
     // ECS sees its DMA enable a slot earlier than OCS, and begins a fetch in an even
     // slot only. The slot itself needs the enable to be a slot older still, so a fetch
@@ -250,7 +251,7 @@ module agnus
                 // was seen stays on record until a fetch runs to its end.
                 if (ddf_ends) ddf_stop_seen <= 1'b0;
                 else if (ddf_run && (stop_hit || (hpos_next == 8'hD8 && !harddis) || ddf_left)) ddf_stop_seen <= 1'b1;
-                if (ddf_run) ddf_left <= 1'b0;
+                if (ddf_run || ddf_run_next && !ddf_win) ddf_left <= 1'b0;
                 else if (ddf_win && hpos_next == 8'hD8 && !harddis && !stop_hit) ddf_left <= 1'b1;
                 if (strt_hit) ddf_latch <= 1'b1; else if (stop_hit) ddf_latch <= 1'b0;
                 ddf_win <= ecs && ddf_win_now && !ddf_ends && !line_end && ddf_inside &&

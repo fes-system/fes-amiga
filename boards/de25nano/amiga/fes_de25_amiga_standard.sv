@@ -17,13 +17,16 @@
 // there.
 //
 // A model is one define: the television standard, and an A500, an A500+, an A600, an A1200, one with a
-// 68030 card, a CD32, an A4000, or one with the fast 680x0.
+// 68030 card, a CD32, an A4000, one with the fast 680x0, or the AmigaNext.
 `ifdef FES_AMIGA_CD32_NTSC
   `define FES_AMIGA_CD32
   `define FES_AMIGA_1200_NTSC
 `endif
 `ifdef FES_AMIGA_CD32
   `define FES_AMIGA_1200
+`endif
+`ifdef FES_AMIGA_NEXT
+  `define FES_AMIGA_4000_FAST
 `endif
 `ifdef FES_AMIGA_4000_FAST_NTSC
   `define FES_AMIGA_4000_FAST
@@ -158,6 +161,11 @@ module fes_de25_amiga_standard #(
 `else
     localparam bit FAST = 1'b0;
 `endif
+`ifdef FES_AMIGA_NEXT
+    localparam bit EXT_ROM = 1'b1;                                    // AROS has two ROMs
+`else
+    localparam bit EXT_ROM = 1'b0;
+`endif
 `ifdef FES_AMIGA_600_NTSC
   `define FES_AMIGA_600
   `define FES_AMIGA_500PLUS_NTSC
@@ -181,7 +189,7 @@ module fes_de25_amiga_standard #(
     localparam int FIRMWARE_BYTES = 1048576;
   `else
     localparam bit CD32 = 1'b0;
-    localparam int FIRMWARE_BYTES = 524288;
+    localparam int FIRMWARE_BYTES = EXT_ROM ? 1048576 : 524288;
   `endif
 `elsif FES_AMIGA_500PLUS
     // Two ECS chips, 1 MiB of chip RAM and Kickstart 2.04.
@@ -338,7 +346,7 @@ module fes_de25_amiga_standard #(
     logic [27:4]  disk_addr;
     logic [15:0]  disk_be;
     logic [127:0] disk_wdata, disk_rdata;
-    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .CD32(CD32), .CARD(CARD), .FPU(FPU), .A4000(A4000), .FAST(FAST), .ECS(ECS), .GAYLE(GAYLE),
+    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .CD32(CD32), .CARD(CARD), .FPU(FPU), .A4000(A4000), .FAST(FAST), .EXT_ROM(EXT_ROM), .ECS(ECS), .GAYLE(GAYLE),
         .CHIP_MASK(CHIP_MASK), .SLOW_RAM(SLOW_RAM), .FIRMWARE_BYTES(FIRMWARE_BYTES)) core (
         .clk(machine_clk), .mem_clk, .cpu_clk, .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
         .gpo(machine_gpo), .gpi(machine_gpi), .exec_reset(mailbox_exec_reset), .machine_held(exec_reset),

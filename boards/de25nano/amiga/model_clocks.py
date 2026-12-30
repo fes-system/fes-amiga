@@ -74,3 +74,5 @@ MODEL_CLOCKS.update({
     "a4000fast-ntsc": {**MODEL_CLOCKS["a1230-ntsc"], "c3": 16, "pll_ip": "machine_pll_a4000fast_ntsc.ip",
                       "pll_ip_sha256": "8ddbe48c9978e77be22cdfc10d150c24cf9f312a6ad1ce4c38e265faeef1497d"},
 })
+# The AmigaNext starts as that machine with a second ROM, in PAL only.
+MODEL_CLOCKS["amiganext-pal"] = dict(MODEL_CLOCKS["a4000fast-pal"])

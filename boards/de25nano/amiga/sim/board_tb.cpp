@@ -2,7 +2,7 @@
 // The whole board as its host sees it: a mailbox to command it, and memory in
 // which its picture and sound arrive.
 //
-//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200 | --card | --a4000 | --fast | --cd32] [--seed N]
+//   board_tb --rom FILE.hex --font FILE [--ntsc] [--plus | --a600 | --a1200 | --card | --a4000 | --fast | --next | --cd32] [--seed N]
 //
 // The diagnostic ROM goes in through the mailbox and tests the machine from the
 // inside. The bench reads the results off the Amiga's screen, moves the
@@ -441,7 +441,7 @@ private:
 
 int main(int argc, char **argv) {
     std::string rom_path, font;
-    bool ntsc = false, plus = false, a600 = false, a1200 = false, card = false, a4000 = false, fast = false, cd32 = false;
+    bool ntsc = false, plus = false, a600 = false, a1200 = false, card = false, a4000 = false, fast = false, next = false, cd32 = false;
     int seed = 1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -452,6 +452,7 @@ int main(int argc, char **argv) {
         else if (a == "--card") plus = a600 = a1200 = card = true;
         else if (a == "--a4000") plus = a600 = a1200 = card = a4000 = true;
         else if (a == "--fast") plus = a600 = a1200 = card = a4000 = fast = true;
+        else if (a == "--next") plus = a600 = a1200 = card = a4000 = fast = next = true;
         else if (a == "--cd32") plus = a600 = a1200 = cd32 = true;
         else if (a == "--rom" && i + 1 < argc) rom_path = argv[++i];
         else if (a == "--font" && i + 1 < argc) font = argv[++i];
@@ -477,7 +478,7 @@ int main(int argc, char **argv) {
     printf("Capabilities %04x\n", capabilities);
     // Video, keyboard, pads and sound; mouse; memory window and session display. The disks and the CD are in the next word.
     require(capabilities == 0x310f && b.ask(IDENTITY, 16) == (cd32 ? 0x200 : 0x41), "the capabilities are wrong");
-    require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == (cd32 ? 16 : plus ? 8 : 4) && b.ask(ROM_INFO, 2) == 0, "it should want another size of ROM");
+    require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == (cd32 || next ? 16 : plus ? 8 : 4) && b.ask(ROM_INFO, 2) == 0, "it should want another size of ROM");
     b.refuses(BAD_STATE, EXECUTION, 0, 1, "to start without a ROM");
     b.refuses(BAD_STATE, MENU_CONTROL, 1, 1, "the screen to the CPU while the display is quiet");
     b.refuses(BAD_ARGUMENT, MENU_CONTROL, 1, 9, "an unknown screen mode");
@@ -485,7 +486,7 @@ int main(int argc, char **argv) {
     // The ROM, in byte pairs with the first in the low half. The 68000 is big-endian.
     auto rom = load_hex(rom_path);
     if (plus) rom.insert(rom.end(), rom.begin(), rom.begin() + 256 * 1024);     // twice in 512 KB
-    if (cd32) for (int i = 0; i < 512 * 1024; i++) rom.push_back(b.random());  // the extended ROM
+    if (cd32 || next) for (int i = 0; i < 512 * 1024; i++) rom.push_back(b.random());  // the extended ROM
     auto header = [&](int opcode, uint32_t size, uint32_t crc) {
         b.ask(opcode, 0, size & 0xffff); b.ask(opcode, 1, size >> 16);
         b.ask(opcode, 2, crc & 0xffff); b.ask(opcode, 3, crc >> 16);

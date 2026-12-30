@@ -9,7 +9,8 @@ module a1200_sim_top
 #(
     parameter bit FPU = 1'b0,             // on the 68030 card
     parameter bit A4000 = 1'b0,           // with the 68030 card
-    parameter bit CD32 = 1'b0             // with the extension ROM in the upper half of rom
+    parameter bit CD32 = 1'b0,            // with the extension ROM in the upper half of rom
+    parameter bit EXT_ROM = 1'b0          // the same ROM on an A4000 with the fast card, for AROS
 ) (
     input  logic        clk, rst, ntsc,
 `ifdef A1200_CARD
@@ -194,7 +195,7 @@ module a1200_sim_top
     logic [20:0] fda [1];
     logic [15:0] fdw [1];
     assign fd_addr = fda[0]; assign fd_wdata = fdw[0];
-    a1200_machine #(.CD32(CD32), .A4000(A4000)) machine (.clk, .rst(held), .ntsc, .ext_rom(CD32), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
+    a1200_machine #(.CD32(CD32), .A4000(A4000)) machine (.clk, .rst(held), .ntsc, .ext_rom(CD32 || EXT_ROM), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
         .cpu_reset_in_n(reset_in_n), .cpu_reset_out(reset_out), .cpu_addr(addr[23:0]), .cpu_beyond(beyond), .cpu_as_n(as_n), .cpu_rw(rw), .cpu_fc(fc),
         .cpu_siz(siz), .cpu_dout(dout), .cpu_din(din), .cpu_dsack_n(dsack_n), .cpu_berr_n(berr_n), .cpu_avec_n(avec_n),
         .cpu_ipl_n(ipl_n), .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr, .rom_valid, .rom_rdata,
@@ -217,7 +218,7 @@ module a1200_sim_top
 `else
     assign addr[31:24] = '0;
 `ifdef FAST_CARD
-    fast_card card (.clk, .fast_clk(cpu_clk), .rst(held), .memory_ready(cleared), .phase0(phase[0]), .board_reset_in_n(reset_in_n), .board_reset_out(reset_out),
+    fast_card #(.EXT_ROM(EXT_ROM)) card (.clk, .fast_clk(cpu_clk), .rst(held), .memory_ready(cleared), .phase0(phase[0]), .board_reset_in_n(reset_in_n), .board_reset_out(reset_out),
         .board_addr(addr[23:0]), .board_beyond(beyond), .board_as_n(as_n), .board_rw(rw), .board_fc(fc), .board_siz(siz), .board_dout(dout), .board_din(din),
         .board_dsack_n(dsack_n), .board_berr_n(berr_n), .board_ipl_n(ipl_n), .halted(o_halted), .*);
     assign {c_addr, c_as_n, c_rw, c_din, c_dout, c_fc} = {7'd0, beyond, addr[23:0], as_n, rw, din, dout, fc};
