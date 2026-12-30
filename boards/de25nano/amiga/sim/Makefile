@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Simulations of the Amiga's DE25-Nano layer. They use FES's shared files, so
 # they run in an assembled FES tree (see ../README.md): make -C <this directory> TARGET
-#   test       everything; needs only Verilator, a C++ compiler and Python. In two halves, for CI:
-#   test-aga   the AGA machines' whole boards, and test-rest
+#   test       everything; needs only Verilator, a C++ compiler and Python. In three parts, for CI:
+#   test-aga   the whole boards of the A1200s and the CD32, test-a4000 those of the A4000s, and test-rest
 #   lint       Verilator lint of the whole component, with the files Quartus gets
 #   memory     the memory controller and image storage on FES's SDRAM chip model
 #   a1200-memory   the same for the A1200's memory controller, and for the 68030 card's
@@ -61,10 +61,11 @@ fast_run := --fast
 cd32_model := -DFES_AMIGA_CD32
 cd32_run := --cd32
 
-.PHONY: test test-rest test-aga lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-cd32 memory a1200-memory disks cd save input picture pal ntsc plus a600 a1200 a1230 fpu a4000 fast cd32 clean
-test: test-rest test-aga
+.PHONY: test test-rest test-aga test-a4000 lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-cd32 memory a1200-memory disks cd save input picture pal ntsc plus a600 a1200 a1230 fpu a4000 fast cd32 clean
+test: test-rest test-aga test-a4000
 test-rest: lint memory a1200-memory disks cd save input picture pal ntsc plus a600
-test-aga: a1200 a1230 fpu a4000 fast cd32
+test-aga: a1200 a1230 fpu cd32
+test-a4000: a4000 fast
 
 # The files are written again only where they differ, so their ages stay right.
 $(STAGE)/sources.f: stage.py ../build.py ../fes_de25_amiga_standard_hw.tcl $(RTL)

@@ -22,6 +22,7 @@ full = [
     "sim-fes-amiga-a1200",
     "sim-fes-amiga-de25",
     "sim-fes-amiga-de25-aga",
+    "sim-fes-amiga-de25-a4000",
 ]
 
 [[recipes]]
