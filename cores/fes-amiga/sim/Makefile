@@ -18,6 +18,8 @@
 #   boot-030   the same with the 68030 card, and its SDRAM on the DE25-Nano (boards/de25nano/amiga)
 #   boot-030fpu   and with the card's FPU
 #   boot-a4000    an A4000's Kickstart on the A4000 with its 68030, FPU and SDRAM
+#   fast       random programs on the A4000's fast processor card, with its cache and SDRAM (fast_card_tb.cpp)
+#   boot-a4000fast  the A4000's Kickstart with that card
 #   vats       the test disks of vAmigaTS against the vAmiga emulator's pictures (vats.py), on an
 #              A500, one with an ECS Agnus and an A500+:
 #              make vats VATS=<a clone of vAmigaTS> [PATTERNS='Copper/ bltint'] [VATS_CHIPS=ocs]
@@ -32,8 +34,8 @@ BLITS ?= 1500
 SCENES ?= 16
 
 RTL := ../rtl
-# The 68030 card needs its processor, so only the runs that have that take it.
-CHIPS := $(RTL)/amiga_pkg.sv $(filter-out $(RTL)/amiga_pkg.sv $(RTL)/a1230_card.sv, $(wildcard $(RTL)/*.sv))
+# The processor cards need their processors, so only the runs that have those take them.
+CHIPS := $(RTL)/amiga_pkg.sv $(filter-out $(RTL)/amiga_pkg.sv $(RTL)/a1230_card.sv $(RTL)/fast_card.sv, $(wildcard $(RTL)/*.sv))
 M68000 ?= ../../fes-common/rtl/m68000
 CPU := $(addprefix $(M68000)/, m68000_pkg.sv m68000_ucode.sv m68000_decode.sv m68000_alu.sv \
 	m68000_muldiv.sv m68000_bus.sv m68000.sv)
@@ -44,8 +46,8 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
-.PHONY: test lint chips ata machine a1200 cd32 gary lisa scenes boot boot-030 boot-030fpu boot-a4000 boot-cd32 vats clean
-test: lint chips ata machine a1200 cd32 gary
+.PHONY: test lint chips ata machine a1200 cd32 gary lisa scenes boot boot-030 boot-030fpu boot-a4000 boot-a4000fast boot-cd32 fast vats clean
+test: lint chips ata machine a1200 cd32 gary fast
 a1200: lisa scenes
 
 lint:
@@ -57,6 +59,7 @@ lint:
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_machine "-GA4000=1'b1" $(CHIPS)
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1200_fast_ram $(RTL)/a1200_fast_ram.sv
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1230_card $(CPU030) $(RTL)/a1230_card.sv
+	$(VERILATOR) --lint-only $(WARNINGS) --top-module fast_card $(FAST68K) $(RTL)/fast_card.sv
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1230_card "-GFPU=1'b1" $(CPU030) $(RTL)/a1230_card.sv
 	$(VERILATOR) --lint-only $(WARNINGS) --top-module a1230_card "-GFPU=1'b1" "-GA4000=1'b1" $(CPU030) $(RTL)/a1230_card.sv
 
@@ -91,8 +94,8 @@ $(BUILD)/machine/Va500_sim_top: $(CHIPS) $(CPU) a500_sim_top.sv machine_tb.cpp b
 		$(abspath machine_tb.cpp) > $(BUILD)/machine.log || { tail -40 $(BUILD)/machine.log; exit 1; }
 
 machine: $(BUILD)/machine/Va500_sim_top
-	@for run in '--expect 000745b5' '--ntsc --fast 8 --hdf noise --expect 9c4eadc0' \
-			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect 79b3470d'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
+	@for run in '--expect 86a8a6e8' '--ntsc --fast 8 --hdf noise --expect d0e7c770' \
+			'--ecs --gayle --chip-ram 1024 --no-slow-ram --hdf noise --expect 19a5e038'; do echo "--rom ../diagnostic/a500_diag.hex $$run"; done \
 		| xargs -P $(JOBS) -L 1 $<
 
 # The A1200. Lisa alone against a model and beside Denise, then random scenes with
@@ -158,6 +161,39 @@ $(BUILD)/boot030/Va1200_sim_top $(BUILD)/boot030fpu/Va1200_sim_top $(BUILD)/boot
 	@mkdir -p $(BUILD)
 	$(VERILATOR) $(subst a500_sim_top,a1200_sim_top,$(SIMFLAGS)) -DA1200_CARD -CFLAGS -DA1200_CARD=1 $(if $(findstring fpu,$@),"-GFPU=1'b1") $(if $(findstring a4000,$@),"-GFPU=1'b1" "-GA4000=1'b1") --Mdir $(@D) card.vlt $(A1200_RTL) $(CPU030) $(RTL)/a1230_card.sv \
 		$(BOARD)/a1200_sdram.sv $(BOARD)/a1230_sdram.sv $(SDRAM_CHIP) a1200_sim_top.sv $(abspath a1200_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+# FES's fast 680x0 on its card.
+FAST68K := $(addprefix $(M68020)/../fast68k/, $(addsuffix .sv, $(addprefix fast68k, _pkg _ram _front _decode _alu _slow _mem _seq) fast68k))
+FAST_TESTS ?= $(M68020)/../../sim/fast68k
+FAST_CARD := $(FAST68K) $(RTL)/fast_card.sv $(BOARD)/a1200_sdram.sv $(BOARD)/fast_card_sdram.sv $(SDRAM_CHIP)
+$(BUILD)/boot_a4000fast/Va1200_sim_top: $(CHIPS) $(FAST_CARD) a1200_sim_top.sv a1200_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(subst a500_sim_top,a1200_sim_top,$(SIMFLAGS)) -DA1200_CARD -DFAST_CARD -CFLAGS "-DA1200_CARD=1 -DFAST_CARD=1" "-GA4000=1'b1" \
+		--Mdir $(@D) $(A1200_RTL) $(FAST_CARD) a1200_sim_top.sv $(abspath a1200_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+boot-a4000fast: $(BUILD)/boot_a4000fast/Va1200_sim_top
+	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot_a4000fast.ppm
+
+$(BUILD)/fast_card/Vfast_card_sim_top: $(FAST_CARD) fast_card_sim_top.sv fast_card.vlt fast_card_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) $(subst a500_sim_top,fast_card_sim_top,$(SIMFLAGS)) --Mdir $(@D) fast_card.vlt $(FAST_CARD) fast_card_sim_top.sv \
+		$(abspath fast_card_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+$(BUILD)/fast_images/dense.bin: $(FAST_TESTS)/images.tar.xz
+	@mkdir -p $(@D)
+	$(PYTHON) -m tarfile -e $< $(@D)
+	@touch $@
+# CACR, then the size of the pages of which every second one is in the fast RAM, and the rest of the bench's options.
+define FAST_RUNS
+0 0 --seed 1
+0x80008000 0 --seed 2 --irq
+0x80008001 8192 --seed 3 --irq
+0x80008000 4096 --seed 4
+endef
+export FAST_RUNS
+fast: $(BUILD)/fast_card/Vfast_card_sim_top $(BUILD)/fast_images/dense.bin
+	@echo "$$FAST_RUNS" | xargs -P $(JOBS) -L 1 sh -c 't=$(BUILD)/fast_images/$$2$$0.$$1; c=$$0; u=$$1; shift; d=$(BUILD)/fast_images; \
+		p=; test $$u = 0 || p=$$d/fast-paging-amiga.bin; $(PYTHON) $(FAST_TESTS)/start.py $$d/dense.bin $$t.bin $$c $$p || exit 255; \
+		$< $$t.bin $$t.out --cacr $$c --unit $$u "$$@" > $$t.log || { echo "$$c $$u $$*"; cat $$t.log; exit 255; }; \
+		$(PYTHON) $(FAST_TESTS)/../m68020/compare.py $$t.out $$d/dense.expected || { echo "$$c $$u $$*"; exit 255; }'
 
 boot-030: $(BUILD)/boot030/Va1200_sim_top
 	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot030.ppm

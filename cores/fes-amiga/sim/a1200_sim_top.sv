@@ -2,7 +2,8 @@
 // Simulation top: the A1200 with the FES 68EC020 and memories that follow the
 // machine's memory contract to the clock. Read data is garbage until the clock in
 // which the contract says it is valid.
-// A1200_CARD puts the 68030 card (a1230_card.sv) in the 68EC020's place.
+// A1200_CARD puts the 68030 card (a1230_card.sv) in the 68EC020's place, and with FAST_CARD, too, the A4000's
+// fast processor card (fast_card.sv).
 module a1200_sim_top
     import amiga_pkg::*;
 #(
@@ -12,7 +13,7 @@ module a1200_sim_top
 ) (
     input  logic        clk, rst, ntsc,
 `ifdef A1200_CARD
-    input  logic        clk3, cpu_clk,           // three times and twice clk; they rise together
+    input  logic        clk3, cpu_clk,           // three times and twice clk, or six times for the fast card; they rise together
     output logic [31:0] violations [2],
     output logic [31:0] c_addr, c_din, c_dout,   // the 68030's own bus
     output logic [2:0]  c_fc,
@@ -157,7 +158,17 @@ module a1200_sim_top
     a1200_sdram memory (.clk, .clk3, .rst, .phase, .ready, .ram_req, .ram_we, .ram_be, .ram_addr(23'(ram_addr)), .ram_wdata, .ram_rdata,
         .cpu_req(rom_wait), .cpu_we(1'b0), .cpu_be(4'hF), .cpu_addr(24'h0C0000 + 24'(rom_addr)), .cpu_wdata('0), .cpu_rdata(rom_rdata),
         .cpu_ack(memory_ack), .io_req(1'b0), .io_be('0), .io_addr('0), .io_wdata('0), .io_ack(), .*);
+`ifdef FAST_CARD
+    logic         mem_read, mem_write, mem_wrote, cleared;
+    logic [25:5]  mem_addr;
+    logic [1:0]   mem_first;
+    logic [255:0] mem_wdata;
+    logic [3:0]   mem_got;
+    logic [63:0]  mem_rdata [4];
+    fast_card_sdram #(.CLEAR(1'b0)) fast_memory (.start(ready), .*);
+`else
     a1230_sdram #(.CLEAR(1'b0)) fast_memory (.start(ready), .cleared(), .*);
+`endif
     for (genvar i = 0; i < 2; i++) begin : chip
         fes_sdram_chip #(.CHIP(i), .CLK_PS(11636), .T_INIT_PS(100000000), .T_REFI_PS(7800000), .POSTPONE_MAX(1), .EXPECT_EMRS(1)) model (
             .clk(!clk3), .cke(1'b1), .cs_n(cs_n[i]), .ras_n, .cas_n, .we_n, .ba, .a, .dqm, .dq_in(dq_o), .dq_in_oe(dq_oe),
@@ -205,10 +216,17 @@ module a1200_sim_top
         .halt_in_n(reset_in_n), .reset_out, .halt_out(o_halted));
 `else
     assign addr[31:24] = '0;
+`ifdef FAST_CARD
+    fast_card card (.clk, .fast_clk(cpu_clk), .rst(held), .memory_ready(cleared), .phase0(phase[0]), .board_reset_in_n(reset_in_n), .board_reset_out(reset_out),
+        .board_addr(addr[23:0]), .board_beyond(beyond), .board_as_n(as_n), .board_rw(rw), .board_fc(fc), .board_siz(siz), .board_dout(dout), .board_din(din),
+        .board_dsack_n(dsack_n), .board_berr_n(berr_n), .board_ipl_n(ipl_n), .halted(o_halted), .*);
+    assign {c_addr, c_as_n, c_rw, c_din, c_dout, c_fc} = {7'd0, beyond, addr[23:0], as_n, rw, din, dout, fc};
+`else
     a1230_card #(.FPU(FPU), .A4000(A4000)) card (.clk, .cpu_clk, .rst(held), .phase0(phase[0]), .board_reset_in_n(reset_in_n), .board_reset_out(reset_out),
         .board_addr(addr[23:0]), .board_beyond(beyond), .board_as_n(as_n), .board_rw(rw), .board_fc(fc), .board_siz(siz), .board_dout(dout), .board_din(din),
         .board_dsack_n(dsack_n), .board_berr_n(berr_n), .board_ipl_n(ipl_n), .halted(o_halted), .*);
     assign {c_addr, c_as_n, c_rw, c_din, c_dout, c_fc} = {card.a, card.as_n, card.a_rw, card.din, card.wdata, card.a_fc};
+`endif
 `endif
     assign {o_addr, o_as_n, o_rw, o_din, o_dout} = {addr[23:0], as_n, rw, din, dout};
 endmodule

@@ -6,7 +6,8 @@ played games from disc.
 [`tested.toml`](../fes/tested.toml) holds the same results for the
 [Games page](https://fes-system.org/games/), one entry per title. A [second round](#second-round) on 27 and
 28 December ran the A1200 with a 68030, with and without its FPU, and repeated eight of the first ten
-models with later builds. The [Amiga 4000](#the-amiga-4000) followed on 29 December.
+models with later builds. The [Amiga 4000](#the-amiga-4000) followed on 29 December,
+first with a 68030, then with [FES's fast 680x0](#the-amiga-4000-with-fess-fast-680x0).
 
 ## How it was tested
 
@@ -226,6 +227,32 @@ corrected after a first run on a board ([PR 43](https://github.com/fes-system/fe
 | Gloom Deluxe | Floppy | Played 26 s with the pad, sound 16,214 | |
 | Lemmings | Hard disk with WHDLoad | Played 22 s with the mouse, sound 13,820 | |
 | Worms | Floppy | Played 25 s with the keyboard, sound 9,202 | |
+
+## The Amiga 4000 with FES's fast 680x0
+
+On 29 December 2026, tested the same way. The final packages, F3 and F4, ran the diagnostic, Workbench and Lemmings;
+the other software ran on the build before and was not repeated.
+
+| Key | Core | Commit | Package |
+| --- | --- | --- | --- |
+| F1 | `fes.amiga-4000-fast` | 4ff9cd9 | `47f5a53752f06a09` |
+| F2 | `fes.amiga-4000-fast-ntsc` | 4ff9cd9 | `a9d8dca45958af86` |
+| F3 | `fes.amiga-4000-fast` | 2a14d61 | `60467501fc4c5d28` |
+| F4 | `fes.amiga-4000-fast-ntsc` | 2a14d61 | `acf03f320bbdf530` |
+
+The disks for Workbench, SysInfo and Lemmings had Commodore's `68040.library`, which turns on the MMU and the copyback cache.
+
+| Software | Medium | PAL | NTSC |
+| --- | --- | --- | --- |
+| Workbench 3.1 on Kickstart 3.1 | Hard disk | Desktop after a cold start and a warm reset; `CPU` reports a 68040 with copyback (F3) | The same (F4) |
+| SysInfo | Hard disk | 160,631 Dhrystones, 167.67 MIPS, 8.80 times its A4000/040; without the library 112,311 and 117.23 (F1, and the build before it) | |
+| The Chaos Engine | Floppy | Played for at least 7 s with the joystick, sound 14,893 (F1) | Played about 24 s, sound 12,928 (F2) |
+| Gloom Deluxe | Floppy, a copy without an added intro | Played about 66 s with the joystick, sound 13,780 (F1) | |
+| Lemmings | Hard disk with WHDLoad | Finished level 1 with the mouse, sound 13,819 (F3) | |
+
+The disk of Gloom Deluxe starts with an intro, `DLM`, that somebody added. It stops with error 80000008 before the game.
+The cause is not known. Older builds failed in ways that the simulation had not shown: Workbench crashed from
+hard disk with the caches on, and WHDLoad's Lemmings when a level began. Both are fixed in F3 and F4.
 
 ## Faults found
 

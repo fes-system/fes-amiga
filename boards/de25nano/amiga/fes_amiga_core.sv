@@ -19,7 +19,8 @@
 // of fast RAM in the board's second SDRAM chip. The machine beside it does not change. FPU gives that
 // card a 68882.
 //
-// A4000, with CARD, makes the whole an Amiga 4000: its main board, and the 68030 on its processor card.
+// A4000, with CARD, makes the whole an Amiga 4000: its main board, and the 68030 on its processor card. FAST puts
+// FES's fast 680x0 on that card instead, with cpu_clk at six times clk, and no FPU.
 //
 // CD32, with AGA, makes the A1200 a CD32: the upload is its Kickstart and then its extended
 // ROM, 512 KiB each. It has no floppies and no hard disk. Its disc is fes.media.atapi-cd,
@@ -38,6 +39,7 @@ module fes_amiga_core
     parameter bit CARD = 1'b0,
     parameter bit FPU = 1'b0,
     parameter bit A4000 = 1'b0,
+    parameter bit FAST = 1'b0,
     parameter bit ECS = 1'b0,
     parameter bit GAYLE = 1'b0,
     parameter logic [1:0] CHIP_MASK = 2'b00,
@@ -46,7 +48,7 @@ module fes_amiga_core
 ) (
     input  logic         clk,
     input  logic         mem_clk,             // for AGA only
-    input  logic         cpu_clk,             // for CARD only: twice clk
+    input  logic         cpu_clk,             // for CARD only: twice clk, or six times for FAST
     // cold_reset sets the SDRAM up again and clears it; reset_hold holds the machine.
     input  logic         cold_reset, reset_hold,
     input  logic [31:0]  gpo,
@@ -316,7 +318,28 @@ module fes_amiga_core
         logic [1:0]  own_ba, own_dqm;
         logic [12:0] own_a;
         logic [15:0] own_dq;
-        if (CARD) begin : card
+        if (FAST) begin : fast
+            logic         mem_read, mem_write, mem_wrote;
+            logic [25:5]  mem_addr;
+            logic [1:0]   mem_first;
+            logic [255:0] mem_wdata;
+            logic [3:0]   mem_got;
+            logic [63:0]  mem_rdata [4];
+            fast_card card (
+                .clk, .fast_clk(cpu_clk), .rst(cpu_reset), .memory_ready(card_cleared), .phase0(phase[0]),
+                .board_reset_in_n(cpu_reset_in_n), .board_reset_out(cpu_reset_out),
+                .board_addr(cpu_addr), .board_beyond(cpu_beyond), .board_as_n(cpu_as_n), .board_rw(cpu_rw), .board_fc(cpu_fc), .board_siz(cpu_siz),
+                .board_dout(cpu_dout), .board_din(cpu_din), .board_dsack_n(cpu_dsack_n), .board_berr_n(cpu_berr_n), .board_ipl_n(cpu_ipl_n),
+                .mem_read, .mem_write, .mem_addr, .mem_first, .mem_wdata, .mem_got, .mem_rdata, .mem_wrote, .halted());
+            fast_card_sdram fast_memory (
+                .clk3(mem_clk), .rst(!memory_reset_n), .start(memory_ready), .cleared(card_cleared),
+                .mem_read, .mem_write, .mem_addr, .mem_first, .mem_wdata, .mem_got, .mem_rdata, .mem_wrote,
+                .slot_step, .slot_first, .slot_first_we, .slot_second, .slot_second_we, .slot_command, .holds_second,
+                .own_go, .own_command, .own_ba, .own_dqm, .own_a, .own_oe, .own_dq, .in_words);
+            assign {exp_sel, fast_req, fast_we, fast_be, fast_addr, fast_wdata} = '0;
+            assign {exp_ready, exp_rdata} = '1;
+            wire unused_card = &{1'b0, cpu_clk_en_p, cpu_clk_en_n, cpu_avec_n, expansion_reset};
+        end else if (CARD) begin : card
             // The 68030 has the board's processor socket, and its fast RAM the second chip.
             logic        fast_read, fast_write, fast_hit, fast_taken;
             logic [25:2] line_addr;
