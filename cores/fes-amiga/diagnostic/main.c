@@ -501,7 +501,7 @@ static u16 test_processor(void) {
         const u16 expected = fes_cpu ? FAST_ROUNDS : card ? 5994 : 3006, fast = near(took, expected, fes_cpu ? 32 : card ? 16 : 8);
         if (!fast) { add_dec(took); add(" E, not "); add_dec(expected); }
         else if (fpu_found == 2) { add("the FPU is wrong"); return FAILED; }
-        else if (fes_cpu) { add(ntsc ? "171.9 MHz" : "170.2 MHz"); if (fpu_found) add(" and an FPU"); }
+        else if (fes_cpu) { add(ntsc ? "171.9 MHz" : "170.2 MHz"); if (fpu_found) add(" and FPU"); }
         else if (card) { add(ntsc ? "28.65 MHz" : "28.37 MHz"); if (fpu_found) add(" and 68882"); } else add(ntsc ? "14.32 MHz" : "14.19 MHz");
         return fast;
     }
