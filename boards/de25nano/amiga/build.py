@@ -49,8 +49,9 @@ CARD_ASSIGNMENTS = (("MAX_FANOUT", "64", "core|a1200.card.card|en_p"),)
 # state of its sequencer as both (LNT-30010 again). Without clear pins there are only enables.
 FPU_ASSIGNMENTS = CARD_ASSIGNMENTS + (("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1200.card.card|cpu"),
                                       ("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1200.card.card|fpu.chip"))
-# The fast 680x0's divider has the same trouble with its enable.
-FAST_ASSIGNMENTS = (("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1200.fast.card|cpu|md"),)
+# The fast 680x0's dividers, the FPU's too, have the same trouble with their enables.
+FAST_ASSIGNMENTS = (("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1200.fast.card|cpu|md"),
+                    ("ALLOW_SYNCH_CTRL_USAGE", "OFF", "core|a1200.fast.card|cpu|fpu|fpa"))
 # Its clock needs more of the compiler than the others do.
 FAST_EFFORT = (("OPTIMIZATION_MODE", '"HIGH PERFORMANCE EFFORT"'), ("ROUTER_TIMING_OPTIMIZATION_LEVEL", "MAXIMUM"))
 
