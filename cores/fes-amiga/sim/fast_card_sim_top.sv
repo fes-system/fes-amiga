@@ -39,7 +39,8 @@ module fast_card_sim_top (
     fast_card_sdram #(.CLEAR(1'b0)) fast_memory (.start(ready), .cleared(memory_ready), .*);
     fast_card card (.clk, .fast_clk, .rst(rst || !memory_ready), .memory_ready, .phase0, .board_reset_in_n(reset_n), .board_reset_out(reset_out), .board_addr(addr),
         .board_beyond(beyond), .board_as_n(as_n), .board_rw(rw), .board_fc(), .board_siz(siz), .board_dout(dout), .board_din(din), .board_dsack_n(dsack_n),
-        .board_berr_n(berr_n), .board_ipl_n(ipl_n), .halted, .*);
+        .board_berr_n(berr_n), .board_ipl_n(ipl_n), .halted, .gfx_req(), .gfx_we(), .gfx_addr(), .gfx_size(), .gfx_wdata(), .gfx_ack(1'b0), .gfx_rdata('0), 
+        .*);
     for (genvar i = 0; i < 2; i++) begin : chip
         fes_sdram_chip #(.CHIP(i), .CLK_PS(11636), .T_INIT_PS(100000000), .T_REFI_PS(7800000), .POSTPONE_MAX(1), .EXPECT_EMRS(1)) model (
             .clk(!clk3), .cke(1'b1), .cs_n(cs_n[i]), .ras_n, .cas_n, .we_n, .ba, .a, .dqm, .dq_in(dq_o), .dq_in_oe(dq_oe),

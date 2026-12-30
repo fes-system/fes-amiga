@@ -60,7 +60,7 @@ enum { W_STATUS = 0x08, W_COMMAND = 0x0c, W_BASE = 0x10, W_BASE_HI = 0x14, W_SPA
 constexpr uint32_t BASE = 0x80000000, SPAN = 0x10000000, MiB = 1 << 20;
 constexpr uint32_t PICTURES = 10 * MiB, SLOT = 2 * MiB, STRIDE = 1600, SOUND = 0x1005000, SOUND_HEAD = SOUND + 0x10000,
                    FLOPPY = 24 * MiB, CD = 32 * MiB, PAGE = 128 * MiB, SECTOR = PAGE + 0x1000,
-                   SAVES = 48 * MiB;
+                   SAVES = 48 * MiB, GRAPHICS = 129 * MiB;
 
 // In the SDRAM, in bytes; amiga_board_pkg has the same in halfwords.
 constexpr uint32_t RAM = 0, ROM = 0x300000;
@@ -71,6 +71,7 @@ public:
     std::mt19937 random;
     const bool ntsc, a1200, fast;
     uint64_t clocks = 0;                      // of the machine
+    int own_pictures = 0;                     // the graphics board's
     int pictures = 0, sounds = 0, loud = 0;   // compared so far
     std::vector<uint8_t> hard_disk;           // the image behind the page
     int sectors_read = 0, sectors_written = 0;
@@ -161,7 +162,7 @@ private:
     uint64_t next_[3] = {0, 0, 0};            // the next edge of each clock, in ps
     uint8_t wait_[2] = {0, 0};
 
-    std::vector<uint8_t> memory_ = std::vector<uint8_t>(PAGE + 0x2000);
+    std::vector<uint8_t> memory_ = std::vector<uint8_t>(SPAN);
     uint32_t at_ = 0;                         // the burst that is coming in
     int beats_ = 0, stall_ = 0;
     std::deque<uint64_t> answers_;
@@ -271,9 +272,10 @@ private:
             if (!--beats_) answers_.push_back(clocks + 4 + random() % 40);
         }
         if (t.reset_n && t.win_read && !t.win_waitrequest) {
-            require(!beats_ && t.win_burstcount == 1 && t.win_address >= BASE &&
-                    t.win_address - BASE + 16 <= memory_.size(), "a read outside the window");
-            reads_.push_back({clocks + 5 + random() % 60, t.win_address - BASE});
+            require(!beats_ && t.win_burstcount && t.win_address >= BASE &&
+                    t.win_address - BASE + 16 * t.win_burstcount <= memory_.size(), "a read outside the window");
+            const uint64_t when = clocks + 5 + random() % 60;
+            for (int i = 0; i < t.win_burstcount; i++) reads_.push_back({when + i, t.win_address - BASE + 16 * i});
         }
         serve();
         t.machine_clk = 1; t.eval();
@@ -299,6 +301,12 @@ private:
         const int width = ntsc ? 752 : 736, height = ntsc ? 240 : 286, left = ntsc ? 212 : 214, top = ntsc ? 21 : 26;
         const uint32_t end = slot + SLOT, number = word(end - 64);
         const std::string name = "picture " + std::to_string(number);
+        if (word(end - 48) == 0x31445646) {                               // the graphics board's, which is elsewhere
+            require(number == last_picture_ + 1 && word(end - 16) == GRAPHICS + 0x100000 && word(end - 12) == 5120 &&
+                    word(end - 8) == (720 << 16 | 1280), name + " of the graphics board is wrong");
+            last_picture_ = number; own_pictures++;
+            return;
+        }
         require(last_picture_ == 0 || number == last_picture_ + 1, name + " follows " + std::to_string(last_picture_));
         last_picture_ = number;
         require(word(end - 60) == uint32_t(height << 16 | width), name + " has the wrong size");
@@ -380,6 +388,24 @@ std::vector<uint8_t> save_rom(int page, const uint8_t *bytes) {
                        0x60feu}) word(v);                                  // 2: bra.s  2b
     at = 0x100;
     for (uint32_t v : lines) { word(v >> 16); word(v & 0xffff); }
+    return rom;
+}
+
+// A program for the AmigaNext: it gives both Zorro III boards their addresses, 40000000 and 48000000, notes on the
+// second, the graphics board, what the boards said of themselves, reads that back and writes it again 256 bytes on, fills a
+// picture, copies the notes into it, shows it, waits for the blitter and leaves a mark at 200.
+std::vector<uint8_t> graphics_rom() {
+    static const uint16_t program[] = {0x0000, 0x4000, 0x00f8, 0x0008,       // stack and start
+        0x45f9, 0xff00, 0x0000, 0x142a, 0x0100, 0x357c, 0x4000, 0x0044, 0x1612, 0x182a, 0x0100, 0x1a2a, 0x0004, 0x1c2a,
+        0x0104, 0x357c, 0x4800, 0x0044, 0x41f9, 0x4800, 0x0000, 0x43f9, 0x4fff, 0x0000, 0x10c2, 0x10c3, 0x10c4, 0x10c5,
+        0x10c6, 0x20d1, 0x41f9, 0x4800, 0x0000, 0x2168, 0x0001, 0x0101, 0x237c, 0x0010, 0x0000, 0x0024, 0x237c, 0x0000,
+        0x1400, 0x002c, 0x237c, 0x02d0, 0x0500, 0x0030, 0x237c, 0x1122, 0x3300, 0x0034, 0x237c, 0x0000, 0x0001, 0x0038,
+        0x237c, 0x0000, 0x0000, 0x0020, 0x237c, 0x0010, 0xc850, 0x0024, 0x237c, 0x0001, 0x0042, 0x0030, 0x237c, 0x0000,
+        0x0002, 0x0038, 0x237c, 0x0010, 0x0000, 0x0008, 0x237c, 0x0000, 0x1400, 0x000c, 0x237c, 0x0000, 0x0001, 0x0004,
+        0x2029, 0x0010, 0x0800, 0x0000, 0x66f6, 0x217c, 0x600d, 0x600d, 0x0200, 0x60fe};
+    std::vector<uint8_t> rom(1 << 20, 0xff);
+    size_t at = 0;
+    for (uint16_t v : program) { rom[at++] = v >> 8; rom[at++] = v; }
     return rom;
 }
 
@@ -621,6 +647,28 @@ int main(int argc, char **argv) {
         b.ask(EXECUTION, 0, 0);
         for (int i = 0; (b.window(W_STATUS) & 6) != 6; i++) require(i < 1000, "the window doesn't drain");
         printf("The save memory came from the host and went back with a page changed\n");
+    }
+
+    if (next) {
+        b.ask(EXECUTION, 0, 0);
+        upload(graphics_rom());
+        std::fill_n(b.memory(GRAPHICS), 0x10000, 0);
+        b.restart();
+        b.ask(EXECUTION, 0, 1);
+        const uint8_t *g = b.memory(GRAPHICS), notes[9] = {0x2f, 0x8f, 0x3f, 0xaf, 0xdf, 0xfe, 0x50, 0x00, 0x01};
+        b.all_clocks = true;                                              // HDMI's sync brings the pictures
+        for (int i = 0; !b.own_pictures || memcmp(g + 0x200, "\x60\x0d\x60\x0d", 4); i++) {
+            require(i < 60, "the graphics board shows no picture"); b.run(frame / 4);
+        }
+        require(!memcmp(g, notes, 9) && !memcmp(g + 0x101, notes + 1, 4), "the graphics board's configuration or memory is wrong");
+        for (int i = 0; i < 1280 * 720 * 4; i += 4) {
+            const int x = i - (5120 * 10 + 80);
+            const uint8_t *want = x >= 0 && x < 0x42 * 4 ? g + x : reinterpret_cast<const uint8_t *>("\x11\x22\x33");
+            require(!memcmp(g + 0x100000 + i, want, 4), "the graphics board's picture is wrong at " + std::to_string(i));
+        }
+        b.ask(EXECUTION, 0, 0);
+        for (int i = 0; (b.window(W_STATUS) & 6) != 6; i++) require(i < 1000, "the window doesn't drain");
+        printf("The graphics board showed %d pictures of its own\n", b.own_pictures);
     }
 
     require(b.window(W_FAULT) == 0 && b.read(TRANSPORT_FAULT) == 0, "the shell reports a fault");

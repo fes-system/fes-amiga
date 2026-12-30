@@ -220,7 +220,7 @@ module a1200_sim_top
 `ifdef FAST_CARD
     fast_card #(.EXT_ROM(EXT_ROM)) card (.clk, .fast_clk(cpu_clk), .rst(held), .memory_ready(cleared), .phase0(phase[0]), .board_reset_in_n(reset_in_n), .board_reset_out(reset_out),
         .board_addr(addr[23:0]), .board_beyond(beyond), .board_as_n(as_n), .board_rw(rw), .board_fc(fc), .board_siz(siz), .board_dout(dout), .board_din(din),
-        .board_dsack_n(dsack_n), .board_berr_n(berr_n), .board_ipl_n(ipl_n), .halted(o_halted), .*);
+        .board_dsack_n(dsack_n), .board_berr_n(berr_n), .board_ipl_n(ipl_n), .halted(o_halted), .gfx_req(), .gfx_we(), .gfx_addr(), .gfx_size(), .gfx_wdata(), .gfx_ack(1'b0), .gfx_rdata('0), .*);
     assign {c_addr, c_as_n, c_rw, c_din, c_dout, c_fc} = {7'd0, beyond, addr[23:0], as_n, rw, din, dout, fc};
 `else
     a1230_card #(.FPU(FPU), .A4000(A4000)) card (.clk, .cpu_clk, .rst(held), .phase0(phase[0]), .board_reset_in_n(reset_in_n), .board_reset_out(reset_out),

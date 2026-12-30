@@ -56,5 +56,6 @@ module disks_top (
     amiga_disks disks (.*, .rst(!reset_n), .fenced({~writing, hard_fenced}),
         .busy({drive_req & drive_we, hard_busy}), .written({drive_ack & drive_we, hard_written}));
     amiga_disk_link link (.*, .rst(!reset_n));
-    amiga_window window (.*);
+    amiga_window window (.*, .gfx_address('0), .gfx_burstcount(7'd1), .gfx_read(1'b0), .gfx_write(1'b0), .gfx_writedata('0),
+        .gfx_byteenable('0), .gfx_waitrequest(), .gfx_readdatavalid(), .gfx_writeresponsevalid());
 endmodule

@@ -22,7 +22,7 @@ each:
 | `fes.amiga-cd32`, `fes.amiga-cd32-ntsc` | `cd32-pal`, `cd32-ntsc` | [CD32](../../../cores/fes-amiga/docs/cd32.md): an A1200 with Akiko and a CD drive, without disks, Kickstart 3.1 and its extended ROM |
 | `fes.amiga-4000`, `fes.amiga-4000-ntsc` | `a4000-pal`, `a4000-ntsc` | [A4000](../../../cores/fes-amiga/docs/a4000.md): a 28 MHz 68030 with a 68882, AGA chips, 2 MiB of chip RAM, 16 MiB of fast RAM and 48 on a Zorro III board, the A4000's Kickstart 3.0 or 3.1 |
 | `fes.amiga-4000-fast`, `fes.amiga-4000-fast-ntsc` | `a4000fast-pal`, `a4000fast-ntsc` | [A4000 with FES's fast 680x0](../../../cores/fes-amiga/docs/a4000-fast.md): the same with a 68040-compatible processor at 170 MHz and 128 KiB of second-level cache, without an FPU |
-| `fes.amiga-next` | `amiganext-pal` | [AmigaNext](../../../cores/fes-amiga/docs/amiganext.md): that A4000 with AROS's two ROMs. PAL only |
+| `fes.amiga-next` | `amiganext-pal` | [AmigaNext](../../../cores/fes-amiga/docs/amiganext.md): that A4000 with AROS's two ROMs and a graphics board. PAL only |
 
 ## What is here
 
@@ -37,8 +37,9 @@ each:
 | `amiga_disks.sv` | The host's Disk operations: what is in each drive |
 | `amiga_disk_link.sv` | The disks' data between the machine and the host's memory |
 | `amiga_cd_unit.sv`, `amiga_cd_link.sv` | The same two for a CD32's disc |
-| `amiga_window.sv` | Picture, sound and disks on the one way into the host's memory |
+| `amiga_window.sv` | Picture, sound, disks and the AmigaNext's graphics board on the one way into the host's memory |
 | `amiga_picture.sv` | The visible part of the picture, as RGB565 for FES's capture |
+| `amiga_screen.sv` | The AmigaNext's choice of picture: the Amiga's frames or its graphics board's, which stay where they are |
 | `amiga_input.sv` | Keyboard, mouse and two pads on the A500's connectors |
 | `model_clocks.py`, `machine_pll_*.ip` | The clocks of each model |
 | `build.py`, `signoff_bases.py`, `amiga-clocks.sdc` | The Quartus project on FES's shared builder |
@@ -151,14 +152,14 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `a4000-ntsc` | Passed, with the FPU and 16 and 48 MiB of fast RAM | Workbench 3.1 from hard disk, one floppy game |
 | `a4000fast-pal` | Passed, with the FPU | Workbench 3.1 from hard disk, two floppy games, a WHDLoad game, benchmarks and demos that use the FPU |
 | `a4000fast-ntsc` | Passed, with the FPU | Workbench 3.1 from hard disk, one floppy game, a demo that uses the FPU |
-| `amiganext-pal` | Passed, with the FPU | AROS from hard disk, with its desktop, mouse, keyboard and shell |
+| `amiganext-pal` | Passed, with the FPU | AROS from hard disk, with its desktop at 1280 x 720 on the graphics board, mouse, keyboard and shell |
 
 [Real software on a DE25-Nano](../../../cores/fes-amiga/docs/tested-software.md) lists every title,
 how far it was played, what failed and which build ran. Those builds have the 68000 and the 68EC020 from
 fes. Three fixes that came out of the tests are in all models' RTL since 51cfe14, and every model
 has run a build with them.
 
-Pictures and sound were checked in the stream that the host sends over the network.
+Pictures and sound were checked in the stream that the host sends over the network, the AmigaNext's desktop on HDMI as well.
 
 The whole design takes this much of the device's 46,800 ALMs:
 
@@ -172,7 +173,7 @@ The whole design takes this much of the device's 46,800 ALMs:
 | `cd32-pal` | 18,957 | eddb1c3 |
 | `a4000-pal`, `a4000-ntsc` | 27,984 and 28,045 | c388d6d |
 | `a4000fast-pal`, `a4000fast-ntsc` | 32,802 and 32,700 | 42727c1 |
-| `amiganext-pal` | 32,569 | 2a41bce |
+| `amiganext-pal` | 35,004 | 8f9c881 |
 
 ## Run
 
@@ -201,14 +202,14 @@ CD32 also gets a save memory from the host, and a small program changes a page o
 
 ## Open
 
-- **Not tried on a board.** Picture and sound on a screen at the HDMI connector, and any game for
+- **Not tried on a board.** Picture and sound at the HDMI connector, except the AmigaNext's desktop, and any game for
   longer than about a minute.
 - **The end of a hard disk.** On an A600, A1200 or A4000 the last sectors of an image whose size is not a whole
   number of 516,096 bytes can't be read until [fes PR 1490](https://github.com/fes-system/fes/pull/1490)
   is in the host's software.
 - **The 68030's clock.** Without the FPU it has 0.70 ns to spare in PAL and 0.62 ns in NTSC, with it
   0.63 and 0.47 ns, and in the A4000 0.65 and 0.61 ns. The FPU isn't what limits it. That changes from fit to fit: an earlier one had 0.003 ns.
-- **The fast 680x0's clock.** It has 0.10 ns to spare in PAL and 0.39 ns in NTSC; which of the two is tighter changes from fit to fit. The AmigaNext has 0.22 ns.
+- **The fast 680x0's clock.** It has 0.10 ns to spare in PAL and 0.39 ns in NTSC; which of the two is tighter changes from fit to fit. The AmigaNext has 0.23 ns.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,
