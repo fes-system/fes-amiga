@@ -66,7 +66,7 @@ static u16 card;                                    // or with a 68030: the A120
 static u16 fes_cpu;                                 // the card has FES's fast 680x0 instead
 static u16 a4000;
 static u16 fpu_found;                               // and its FPU: 1, or 2 if that gets something wrong
-extern u32 fpu(void);
+extern u32 fpu(void), fpu040(void);
 
 // The compiler calls these for arrays and structures.
 void *memset(void *to, int c, u32 n) { for (u8 *p = to; n--;) *p++ = c; return to; }
@@ -478,7 +478,7 @@ static void find_card(void) {
     cache(0);
     fes_cpu = bits == (FAST_DATA | FAST_CODE);
     card |= fes_cpu;
-    fpu_found = card ? fpu() : 0;
+    fpu_found = fes_cpu ? fpu040() : card ? fpu() : 0;
 }
 
 // 16 times 40000 rounds of two clocks, at six times the chips' clock, are 5333 E cycles. The calls, with their
@@ -501,7 +501,7 @@ static u16 test_processor(void) {
         const u16 expected = fes_cpu ? FAST_ROUNDS : card ? 5994 : 3006, fast = near(took, expected, fes_cpu ? 32 : card ? 16 : 8);
         if (!fast) { add_dec(took); add(" E, not "); add_dec(expected); }
         else if (fpu_found == 2) { add("the FPU is wrong"); return FAILED; }
-        else if (fes_cpu) add(ntsc ? "171.9 MHz" : "170.2 MHz");
+        else if (fes_cpu) { add(ntsc ? "171.9 MHz" : "170.2 MHz"); if (fpu_found) add(" and FPU"); }
         else if (card) { add(ntsc ? "28.65 MHz" : "28.37 MHz"); if (fpu_found) add(" and 68882"); } else add(ntsc ? "14.32 MHz" : "14.19 MHz");
         return fast;
     }
@@ -1163,7 +1163,7 @@ int main(void) {
     configure_boards();
 
     show(1, 0, WHITE, akiko ? "Amiga CD32 with a 68EC020 and the AGA chip set" :
-                            fes_cpu ? "Amiga 4000 with the fast 680x0 and the AGA chip set" :
+                            fes_cpu ? "Amiga 4000 with the fast 680x0 and its FPU, and the AGA chip set" :
                             a4000 ? "Amiga 4000 with a 68030, an FPU and the AGA chip set" :
                             fpu_found ? "Amiga 1200 with a 68030 and FPU card and the AGA chip set" :
                             card ? "Amiga 1200 with a 68030 card and the AGA chip set" :
