@@ -90,7 +90,7 @@ What the photographs settled, and for `hwstop` and `single` the emulator:
 | --- | --- | --- |
 | Bitplane fetches | DDFSTRT and DDFSTOP work a latch that the end of a line leaves alone. If both match at once while it is set, a fetch that runs ends, and otherwise one begins | `hwstop1` to `hwstop8`, `single1` to `single5`, `reenable1` |
 | Bitplane DMA switched on in mid-line | The fetch begins in an even slot. If the Copper switched it on, its first slot fetches nothing, which costs plane 4 a word in high resolution | `bplen3`, `bploncop1`, `bploncpu1`, `bplon1h` to `bplon4h` |
-| A line without bitplane DMA | It leaves its fixed stop behind, so the next fetch that is switched on in mid-line ends after two units | `onoff1` |
+| A line without bitplane DMA | It leaves its fixed stop behind, so the next fetch that is switched on in mid-line ends after two units. One that starts at DDFSTRT with its DMA on doesn't: a guess, but AROS needs it | `onoff1` |
 | VPOSW | Any write to it makes the line a short one, whatever bit 7 says | `ntsc1`, `ntsc2`, `ntsc5` |
 | Reading a register that nobody drives | An A500+ returns the last word that was on the bus | `rdram` |
 | The border's edge with BRDRBLNK | Two high-resolution pixels to the left of what a Copper write of the same slot does | `brdcop` |

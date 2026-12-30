@@ -921,6 +921,21 @@ static void ecs_chips() {
     CHECK(left == 2 * 0x91 + 4 && wide == 2 * (0x131 - 0x91), "the window is %d wide from %d", wide, left);
     CHECK(green == 0, "BRDRBLNK leaves %d pixels", green);
 
+    // Lines whose DDFSTRT and DDFSTOP are 0, as AROS has them above its screen, leave nothing behind: the first line
+    // of the picture is as long as the others. Only its bits are 1 here.
+    std::fill(a.ram() + 0x4000, a.ram() + 0x8000, 0);
+    std::fill(a.ram() + 0x4000, a.ram() + 0x4014, 0xffff);
+    const uint16_t empty[] = {
+        DIWSTRT, 0x0181, DIWSTOP, 0x0281, DIWHIGH, 0, DDFSTRT, 0, DDFSTOP, 0, BPLCON0, 0x0201, BPLCON1, 0, BPLCON3, 0,
+        BPL1MOD, 0, COLOR, 0, COLOR + 2, 0xf00, 0x5e19, 0xfffe, DIWSTRT, 0x6081, BPLCON0, 0x1201, DIWSTOP, 0xa0c1,
+        DDFSTRT, 0x38, DDFSTOP, 0xd0, BPL1PT, 0, BPL1PT + 2, 0x8000, DIWHIGH, 0x2000, 0xffff, 0xfffe};
+    copper_list(empty, sizeof empty / 2);
+    for (int y = 0x60; y < 0x63; y++) {
+        int ones = 0;
+        for (int x = 0; x < Amiga::WIDTH; x++) ones += a.last_frame[y * Amiga::WIDTH + x] == 0xf00;
+        CHECK(ones == (y == 0x60 ? 640 : 0), "after empty lines, line %02x shows %d pixels of the first", y, ones);
+    }
+
     // KILLEHB: six planes of ones are colour 31, and not at half its brightness.
     uint16_t bright[] = {BPL1PT, 0, BPL1PT + 2, 0x8000, BPL1PT + 4, 0, BPL1PT + 6, 0x8000, BPL1PT + 8, 0, BPL1PT + 10, 0x8000,
         BPL1PT + 12, 0, BPL1PT + 14, 0x8000, BPL1PT + 16, 0, BPL1PT + 18, 0x8000, BPL1PT + 20, 0, BPL1PT + 22, 0x8000,
