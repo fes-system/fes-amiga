@@ -202,7 +202,7 @@ CD32 also gets a save memory from the host, and a small program changes a page o
 
 ## Open
 
-- **Not tried on a board.** Picture and sound on a screen at the HDMI connector, and any game for
+- **Not tried on a board.** Picture and sound at the HDMI connector, except the AmigaNext's desktop, and any game for
   longer than about a minute.
 - **The end of a hard disk.** On an A600, A1200 or A4000 the last sectors of an image whose size is not a whole
   number of 516,096 bytes can't be read until [fes PR 1490](https://github.com/fes-system/fes/pull/1490)
