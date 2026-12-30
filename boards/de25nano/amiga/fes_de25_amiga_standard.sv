@@ -375,8 +375,8 @@ module fes_de25_amiga_standard #(
         .LINE_BEAT_BITS(7), .META_BITS(2), .FORMAT_MAGIC(32'h36355646)
     ) raw_capture (
         .clk(machine_clk), .reset(p0_reset), .line_we, .line_y, .line_beat, .line_data, .frame_done,
-        .frame_width, .frame_height, .frame_beats, .frame_meta(2'b00), .frame_interlaced(1'b0), .frame_field(1'b0),
-        .active_meta(), .pal_beat(),
+        .frame_width, .frame_height, .frame_beats, .frame_interlaced(1'b0), .frame_field(1'b0),
+        .frame_meta(2'b00), .active_meta(), .pal_beat(),
         .pal_data(128'd0), .beacon_valid, .beacon_word({beacon_frame, beacon_line}), .clocks,
         .avm_address(raw_address), .avm_burstcount(raw_burstcount), .avm_write(raw_write),
         .avm_writedata(raw_writedata), .avm_byteenable(raw_byteenable), .avm_waitrequest(raw_waitrequest));

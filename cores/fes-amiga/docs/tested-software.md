@@ -230,8 +230,8 @@ corrected after a first run on a board ([PR 43](https://github.com/fes-system/fe
 
 ## The Amiga 4000 with FES's fast 680x0
 
-On 29 December 2026, tested the same way. The final packages, F3 and F4, ran the diagnostic, Workbench and Lemmings;
-the other software ran on the build before and was not repeated.
+On 29 and 30 December 2026, tested the same way. F5 and F6 are the first packages with the FPU. The games on
+floppy ran on F1 and F2 and were not repeated.
 
 | Key | Core | Commit | Package |
 | --- | --- | --- | --- |
@@ -239,16 +239,24 @@ the other software ran on the build before and was not repeated.
 | F2 | `fes.amiga-4000-fast-ntsc` | 4ff9cd9 | `a9d8dca45958af86` |
 | F3 | `fes.amiga-4000-fast` | 2a14d61 | `60467501fc4c5d28` |
 | F4 | `fes.amiga-4000-fast-ntsc` | 2a14d61 | `acf03f320bbdf530` |
+| F5 | `fes.amiga-4000-fast` | 42727c1, with the FPU | `3424e9df80a1fa16` |
+| F6 | `fes.amiga-4000-fast-ntsc` | 42727c1, with the FPU | `5f2f1cadba0c50d7` |
 
-The disks for Workbench, SysInfo and Lemmings had Commodore's `68040.library`, which turns on the MMU and the copyback cache.
+The disks for Workbench, SysInfo, AIBB, the demos and Lemmings had Commodore's `68040.library`, which turns on the MMU and the copyback cache.
 
 | Software | Medium | PAL | NTSC |
 | --- | --- | --- | --- |
-| Workbench 3.1 on Kickstart 3.1 | Hard disk | Desktop after a cold start and a warm reset; `CPU` reports a 68040 with copyback (F3) | The same (F4) |
-| SysInfo | Hard disk | 160,631 Dhrystones, 167.67 MIPS, 8.80 times its A4000/040; without the library 112,311 and 117.23 (F1, and the build before it) | |
+| Workbench 3.1 on Kickstart 3.1 | Hard disk | Desktop after a cold start and a warm reset; `CPU` reports a 68040 with copyback (F3), and its FPU (F5) | The same (F4, F6) |
+| SysInfo | Hard disk | 160,631 Dhrystones, 167.67 MIPS, 8.80 times its A4000/040; without the library 112,311 and 117.23 (F1, and the build before it). With the FPU also 29.52 MFLOPS (F5) | |
 | The Chaos Engine | Floppy | Played for at least 7 s with the joystick, sound 14,893 (F1) | Played about 24 s, sound 12,928 (F2) |
 | Gloom Deluxe | Floppy, a copy without an added intro | Played about 66 s with the joystick, sound 13,780 (F1) | |
-| Lemmings | Hard disk with WHDLoad | Finished level 1 with the mouse, sound 13,819 (F3) | |
+| AIBB 6.5 | Hard disk | Its seven FPU tests finish with FPU code (F5): Flops 11.39 MFLOPS, Savage 0.88 s, TranTest 1.12 s, FTrace 0.81 s, CplxTest 0.18 s, BeachBall 1.03 s, FMatrix 0.14 s | |
+| Little Nell, a demo by The Black Lotus that needs an FPU | Hard disk | Two minutes watched, pictures clean, sound 8,349 (F5) | |
+| Magia, a demo by The Black Lotus that needs an FPU | Hard disk | Two minutes watched, pictures clean, sound 32,744 (F5) | The same, sound 31,630 (F6) |
+| Lemmings | Hard disk with WHDLoad | Finished level 1 with the mouse, sound 13,819 (F3); played level 1 (F5) | |
+
+A 68040 has no sine or logarithm in hardware; `68040.library` calculates them. That is why Savage, which does little else,
+is hardly faster than on the 28 MHz A1200 with a 68882 (0.93 s). AIBB and SysInfo show wrong clock rates for this processor.
 
 The disk of Gloom Deluxe starts with an intro, `DLM`, that somebody added. It stops with error 80000008 before the game.
 The cause is not known. Older builds failed in ways that the simulation had not shown: Workbench crashed from
