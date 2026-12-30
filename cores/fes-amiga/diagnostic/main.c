@@ -63,6 +63,7 @@ enum { WHITE = 1, GREEN, RED };
 
 static u16 ntsc, ecs, aga;                          // ecs: Agnus is ECS or later; aga: an A1200, CD32 or A4000, with a 68EC020
 static u16 card;                                    // or with a 68030: the A1200's card, or an A4000
+static u16 fes_cpu;                                 // the card has FES's fast 680x0 instead
 static u16 a4000;
 static u16 fpu_found;                               // and its FPU: 1, or 2 if that gets something wrong
 extern u32 fpu(void);
@@ -418,21 +419,31 @@ enum { NO_ANSWER = 0, NEVER = 1, COLD = 2, RAMSEY = 3, RAMSEY_VERSION = 0x43 };
 enum { NOWHERE = 0x10000000 };                      // no board gets this address from us
 
 // What becomes of a cycle that nobody answers: it ends after 9 us, or in a bus error after 250 ms.
+// Reading the clock varies by some E, so 100 of the short ones are timed, and 100 reads of
+// the empty ROM socket, which answers at once, are taken off.
+static u32 hundred(u32 address) {
+    const u32 t = now();
+    for (u16 i = 0; i < 100; i++) lost(address);
+    return since(t);
+}
 static u16 test_gary(void) {
     irq_off();
+    REG(DMACON) = BITPLANES | COPPER | SPRITES;     // the processor would wait for them
     GARY(COLD) = 0; GARY(NEVER) = 0; GARY(RAMSEY) = 0x5a;
     u16 ok = !(GARY(COLD) & 0x80) && !(GARY(NEVER) & 0x80) && GARY(RAMSEY) == 0x5a;
     GARY(RAMSEY) = 0x08;
     GARY(NO_ANSWER) = 0x80;
-    u32 t = now();
+    const u32 t = now();
     const u32 slow = lost(NOWHERE), error = since(t);
     ok &= GARY(NO_ANSWER) >> 7;
     GARY(NO_ANSWER) = 0;
-    t = now();
-    const u32 quick = lost(NOWHERE), answer = since(t);
+    const u32 quick = lost(NOWHERE), answer = hundred(NOWHERE) - hundred(0xf00000);
     irq_on();
-    add_dec(answer); add(" and "); add_dec(error); add(" E");
-    return ok && quick == 0xff && slow == 0x100 && near(answer, 8, 4) && near(error, ntsc ? 178977 : 177345, 16);
+    wait_frame();
+    REG(COPJMP1) = 0; REG(DMACON) = SET | BITPLANES | COPPER | SPRITES;
+    add_dec(answer); add(", "); add_dec(error); add(" E");
+    // The clock may be 0.04 % off, as a DE25-Nano's is in NTSC, and the times are no closer than that.
+    return ok && quick == 0xff && slow == 0x100 && near(answer, 638, 30) && near(error, ntsc ? 178977 : 177345, 200);
 }
 
 static u16 test_slow_ram(void) {
@@ -452,20 +463,33 @@ static u16 test_slow_ram(void) {
 static void cache(u32 on) { asm volatile("move.l %0,%%d0\n\t.word 0x4e7b,0x0002" : : "g"(on) : "d0"); }
 // Only a 68030 has a data cache, with bursts: its bits stay set.
 enum { CODE = 1, DATA = 0x1100, CLEAR_DATA = 0x0800 };
+// The fast 680x0 has a 68040's two bits. What is in its data cache goes to memory before that is off.
+#define FAST_DATA 0x80000000
+#define FAST_CODE 0x00008000
+static void push_cache(void) { asm volatile(".word 0xf4f8" : : : "memory"); }          // cpusha bc
 static void find_card(void) {
     u32 bits;
     cache(DATA);
     asm volatile(".word 0x4e7a,0x0002\n\tmove.l %%d0,%0" : "=d"(bits) : : "d0");
     cache(CLEAR_DATA);
     card = bits == DATA;
+    cache(FAST_DATA | FAST_CODE);
+    asm volatile(".word 0x4e7a,0x0002\n\tmove.l %%d0,%0" : "=d"(bits) : : "d0");
+    cache(0);
+    fes_cpu = bits == (FAST_DATA | FAST_CODE);
+    card |= fes_cpu;
     fpu_found = card ? fpu() : 0;
 }
 
+// 16 times 40000 rounds of two clocks, at six times the chips' clock, are 5333 E cycles. The calls, with their
+// stack in chip RAM, add 10 to 50.
+enum { FAST_ROUNDS = 5363 };
+static u32 spin_15_times(u32 rounds) { const u32 t = now(); for (u16 i = 0; i < 15; i++) spin(rounds); return t; }
 static u16 test_processor(void) {
     irq_off();
     REG(DMACON) = BITPLANES | COPPER;               // where both are busy, reading the clock waits for them
-    if (aga) cache(CODE);
-    const u32 rounds = card ? 39999 : 9999, t = now();
+    if (aga) cache(fes_cpu ? FAST_CODE : CODE);
+    const u32 rounds = card ? 39999 : 9999, t = fes_cpu ? spin_15_times(rounds) : now();
     spin(rounds);                                   // 10000 rounds of ten clocks, and the call
     if (aga) cache(0);                              // as it was when the lag was measured
     const u32 took = since(t);
@@ -474,9 +498,10 @@ static u16 test_processor(void) {
     REG(COPJMP1) = 0; REG(DMACON) = SET | BITPLANES | COPPER;
     if (aga) {                                      // six clocks from the cache, twice as many clocks to an E cycle
         // The card needs half the time, so it gets four times the rounds: reading the clock varies by some E.
-        const u16 expected = card ? 5994 : 3006, fast = near(took, expected, card ? 16 : 8);
+        const u16 expected = fes_cpu ? FAST_ROUNDS : card ? 5994 : 3006, fast = near(took, expected, fes_cpu ? 32 : card ? 16 : 8);
         if (!fast) { add_dec(took); add(" E, not "); add_dec(expected); }
         else if (fpu_found == 2) { add("the FPU is wrong"); return FAILED; }
+        else if (fes_cpu) add(ntsc ? "171.9 MHz" : "170.2 MHz");
         else if (card) { add(ntsc ? "28.65 MHz" : "28.37 MHz"); if (fpu_found) add(" and 68882"); } else add(ntsc ? "14.32 MHz" : "14.19 MHz");
         return fast;
     }
@@ -870,7 +895,9 @@ static u16 test_serial(void) {
     add("115200 baud");
     // 496 E and the moments between characters. A 68030 leaves nearly none, and its two readings of the
     // time can be a few E closer together than lag says.
-    if (!near(took, 507, 17)) { begin(); add_dec(took); add(" E, not 507"); return FAILED; }
+    // The fast 680x0 leaves none, and is through before its first reading would be.
+    const u16 expected = fes_cpu ? 495 : 507;
+    if (!near(took, expected, 17)) { begin(); add_dec(took); add(" E, not "); add_dec(expected); return FAILED; }
     return PASSED;
 }
 
@@ -965,9 +992,14 @@ static u32 check_fast_ram(u32 fast_ram, u16 size) {
     m[0] = 0x12345678; ((volatile u8 *)m)[1] = 0xab; ((volatile u8 *)m)[2] = 0xcd;
     if (m[0] != 0x12abcd78) bad = fast_ram;
     if (card) {                                     // again in lines of 16 bytes
-        cache(DATA);
+        cache(fes_cpu ? FAST_DATA : DATA);
         for (u32 i = 1; i < 0x800; i++) if (m[i] != i * 0x01020305) bad = fast_ram + 4 * i;
+        if (fes_cpu) push_cache();
         cache(CLEAR_DATA);
+        if (fes_cpu) {                               // past its second-level cache of 128 KB, and back
+            for (u32 i = 0; i < 0x20000; i++) m[i] = i * 0x01020305;
+            for (u32 i = 0; i < 0x20000; i++) if (m[i] != i * 0x01020305) bad = fast_ram + 4 * i;
+        }
     }
     return bad;
 }
@@ -1127,9 +1159,11 @@ int main(void) {
     akiko = aga && AKIKO_ID == 0xcafe;
     if (gayle || akiko || a4000) draw_letters();
     if (aga) find_card();
+    if (fes_cpu) measure_lags();                    // again: now its second-level cache has the code
     configure_boards();
 
     show(1, 0, WHITE, akiko ? "Amiga CD32 with a 68EC020 and the AGA chip set" :
+                            fes_cpu ? "Amiga 4000 with the fast 680x0 and the AGA chip set" :
                             a4000 ? "Amiga 4000 with a 68030, an FPU and the AGA chip set" :
                             fpu_found ? "Amiga 1200 with a 68030 and FPU card and the AGA chip set" :
                             card ? "Amiga 1200 with a 68030 card and the AGA chip set" :
@@ -1144,7 +1178,7 @@ int main(void) {
             static const char *const words[3] = {"FAIL", "OK  ", "-   "};
             const u16 x = (i < 16 ? i < 8 : !(i & 1)) ? 1 : 41, y = i < 16 ? 2 + (i & 7) : 10 + (i - 16) / 2;
             const char *const name = a4000 && tests[i].run == test_slow_ram ? "Fat Gary" :
-                                     aga && tests[i].run == test_processor ? card ? "68030" : "68EC020" : tests[i].name;
+                                     aga && tests[i].run == test_processor ? fes_cpu ? "680x0" : card ? "68030" : "68EC020" : tests[i].name;
             show(x, y, WHITE, name); show(x + 34, y, WHITE, "... ");
             begin();
             const u16 result = tests[i].run();

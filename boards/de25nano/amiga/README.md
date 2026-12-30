@@ -5,7 +5,7 @@ the DE25-Nano behind the same shell as FES's other computers there: the board
 recipe's computer mailbox, the Kickstart uploaded at launch, the machine in
 the board's SDRAM, and pictures and sound handed to the host's CPU.
 
-Every machine but the A4000 has been through Quartus and has run on a board:
+Every machine has been through Quartus and has run on a board:
 [What has run on a board](#what-has-run-on-a-board). What is left is under [Open](#open).
 
 PAL and NTSC run on different clocks, so each machine is two cores with a bitstream
@@ -21,6 +21,7 @@ each:
 | `fes.amiga-1200-030-fpu`, `fes.amiga-1200-030-fpu-ntsc` | `a1230fpu-pal`, `a1230fpu-ntsc` | The same with a 68882 FPU beside the 68030 |
 | `fes.amiga-cd32`, `fes.amiga-cd32-ntsc` | `cd32-pal`, `cd32-ntsc` | [CD32](../../../cores/fes-amiga/docs/cd32.md): an A1200 with Akiko and a CD drive, without disks, Kickstart 3.1 and its extended ROM |
 | `fes.amiga-4000`, `fes.amiga-4000-ntsc` | `a4000-pal`, `a4000-ntsc` | [A4000](../../../cores/fes-amiga/docs/a4000.md): a 28 MHz 68030 with a 68882, AGA chips, 2 MiB of chip RAM, 16 MiB of fast RAM and 48 on a Zorro III board, the A4000's Kickstart 3.0 or 3.1 |
+| `fes.amiga-4000-fast`, `fes.amiga-4000-fast-ntsc` | `a4000fast-pal`, `a4000fast-ntsc` | [A4000 with FES's fast 680x0](../../../cores/fes-amiga/docs/a4000-fast.md): the same with a 68040-compatible processor at 170 MHz and 128 KiB of second-level cache, without an FPU |
 
 ## What is here
 
@@ -29,7 +30,7 @@ each:
 | `fes_de25_amiga_standard.sv` | The component for Platform Designer: clocks, host window, HDMI scanout. Follows the Atari ST's |
 | `fes_amiga_core.sv` | The machine, its processor and everything below, on the machine clock |
 | `amiga_sdram.sv`, `a1200_sdram.sv` | The machine's memories in one SDRAM chip; the A1200's at three times the clock |
-| `a1230_sdram.sv` | The 68030 card's fast RAM in the other SDRAM chip |
+| `a1230_sdram.sv`, `fast_card_sdram.sv` | The processor cards' fast RAM in the other SDRAM chip: the 68030's and the fast 680x0's |
 | `amiga_memory_clear.sv` | Zeros for the RAM before the machine starts |
 | `amiga_firmware.sv` | The Kickstart on its way into the first chip |
 | `amiga_disks.sv` | The host's Disk operations: what is in each drive |
@@ -124,8 +125,8 @@ save memory for each game and disc, where a real CD32 has one for all.
 
 ## What has run on a board
 
-As of 28 December 2026. A package is only built if it meets timing at every corner and passes
-FES's sign-off, and every model but the A4000 has had one. "Diagnostic" is the
+As of 29 December 2026. A package is only built if it meets timing at every corner and passes
+FES's sign-off, and every model has had one. "Diagnostic" is the
 [open ROM](../../../cores/fes-amiga/README.md#tests) reporting "Every test passed" on a
 DE25-Nano. A result belongs to the build that ran, so a later change to the RTL has to earn it again.
 
@@ -145,7 +146,10 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `a1230fpu-ntsc` | Passed, with the FPU and all 64 MiB of fast RAM | Workbench 3.1 from hard disk, one floppy game |
 | `cd32-pal` | Passed | Seven discs with the pad or the mouse, CD music, and a high score kept in the save memory |
 | `cd32-ntsc` | Not noted | The start screen, four discs and a high score kept in the save memory |
-| `a4000-pal`, `a4000-ntsc` | Not yet | None |
+| `a4000-pal` | Passed, with the FPU and 16 and 48 MiB of fast RAM | Kickstart 3.0 and 3.1, Workbench 3.1 from hard disk and floppy, three floppy games, a WHDLoad game |
+| `a4000-ntsc` | Passed, with the FPU and 16 and 48 MiB of fast RAM | Workbench 3.1 from hard disk, one floppy game |
+| `a4000fast-pal` | Passed | Workbench 3.1 from hard disk, two floppy games, a WHDLoad game |
+| `a4000fast-ntsc` | Passed | Workbench 3.1 from hard disk, one floppy game |
 
 [Real software on a DE25-Nano](../../../cores/fes-amiga/docs/tested-software.md) lists every title,
 how far it was played, what failed and which build ran. Those builds have the 68000 and the 68EC020 from
@@ -164,6 +168,8 @@ The whole design takes this much of the device's 46,800 ALMs:
 | `a1230-pal`, `a1230-ntsc` | 22,057 and 22,031 | 989dc92 |
 | `a1230fpu-pal`, `a1230fpu-ntsc` | 27,826 and 27,831 | e80c6e8 |
 | `cd32-pal` | 18,957 | eddb1c3 |
+| `a4000-pal`, `a4000-ntsc` | 27,984 and 28,045 | c388d6d |
+| `a4000fast-pal`, `a4000fast-ntsc` | 28,645 and 28,381 | 2a14d61 |
 
 ## Run
 
@@ -192,14 +198,14 @@ CD32 also gets a save memory from the host, and a small program changes a page o
 
 ## Open
 
-- **The A4000** has not been built or run on a board.
 - **Not tried on a board.** Picture and sound on a screen at the HDMI connector, and any game for
   longer than about a minute.
 - **The end of a hard disk.** On an A600, A1200 or A4000 the last sectors of an image whose size is not a whole
   number of 516,096 bytes can't be read until [fes PR 1490](https://github.com/fes-system/fes/pull/1490)
   is in the host's software.
 - **The 68030's clock.** Without the FPU it has 0.70 ns to spare in PAL and 0.62 ns in NTSC, with it
-  0.63 and 0.47 ns, and the FPU isn't what limits it. That changes from fit to fit: an earlier one had 0.003 ns.
+  0.63 and 0.47 ns, and in the A4000 0.65 and 0.61 ns. The FPU isn't what limits it. That changes from fit to fit: an earlier one had 0.003 ns.
+- **The fast 680x0's clock.** It has 0.39 ns to spare in PAL and 0.21 ns in NTSC. Earlier fits had as little as 0.17 ns.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,

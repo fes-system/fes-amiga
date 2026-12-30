@@ -8,7 +8,7 @@ module board_top
 (
     input  logic         clk_sys, machine_clk, pixel_clk, reset_n,
     input  logic         mem_clk,                  // the A1200's: three times machine_clk
-    input  logic         cpu_clk,                  // the 68030 card's: twice machine_clk
+    input  logic         cpu_clk,                  // the processor card's: twice machine_clk, or six times
     // The two register blocks on the host's bus.
     input  logic [4:0]   computer_address,
     input  logic         computer_read, computer_write,

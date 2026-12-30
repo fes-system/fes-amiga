@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -81,10 +82,17 @@ int main(int argc, char** argv) {
     t.key_code = 0; t.joy0_n = t.joy1_n = 15; t.fire0_n = t.fire1_n = 3; t.rst = 1; t.clk = 0;
 #ifdef A1200_CARD
     // The clocks of one PLL: a clk in twelfths, of which clk3 rises at 0, 4 and 8 and cpu_clk at 0 and 6.
-    auto fall = [&] {
+    std::function<void()> fall_of_all, &fall = fall_of_all;
+    fall_of_all = [&] {
         t.clk3 = 0; t.eval(); t.clk3 = 1; t.cpu_clk = 0; t.eval(); t.clk3 = 0; t.cpu_clk = 1; t.clk = 0; t.eval(); t.clk3 = 1; t.eval();
         t.clk3 = 0; t.cpu_clk = 0; t.eval();
     };
+#ifdef FAST_CARD
+    // Here cpu_clk rises at 0, 2, 4, 6, 8 and 10.
+    fall_of_all = [&] {
+        for (int i = 1; i < 12; i++) { t.cpu_clk = !(i & 1); if (i == 2 || i == 6 || i == 10) t.clk3 = 0; if (i == 4 || i == 8) t.clk3 = 1; if (i == 6) t.clk = 0; t.eval(); }
+    };
+#endif
     auto rise = [&] { t.clk = t.clk3 = t.cpu_clk = 1; t.eval(); };
     t.clk3 = t.cpu_clk = 0;
     uint32_t before[2] = {};                                 // what the chips saw before the reset does not count

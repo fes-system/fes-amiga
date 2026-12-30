@@ -6,7 +6,7 @@ The Amiga's clock crossings are in FES's shared modules: the capture window's co
 that were reviewed for the Atari ST (atari-st/signoff_bases.py), which has the same modules under the
 same constraints. The first fits of the A500 and the A1200 (PAL, 5cabfe0, seed 1) match them.
 
-The last two bases are the Amiga's own: advisories about registers in its core.
+The last four bases are the Amiga's own: advisories about registers in its core.
 
 Each basis names its rows, the amiga-clocks.sdc and clocks_min.sdc lines that bound them, and the
 synchroniser or handshake that qualifies them.
@@ -121,6 +121,7 @@ MIN_SCANOUT_FRAME_STATUS = (
     'net, data, skew and max delay to 9.500 ns.')
 
 CORE = E + re.escape('core|')
+FAST_CPU = CORE + r'a1200\.fast\.card\|cpu\|[^\s;]+'
 COPY = r'(?:~DUPLICATE|~_Duplicate(?:_?\d+)?)?'   # a fitter's copy is the same register
 TENSION = ('Placement advisory: a register with thousands of timing endpoints, spread over the core. '
            'phase_q is the counter that divides the machine clock into the eight steps of a colour clock '
@@ -130,6 +131,17 @@ TENSION = ('Placement advisory: a register with thousands of timing endpoints, s
            'their endpoints. The gate requires separately that every clock meets setup, hold, recovery and '
            'removal at every corner; in the first fits the machine clock kept 4.1 ns (A500) and 5.1 ns '
            '(A1200) of setup.')
+FAST_TENSION = ('Placement advisory: registers of the fast 680x0 (fes-common/rtl/fast68k) with thousands of timing '
+                'endpoints. They decide whether an instruction ends or waits (w.v, w.u.st, w.u.probe and w_x in '
+                "fast68k.sv, the data cache's state in fast68k_mem.sv), and so whether every stage before it moves on. "
+                'Which of them get a row, and under which name of a copy, changes from fit to fit, so the basis names '
+                'the processor and no more, as the one for pcp5\'s does. All its registers and their endpoints are on '
+                'the processor clock. The gate requires separately that every clock meets setup, hold, recovery and '
+                'removal at every corner; the first three fits kept 0.238 ns or more of setup.')
+FAST_PIPELINE = ('Area advisory: Quartus suggests removing one pipeline stage from a register bus of the fast 680x0 (at '
+                 '009053e, PAL, d.fall, the address after an instruction in decode, with 5.09 ns of slack in a period of '
+                 '5.87 ns). The bus moves with its instruction, so the stage is part of the pipeline; no timing or '
+                 'function depends on the hint.')
 RESET_AND_ENABLE = ('Lint advisory: a register that fans out to synchronous clears and to clock enables. Synthesis '
                     'maps ordinary synchronous logic onto those pins; no asynchronous reset is involved, which '
                     'the match requires. phase_q[0] is the lowest bit of the colour clock\'s counter. It drives '
@@ -200,6 +212,8 @@ BASES = (
         'Platform Designer mm_ccb clock-crossing FIFOs for fes_win_cdc.'),
     advisory('TMC-20602', 'colour-clock-and-bus-tension', 0,
              CORE + r'(?:a(?:500|1200)\.machine\|phase_q\[[0-2]\]|a1200\.plain\.cpu\|cpu\|g_020\.bus\|left\[[0-2]\])' + COPY, TENSION),
+    advisory('TMC-20602', 'fast-680x0-tension', 0, FAST_CPU, FAST_TENSION),
+    advisory('FLP-40006', 'fast-680x0-pipeline', 0, FAST_CPU, FAST_PIPELINE),
     {'rule': 'LNT-30010', 'name': 'synchronous-reset-and-enable', 'count': None, 'sdc': (),
      'qualifier': RESET_AND_ENABLE,
      'match': {0: CORE + r'a(?:500|1200)\.machine\|phase_q\[0\]' + COPY,
