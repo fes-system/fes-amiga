@@ -11,6 +11,7 @@
 // model's. --ecs makes the machine an A500+ with 2 MiB of chip RAM, for all tests.
 #include "bus.h"
 #include "models.h"
+#include <algorithm>
 #include <cstring>
 #include <map>
 
@@ -449,6 +450,71 @@ static void disk() {
     for (size_t i = 200; i < out.size(); i++) a.ram()[0x18000 + i] ^= 0x5555;
     transfer(a, 0x30000, 1500, true);
     CHECK(kept == a.disk, "a protected disk changed");
+}
+
+// The same through an image of raw tracks: Paula reads a track that is longer than usual, starts
+// anywhere and has faster and slower sectors, and nobody can write to it. ------------------------------
+static void rawdisk() {
+    Amiga a(ntsc);
+    a.wb(A8520 + DDRA, 3); a.wb(A8520 + PRA, 2);
+    Random r(seed);
+    const int cylinder = seed % 2 ? 83 : 2, side = 1, track = cylinder * 2 + side;
+    std::vector<uint16_t> data(11 * 256);
+    for (auto &w : data) w = r.next();
+    std::vector<uint16_t> words = mfm::encode(track, data);
+    const int length = r.next() % 2 ? 105514 : 99888, turn = r.next() % length, beats = (length + 111) / 112;
+    std::vector<int> cells(length);
+    for (int i = 0; i < length; i++) {
+        const size_t word = i / 16;
+        const int v = word < words.size() ? words[word] >> (15 - i % 16) & 1 : !(i & 1);
+        cells[(i + turn) % length] = v;
+    }
+    // An ADF is written and goes out first: the drive's last access was a write.
+    a.disk.assign(901120, 0);
+    motor_on(a);
+    seek(a, 0, 2, side);
+    a.reg(ADKCON, 0x7fff); a.reg(ADKCON, 0x9500); a.reg(DSKSYNC, 0x4489);
+    for (size_t i = 0; i < words.size(); i++) a.ram()[0x18000 + i] = words[i];
+    a.reg(ADKCON, 0x0400);
+    CHECK(transfer(a, 0x30000, words.size(), true), "no end of the ADF's write");
+    a.reg(ADKCON, 0x8400); a.idle(2000);
+    CHECK(std::any_of(a.disk.begin(), a.disk.end(), [](uint8_t b) { return b; }), "the ADF is not written");
+    a.disk.clear(); a.idle(2000);
+    a.disk.assign(Amiga::RAW_TRACKS, 0);
+    uint8_t *slot = &a.disk[track * 16384];
+    const auto put = [&](int word, int v) { slot[2 * word] = v >> 8; slot[2 * word + 1] = v; };
+    put(2, beats); put(3, length - 112 * (beats - 1));
+    // A tenth of the disk 5 % slower, another one 5 % faster, as protected sectors are. They are
+    // apart: from one to the other at once is more than Paula's data separator follows.
+    double at = 0;
+    int before = 0;
+    for (int b = 0; b < beats; b++) {
+        const double nominal = 5675264.0 * (b == beats - 1 ? length - 112 * b : 112) / length;
+        at += nominal * (b * 10 / beats == 3 ? 1.05 : b * 10 / beats == 6 ? 0.95 : 1.0);
+        const int end = b == beats - 1 ? 5675264 : int(at);
+        put(8 * (b + 1) + 7, end - before); before = end;
+    }
+    for (int i = 0; i < length; i++)
+        if (cells[i]) slot[16 * (i / 112 + 1) + i % 112 / 8] |= 0x80 >> i % 8;
+    const std::vector<uint8_t> image = a.disk;
+    seek(a, 2, seed % 2 ? 85 : 2, side);                              // the head stops at the last cylinder
+    CHECK(!(a.rb(A8520) & 8), "raw tracks are not write-protected");
+    const int count = 7200;                                          // a turn and a sector more
+    CHECK(transfer(a, 0x20000, count, false), "no end of disk DMA");
+    std::vector<uint16_t> buffer(a.ram() + 0x10000, a.ram() + 0x10000 + count), got;
+    CHECK(mfm::decode(buffer, track, got) == 11 && got == data, "a track of %d cells from cell %d is not read right", length, turn);
+    CHECK(transfer(a, 0x30000, 1500, true), "no end of the write");
+    a.idle(2000);
+    CHECK(a.disk == image, "raw tracks changed");
+    // The index comes once in a turn.
+    a.rb(B8520 + ICR);
+    const auto &hole_n = a.t->rootp->a500_sim_top__DOT__machine__DOT__d_index_n;
+    const auto index = [&] {
+        a.until([&] { return !(hole_n & 1); }, 800000);
+        a.until([&] { return bool(hole_n & 1); }, 800000);
+    };
+    index(); const uint64_t from = a.clocks; index();
+    CHECK(a.clocks - from == 5675264, "a turn takes %d clocks", int(a.clocks - from));
 }
 
 // The head changes sides at every point of a sector's start, and a read begins at once, as
@@ -1043,7 +1109,7 @@ int main(int argc, char **argv) {
     static const std::map<std::string, void (*)()> tests = {
         {"audio", audio}, {"beam", beam}, {"blitter", blitter}, {"cia", cia}, {"contention", contention}, {"copper", copper},
         {"disk", disk}, {"diskport", diskport}, {"display", display}, {"ecs", ecs_chips}, {"gayle", gayle},
-        {"headchange", headchange}, {"inputs", inputs}, {"keyboard", keyboard}, {"memory", memory}, {"modes", modes}, {"serial", serial}};
+        {"headchange", headchange}, {"rawdisk", rawdisk}, {"inputs", inputs}, {"keyboard", keyboard}, {"memory", memory}, {"modes", modes}, {"serial", serial}};
     std::vector<std::string> names;
     for (int i = 1; i < argc; i++) {
         const std::string s = argv[i];

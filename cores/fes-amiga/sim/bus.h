@@ -24,7 +24,8 @@ public:
     static constexpr uint32_t CUSTOM = 0xdff000, CIAA = 0xbfe001, CIAB = 0xbfd000;
 
     Va500_sim_top *t;
-    std::vector<uint8_t> disk;                            // the ADF in DF0
+    static constexpr size_t RAW_TRACKS = 168 * 16384;
+    std::vector<uint8_t> disk;                            // the image in DF0: an ADF or raw tracks
     std::vector<uint8_t> hard_disk;                       // fit_boards() connects it
     int sectors_read = 0, sectors_written = 0;            // of the hard disk
     std::vector<uint16_t> frame = std::vector<uint16_t>(WIDTH * HEIGHT);
@@ -46,7 +47,7 @@ public:
         t->gayle = gayle; t->ide_drive = t->ide_irq_i = 0; t->ntsc = ntsc; t->slow_ram = slow_ram; t->ext_rom = 0;
         t->b_as_n = t->b_uds_n = t->b_lds_n = t->b_rw = t->b_vma_n = 1;
         t->b_addr = 0; t->b_dout = 0; t->b_fc = 5; t->b_e = 0; t->b_reset_out = 0;
-        t->fd_disk_in = 0; t->fd_protect = 0; t->fd_second = 1; t->fd_ack = 0; t->fd_rdata = 0;
+        t->fd_disk_in = 0; t->fd_protect = 0; t->fd_raw = 0; t->fd_second = 1; t->fd_ack = 0; t->fd_rdata = 0;
         t->key_valid = 0; t->key_up = 0; t->key_code = 0;
         t->joy0_n = t->joy1_n = 0xf; t->fire0_n = t->fire1_n = t->mid_n = 3;
         t->ser_rxd = 1; t->par_i = 0xff;
@@ -115,7 +116,7 @@ public:
         t->clk = 1; t->eval();
         if (p || n) cpu(p, ack, vpa, din);
         if (fd && fd_we && at + 1 < disk.size()) { disk[at] = fd_w >> 8; disk[at + 1] = fd_w; }
-        t->fd_ack = fd; t->fd_rdata = fd_r; t->fd_disk_in = !disk.empty();
+        t->fd_ack = fd; t->fd_rdata = fd_r; t->fd_disk_in = !disk.empty(); t->fd_raw = disk.size() == RAW_TRACKS;
         t->hd_done = t->hd_buf_we = 0;
         if (hd) hard_disk_step(sector, hd_we, hd_q);
         if (serial_delay) {

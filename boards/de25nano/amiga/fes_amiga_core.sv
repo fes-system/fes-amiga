@@ -157,7 +157,8 @@ module fes_amiga_core
     logic [2:0]  cpu_fc, cpu_ipl_n;
     logic        cpu_clk_en_p, cpu_clk_en_n, cpu_reset_in_n, cpu_reset_out;
     logic [1:0]  drive_in, drive_protect, drive_req, drive_we, drive_ack, drive_writing;
-    logic [18:0] drive_addr [2];
+    logic [1:0]  drive_raw;
+    logic [20:0] drive_addr [2];
     logic [15:0] drive_wdata [2], drive_rdata;
     logic        ide_rd, ide_wr, ide_irq;
     logic [1:0]  ide_cs_n;
@@ -228,7 +229,7 @@ module fes_amiga_core
             .rom_rdata(cpu_memory), .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n, .exp_int6_n(1'b1),
             .ide_cs_n(gayle_ide.cs_n), .ide_addr(gayle_ide.addr), .ide_rd(gayle_ide.rd), .ide_wr(gayle_ide.wr),
             .ide_wdata(gayle_ide.wdata), .ide_rdata, .ide_wait(1'b0), .ide_irq,
-            .fd_connected({second_drive, 1'b1}), .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req), .fd_we(drive_we),
+            .fd_connected({second_drive, 1'b1}), .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_raw(drive_raw), .fd_req(drive_req), .fd_we(drive_we),
             .fd_addr(drive_addr), .fd_wdata(drive_wdata), .fd_ack(drive_ack), .fd_rdata(drive_rdata),
             .fd_writing(drive_writing), .fd_led(),
             .rgb(rgb12), .hsync_n(), .vsync_n(), .csync_n(), .hblank(), .vblank(), .long_field(), .video_x, .video_y,
@@ -298,7 +299,7 @@ module fes_amiga_core
             .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr,
             .rom_valid(rom_wait && memory_ack), .rom_rdata(cpu_memory), .exp_sel, .exp_ready, .exp_rdata,
             .exp_int2_n(1'b1), .exp_int6_n(1'b1), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata,
-            .ide_wait(1'b0), .ide_irq, .fd_connected({second_drive, !CD32}), .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_req(drive_req),
+            .ide_wait(1'b0), .ide_irq, .fd_connected({second_drive, !CD32}), .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_raw(drive_raw), .fd_req(drive_req),
             .fd_we(drive_we), .fd_addr(drive_addr), .fd_wdata(drive_wdata), .fd_ack(drive_ack), .fd_rdata(drive_rdata),
             .fd_writing(drive_writing), .fd_led(),
             .rgb, .hsync_n(), .vsync_n(), .csync_n(), .hblank(), .vblank(), .long_field(), .video_x, .video_y,
@@ -467,18 +468,18 @@ module fes_amiga_core
             .clk, .rst(!memory_reset_n), .request(storage_request), .opcode(storage_opcode), .index(storage_index),
             .argument(storage_argument), .response_valid(storage_response_valid),
             .response_error(storage_response_error), .response_data(storage_response_data), .held(exec_reset),
-            .present, .sectors, .cylinders, .heads, .spt, .protect, .verify, .crc, .verify_done, .verify_ok, .frozen,
+            .present, .sectors, .cylinders, .heads, .spt, .protect, .raw(drive_raw), .verify, .crc, .verify_done, .verify_ok, .frozen,
             .fenced({~drive_writing, hard_fenced}), .busy({drive_req & drive_we, hard_busy}),
             .written({drive_ack & drive_we, hard_written}));
         amiga_disk_link link (
-            .clk, .rst(!memory_reset_n), .verify, .crc, .verify_done, .verify_ok, .hard_busy, .hard_written,
+            .clk, .rst(!memory_reset_n), .verify, .crc, .raw(drive_raw), .verify_done, .verify_ok, .hard_busy, .hard_written,
             .disk_req(hard_req), .disk_we(hard_we), .disk_lba(hard_lba), .disk_done(hard_done), .disk_error(hard_error),
             .buf_addr(sector_addr), .buf_we(sector_we), .buf_wdata(sector_wdata), .buf_rdata(sector_rdata),
             .drive_req, .drive_we, .drive_addr, .drive_wdata, .drive_ack, .drive_rdata,
             .req(window_req), .we(window_we), .addr(window_addr), .be(window_be), .wdata(window_wdata),
             .done(window_done), .rdata(window_rdata));
     end else begin : no_disk
-        assign {present, drive_in, drive_protect, drive_ack, drive_rdata, ide_irq} = '0;
+        assign {present, drive_in, drive_protect, drive_raw, drive_ack, drive_rdata, ide_irq} = '0;
         assign ide_rdata = 16'h7FFF;
         wire unused_disk = &{1'b0, ide_rd, ide_wr, ide_cs_n, ide_addr, ide_wdata, drive_req, drive_we, drive_writing,
             drive_addr[0], drive_addr[1], drive_wdata[0], drive_wdata[1], expansion_reset};

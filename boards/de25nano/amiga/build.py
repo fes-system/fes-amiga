@@ -81,7 +81,7 @@ CPU_FILES = ("m68000/m68000_pkg.sv", "m68000/m68000_ucode.sv", "m68000/m68000_de
              "fast68k/fast68k_mem.sv", "fast68k/fast68k_seq.sv", "fast68k/fast68k.sv")
 CORE_FILES = ("amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "lisa.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
-              "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",
+              "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "floppy_tracks.sv", "a500_audio.sv", "a500_machine.sv",
               "ata_drive.sv", "disk_rom.sv", "zorro.sv", "akiko.sv", "cd32_drive.sv", "eeprom_24c08.sv", "cd32_pad.sv",
               "fat_gary.sv", "a1200_machine.sv", "a1200_fast_ram.sv", "a1230_card.sv", "fast_card.sv")
 BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "a1200_sdram.sv", "a1230_sdram.sv", "fast_card_sdram.sv", "amiga_memory_clear.sv", "amiga_firmware.sv",

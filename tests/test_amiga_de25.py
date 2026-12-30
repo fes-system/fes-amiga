@@ -278,7 +278,7 @@ class Package(unittest.TestCase):
         'fes.video.session-display', 'fes.fabric.video.display-plane', 'fes.mouse.relative', 'fes.memory.hps-ddr',
         'fes.capture.de25-native', 'fes.fabric.firmware-upload', 'fes.fabric.de25-hps-window', 'fes.fabric.de25-scanout'}
     DISKS = {'fes.media.ata-disk', 'fes.fabric.de25-ata-paged', 'fes.fabric.de25-ata-paged-large',
-             'fes.media.pc-floppy', 'fes.media.pc-floppy-adf'}
+             'fes.media.pc-floppy', 'fes.media.pc-floppy-adf', 'fes.media.pc-floppy-tracks'}
 
     @classmethod
     def setUpClass(cls):

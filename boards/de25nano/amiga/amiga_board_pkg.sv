@@ -10,5 +10,7 @@ package amiga_board_pkg;
     // The disks are units of the host's Disk operations: the hard disk is unit 0,
     // DF0 unit 1 and DF1 unit 2. A floppy's image lies in the window as a whole.
     localparam logic [27:0] FLOPPY_BASE = 28'h180_0000, FLOPPY_STRIDE = 28'h040_0000;
-    localparam logic [10:0] ADF_SECTORS = 11'd1760;     // 80 cylinders, 2 sides, 11 sectors
+    // An ADF has 80 cylinders, 2 sides and 11 sectors. An image of raw tracks (floppy_tracks.sv)
+    // has 16 KiB for each track, which its size as a disk calls 84 cylinders, 2 sides and 32 sectors.
+    localparam logic [12:0] ADF_SECTORS = 13'd1760, TRACKS_SECTORS = 13'd5376;
 endpackage

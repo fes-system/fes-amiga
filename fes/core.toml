@@ -7,7 +7,7 @@ cores = ["fes.amiga", "fes.amiga-ntsc", "fes.amiga-500plus", "fes.amiga-500plus-
          "fes.amiga-1200-030-fpu", "fes.amiga-1200-030-fpu-ntsc",
          "fes.amiga-cd32", "fes.amiga-cd32-ntsc", "fes.amiga-4000", "fes.amiga-4000-ntsc",
          "fes.amiga-4000-fast", "fes.amiga-4000-fast-ntsc", "fes.amiga-next"]
-fes_ref = "7de5af40ab7a78372bba0c0b0faa71c8617e048e"
+fes_ref = "b2a4a845db6fa4bd67ef2d59e0089201f754fa6e"
 
 [de25]
 producer = "boards/de25nano/producers/build_amiga_package.py"

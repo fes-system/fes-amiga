@@ -33,7 +33,7 @@ foreach file {fes_firmware_upload.v fes_computer_mailbox.v fes_de25_min_session_
     fast68k_pkg.sv fast68k_ram.sv fast68k_fpa.sv fast68k_fpu.sv
     fast68k_front.sv fast68k_decode.sv fast68k_alu.sv fast68k_slow.sv fast68k_mem.sv fast68k_seq.sv fast68k.sv
     amiga_pkg.sv agnus_beam.sv agnus_copper.sv agnus_blitter.sv agnus.sv denise.sv lisa.sv
-    paula_audio.sv paula_disk.sv paula.sv cia8520.sv gary.sv gayle.sv a500_keyboard.sv floppy_drive.sv
+    paula_audio.sv paula_disk.sv paula.sv cia8520.sv gary.sv gayle.sv a500_keyboard.sv floppy_drive.sv floppy_tracks.sv
     a500_audio.sv a500_machine.sv ata_drive.sv disk_rom.sv zorro.sv
     akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv fat_gary.sv a1200_machine.sv a1200_fast_ram.sv a1230_card.sv fast_card.sv
     amiga_board_pkg.sv amiga_sdram.sv a1200_sdram.sv a1230_sdram.sv fast_card_sdram.sv amiga_memory_clear.sv amiga_firmware.sv amiga_picture.sv amiga_input.sv amiga_disks.sv

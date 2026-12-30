@@ -23,9 +23,9 @@ module a1200_sim_top
     input  logic        fast_ram,                // 4 MiB in the trapdoor
     output logic [2:0]  phase,
     // DF0: a bench memory.
-    input  logic        fd_disk_in, fd_protect,
+    input  logic        fd_disk_in, fd_protect, fd_raw,
     output logic        fd_req, fd_we,
-    output logic [18:0] fd_addr,
+    output logic [20:0] fd_addr,
     output logic [15:0] fd_wdata,
     input  logic        fd_ack,
     input  logic [15:0] fd_rdata,
@@ -192,7 +192,7 @@ module a1200_sim_top
 
     logic [7:0] pots [4];
     always_comb for (int i = 0; i < 4; i++) pots[i] = 8'hFF;
-    logic [18:0] fda [1];
+    logic [20:0] fda [1];
     logic [15:0] fdw [1];
     assign fd_addr = fda[0]; assign fd_wdata = fdw[0];
     a1200_machine #(.CD32(CD32), .A4000(A4000)) machine (.clk, .rst(held), .ntsc, .ext_rom(CD32 || EXT_ROM), .phase, .cpu_clk_en_p(clk_en_p), .cpu_clk_en_n(clk_en_n),
@@ -201,7 +201,7 @@ module a1200_sim_top
         .cpu_ipl_n(ipl_n), .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr, .rom_valid, .rom_rdata,
         .exp_sel, .exp_ready, .exp_rdata, .exp_int2_n(1'b1), .exp_int6_n(1'b1),
         .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata, .ide_wait(1'b0), .ide_irq,
-        .fd_connected(!CD32 || fd_disk_in), .fd_disk_in, .fd_protect, .fd_req, .fd_we, .fd_addr(fda), .fd_wdata(fdw), .fd_ack, .fd_rdata, .fd_writing(), .fd_led(),
+        .fd_connected(!CD32 || fd_disk_in), .fd_disk_in, .fd_protect, .fd_raw, .fd_req, .fd_we, .fd_addr(fda), .fd_wdata(fdw), .fd_ack, .fd_rdata, .fd_writing(), .fd_led(),
         .rgb, .hsync_n, .vsync_n, .csync_n(), .hblank, .vblank, .long_field(), .video_x, .video_y, .audio_l, .audio_r, .power_led,
         .key_valid, .key_code, .key_up, .key_ready, .caps_led(), .joy0_n, .joy1_n, .fire0_n, .fire1_n, .mid_n(2'b11), .pot_pos(pots),
         .cd_disc, .cd_first, .cd_last, .cd_toc_track, .cd_toc_data, .cd_read_start, .cd_read_stop, .cd_read_from, .cd_word_valid, .cd_word,

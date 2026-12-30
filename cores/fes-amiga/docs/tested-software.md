@@ -24,7 +24,7 @@ What this does not show:
   game was not silent, and nothing more.
 - Nothing was looked at on a screen at the HDMI connector.
 - The floppy games are ADF images, which cannot hold a copy-protected track. Original protected
-  disks are not covered.
+  disks, which the drives play from IPF files, have not run on a board yet.
 - "Fails" is said of one disk image. Most of these failures were compared with another emulator.
 
 No ROM, disk image or picture of a game is in this repository.
