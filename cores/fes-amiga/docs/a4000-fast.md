@@ -7,7 +7,7 @@ the same modules, and run as they do with the 68030. That A4000 stays as it is, 
 
 | Part | What is there |
 | --- | --- |
-| Processor | The 68040's integer instructions and MMU, two caches of 16 KiB, at 170.24 MHz PAL or 171.88 MHz NTSC. No FPU: its instructions trap, as on a 68LC040 |
+| Processor | The 68040's instructions, MMU and FPU, two caches of 16 KiB, at 170.24 MHz PAL or 171.88 MHz NTSC |
 | Second-level cache | 128 KiB for fast RAM and the Kickstart, in `rtl/fast_card.sv` |
 | Memory | The A4000's: 2 MiB of chip RAM, 16 MiB at 07000000 and 48 MiB on a Zorro III board |
 
@@ -33,7 +33,7 @@ register on another, and the timing analyser checks every such path.
 ## Software for a 68040
 
 As on an A4000 with a 68040, the hard disk should have Commodore's `68040.library` in `LIBS:`; Workbench 3.1's Install
-disk has it. Without it Kickstart 3.1 passes every bus error to the illegal instruction vector, which ends the program.
+disk has it. It also does the FPU instructions that a 68040 leaves to software, such as FSIN, FETOX and packed decimal numbers. Without it Kickstart 3.1 passes every bus error to the illegal instruction vector, which ends the program.
 WHDLoad 20.0 needs it: while it unpacks itself it can read two bytes past the end of the memory at 07000000.
 
 The card's memory gives FE50 as its manufacturer in the autoconfiguration, a number that no maker has. 2011, which the

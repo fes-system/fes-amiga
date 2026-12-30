@@ -163,7 +163,7 @@ $(BUILD)/boot030/Va1200_sim_top $(BUILD)/boot030fpu/Va1200_sim_top $(BUILD)/boot
 		$(BOARD)/a1200_sdram.sv $(BOARD)/a1230_sdram.sv $(SDRAM_CHIP) a1200_sim_top.sv $(abspath a1200_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 # FES's fast 680x0 on its card.
-FAST68K := $(addprefix $(M68020)/../fast68k/, $(addsuffix .sv, $(addprefix fast68k, _pkg _ram _front _decode _alu _slow _mem _seq) fast68k))
+FAST68K := $(addprefix $(M68020)/../fast68k/, $(addsuffix .sv, $(addprefix fast68k, _pkg _ram _fpa _fpu _front _decode _alu _slow _mem _seq) fast68k))
 FAST_TESTS ?= $(M68020)/../../sim/fast68k
 FAST_CARD := $(FAST68K) $(RTL)/fast_card.sv $(BOARD)/a1200_sdram.sv $(BOARD)/fast_card_sdram.sv $(SDRAM_CHIP)
 $(BUILD)/boot_a4000fast/Va1200_sim_top: $(CHIPS) $(FAST_CARD) a1200_sim_top.sv a1200_tb.cpp

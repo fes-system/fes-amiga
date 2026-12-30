@@ -74,8 +74,9 @@ CPU_FILES = ("m68000/m68000_pkg.sv", "m68000/m68000_ucode.sv", "m68000/m68000_de
              "m68020/m68020_muldiv.sv", "m68020/m68020_bus.sv", "m68020/m68020_fetch.sv", "m68020/m68030_clocks.sv",
              "m68020/m68030_ram.sv", "m68020/m68030_mmu.sv", "m68020/m68030_bus.sv", "m68020/m680x0.sv", "m68020/m68020.sv",
              "m68020/m68030.sv", "m68882/m68882_rom.sv", "m68882/m68882_engine.sv", "m68882/m68882.sv",
-             "fast68k/fast68k_pkg.sv", "fast68k/fast68k_ram.sv", "fast68k/fast68k_front.sv", "fast68k/fast68k_decode.sv",
-             "fast68k/fast68k_alu.sv", "fast68k/fast68k_slow.sv", "fast68k/fast68k_mem.sv", "fast68k/fast68k_seq.sv", "fast68k/fast68k.sv")
+             "fast68k/fast68k_pkg.sv", "fast68k/fast68k_ram.sv", "fast68k/fast68k_fpa.sv", "fast68k/fast68k_fpu.sv",
+             "fast68k/fast68k_front.sv", "fast68k/fast68k_decode.sv", "fast68k/fast68k_alu.sv", "fast68k/fast68k_slow.sv",
+             "fast68k/fast68k_mem.sv", "fast68k/fast68k_seq.sv", "fast68k/fast68k.sv")
 CORE_FILES = ("amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter.sv",
               "agnus.sv", "denise.sv", "lisa.sv", "paula_audio.sv", "paula_disk.sv", "paula.sv", "cia8520.sv",
               "gary.sv", "gayle.sv", "a500_keyboard.sv", "floppy_drive.sv", "a500_audio.sv", "a500_machine.sv",
