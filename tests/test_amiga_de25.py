@@ -30,10 +30,11 @@ MODELS = {'a500-pal': 'fes.amiga', 'a500-ntsc': 'fes.amiga-ntsc',
           'a1230fpu-pal': 'fes.amiga-1200-030-fpu', 'a1230fpu-ntsc': 'fes.amiga-1200-030-fpu-ntsc',
           'cd32-pal': 'fes.amiga-cd32', 'cd32-ntsc': 'fes.amiga-cd32-ntsc',
           'a4000-pal': 'fes.amiga-4000', 'a4000-ntsc': 'fes.amiga-4000-ntsc',
-          'a4000fast-pal': 'fes.amiga-4000-fast', 'a4000fast-ntsc': 'fes.amiga-4000-fast-ntsc'}
+          'a4000fast-pal': 'fes.amiga-4000-fast', 'a4000fast-ntsc': 'fes.amiga-4000-fast-ntsc',
+          'amiganext-pal': 'fes.amiga-next'}
 # The models with a1230_card.sv, and those of them with an FPU.
 CARD, FPU = ('a1230', 'a4000-'), ('a1230fpu', 'a4000-')
-FAST = 'a4000fast'                                            # and with fast_card.sv
+FAST = ('a4000fast', 'amiganext')                                          # and with fast_card.sv
 
 
 def load(path):
@@ -90,7 +91,7 @@ class Component(unittest.TestCase):
             self.assertEqual(nodes.count('core|a1200.card.card|en_p'), model.startswith(CARD), model)
             for chip in ('cpu', 'fpu.chip'):
                 self.assertEqual(nodes.count('core|a1200.card.card|' + chip), model.startswith(FPU), model)
-            self.assertEqual(nodes.count('core|a500.cpu'), 0 if model.startswith(('a1200', 'cd32', FAST, *CARD)) else 2, model)
+            self.assertEqual(nodes.count('core|a500.cpu'), 0 if model.startswith(('a1200', 'cd32', *FAST, *CARD)) else 2, model)
 
     def test_only_the_fast_680x0_asks_for_more_effort(self):
         for model in MODELS:
@@ -148,7 +149,7 @@ class Clocks(unittest.TestCase):
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             vco = Fraction(self.clocks.REFERENCE_HZ * entry['m'], entry['n'])
             # The A1200's third clock, exactly three times the machine's, costs accuracy.
-            aga = model.startswith(('a1200-', 'cd32-', FAST, *CARD))
+            aga = model.startswith(('a1200-', 'cd32-', *FAST, *CARD))
             speed, audio = {'pal': (80, 230), 'ntsc': (340, 920)}[model.split('-')[1]] if aga else (10, 400)
             self.assertLess(abs(vco / entry['c0'] / self.AMIGA_HZ[model.split('-')[1]] - 1), Fraction(speed, 1_000_000), model)
             self.assertLess(abs(vco / entry['c1'] / 12_288_000 - 1), Fraction(audio, 1_000_000), model)
@@ -164,7 +165,7 @@ class Clocks(unittest.TestCase):
         four_clocks = (FES / 'cdi/machine_pll.ip').read_text()
         for model, entry in self.clocks.MODEL_CLOCKS.items():
             path = AMIGA / entry['pll_ip']
-            a1200, card, fast = model.startswith(('a1200-', 'cd32-')), model.startswith((FAST, *CARD)), model.startswith(FAST)
+            a1200, card, fast = model.startswith(('a1200-', 'cd32-')), model.startswith((*FAST, *CARD)), model.startswith(FAST)
             self.assertEqual(path.name, 'machine_pll_%s%s.ip' % ('a4000fast_' if fast else 'a1230_' if card else 'a1200_' if a1200 else '', model.split('-')[1]))
             self.assertEqual(sha256(path), entry['pll_ip_sha256'])
             clock = self.build.model_clock(model)
@@ -335,12 +336,12 @@ class Package(unittest.TestCase):
             parameters = json.loads(record)['parameters']
             self.assertEqual((parameters['core_id'], parameters['model']), (core_id, model))
             machine = model.split('-')[0]
-            firmware = {'a500': 262144, 'cd32': 1048576}.get(machine, 524288)
+            firmware = {'a500': 262144, 'cd32': 1048576, 'amiganext': 1048576}.get(machine, 524288)
             self.assertEqual(parameters['firmware_bytes'], firmware)
             self.assertEqual(parameters['firmware_delivery'], 'gp-firmware-upload-v1')
             self.assertEqual(parameters['guest_memory'], 'hps-window')
             self.assertEqual(parameters['machine_clock_hz'],
-                             ({'pal': 28373016, 'ntsc': 28645833} if machine in ('a1200', 'a1230', 'a1230fpu', 'cd32', 'a4000', FAST) else
+                             ({'pal': 28373016, 'ntsc': 28645833} if machine in ('a1200', 'a1230', 'a1230fpu', 'cd32', 'a4000', *FAST) else
                               {'pal': 28375000, 'ntsc': 28636364})[model.split('-')[1]])
             manifest = tomllib.loads(producer.manifest(record, self.payload, root=self.root).decode())
             self.assertEqual(manifest['core']['id'], core_id)

@@ -15,7 +15,9 @@
 //
 // The second-level cache is direct mapped, with lines of 32 bytes. It writes back, so memory is not up to date.
 // A reset of the processor leaves it alone. When the machine starts anew the Kickstart may be another one, so its lines go.
-module fast_card (
+module fast_card #(
+    parameter bit EXT_ROM = 1'b0          // the machine has a second ROM of 512 KiB at E00000: cached like the Kickstart
+) (
     input  logic         clk, fast_clk,
     input  logic         rst,              // on clk
     input  logic         memory_ready,     // the fast RAM works and is cleared; the cache is empty before that
@@ -70,7 +72,9 @@ module fast_card (
     function automatic logic in_fast(input logic [31:19] a, input logic there, input logic [5:0] start);
         in_fast = a[31:24] == 8'h07 || (there && a[31:26] == start && a[25:24] != 2'b11);
     endfunction
-    function automatic logic in_rom(input logic [31:19] a); in_rom = a == 13'b0_0000_0001_1111; endfunction
+    function automatic logic in_rom(input logic [31:19] a);
+        in_rom = a == 13'b0_0000_0001_1111 || (EXT_ROM && a == 13'b0_0000_0001_1100);
+    endfunction
     assign look_nc = !in_fast(look[31:19], on, base) && !in_rom(look[31:19]);
     assign i_nc    = !in_fast(i_addr[31:19], on, base) && !in_rom(i_addr[31:19]);
 
@@ -283,7 +287,7 @@ module fast_card (
         fast68k_ram #(14, 8) data (.clk(fast_clk), .we(data_we[i]), .wa({index, data_beat}), .wd(data_d[8*i +: 8]), .ra({index, place}), .q(q[8*i +: 8]));
     end
     function automatic logic [26:5] map(input logic [31:5] a);
-        map = in_rom(a[31:19]) ? {1'b1, 7'd0, a[18:5]} : {1'b0, a[25:5]};
+        map = in_rom(a[31:19]) ? {1'b1, 6'd0, a[19], a[18:5]} : {1'b0, a[25:5]};
     endfunction
 
     logic         from_board, board_tog, read_par;

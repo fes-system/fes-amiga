@@ -27,14 +27,15 @@ MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC",
           "a1230fpu-pal": "FES_AMIGA_1200_030_FPU", "a1230fpu-ntsc": "FES_AMIGA_1200_030_FPU_NTSC",
           "cd32-pal": "FES_AMIGA_CD32", "cd32-ntsc": "FES_AMIGA_CD32_NTSC",
           "a4000-pal": "FES_AMIGA_4000", "a4000-ntsc": "FES_AMIGA_4000_NTSC",
-          "a4000fast-pal": "FES_AMIGA_4000_FAST", "a4000fast-ntsc": "FES_AMIGA_4000_FAST_NTSC"}
+          "a4000fast-pal": "FES_AMIGA_4000_FAST", "a4000fast-ntsc": "FES_AMIGA_4000_FAST_NTSC",
+          "amiganext-pal": "FES_AMIGA_NEXT"}
 WINDOW = True
 MINIMAL_SCANOUT = True
 STEREO_AUDIO = True
 # The Kickstart image that the upload endpoint takes: 1.2 or 1.3, or the core's own diagnostic, and
 # 2.04, 2.05 or 3.1 for the A500+ and the A600, 3.0 or 3.1 for the A1200 and the A4000, and the CD32's 3.1 with
-# its extended ROM after it.
-FIRMWARE_BYTES = {model: {"a500": 262144, "cd32": 1048576}.get(model.split("-")[0], 524288) for model in MODELS}
+# its extended ROM after it. The AmigaNext takes AROS's two ROMs in the same way.
+FIRMWARE_BYTES = {model: {"a500": 262144, "cd32": 1048576, "amiganext": 1048576}.get(model.split("-")[0], 524288) for model in MODELS}
 # The reset register of the whole machine: without copies its fan-out trips the sign-off's Design
 # Assistant rule TMC-20602, as the Atari ST's did.
 ASSIGNMENTS = (("MAX_FANOUT", "256", "core|machine_reset"),)
@@ -57,13 +58,13 @@ FAST_EFFORT = (("OPTIMIZATION_MODE", '"HIGH PERFORMANCE EFFORT"'), ("ROUTER_TIMI
 
 def effort_assignments(model=None):
     """One model's settings for the whole compile, as machine/board.py takes them."""
-    return FAST_EFFORT if (model or "").startswith("a4000fast") else ()
+    return FAST_EFFORT if (model or "").startswith(("a4000fast", "amiganext")) else ()
 
 
 def assignments(model=None):
     """One model's synthesis assignments, as machine/board.py takes them."""
     machine = (model or "").split("-")[0]
-    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a4000fast": FAST_ASSIGNMENTS, "a1230": CARD_ASSIGNMENTS, "a1230fpu": FPU_ASSIGNMENTS,
+    return ASSIGNMENTS + {"a1200": (), "cd32": (), "a4000fast": FAST_ASSIGNMENTS, "amiganext": FAST_ASSIGNMENTS, "a1230": CARD_ASSIGNMENTS, "a1230fpu": FPU_ASSIGNMENTS,
                           "a4000": FPU_ASSIGNMENTS}.get(machine, CPU_ASSIGNMENTS)
 
 

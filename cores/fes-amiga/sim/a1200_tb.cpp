@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boots a 512 KB ROM on the A1200 with the FES 68EC020, or with the 68030 card (A1200_CARD).
+// The AmigaNext takes AROS's two ROMs, that of F80000 first, in one file of 1 MB.
 //   Va1200_sim_top --rom FILE [--adf FILE] [--hdf FILE [--hdf-out FILE]] [--ntsc] [--fast-ram] [--frames N] [--every N] [--picture FILE.ppm]
 //                  [--expect CRC] [--seed N] [--trace N]
 // --every saves a picture every N frames and says how far the floppy has got, --trace prints the last N bus cycles.
@@ -13,6 +14,10 @@
 #include <functional>
 #include <string>
 #include <vector>
+
+#ifndef EXT_ROM
+#define EXT_ROM 0                                             // the AmigaNext takes a second ROM after the first
+#endif
 
 static const int WIDTH = 1824, HEIGHT = 320;                  // 35 ns pixels, lines
 
@@ -63,14 +68,14 @@ int main(int argc, char** argv) {
     Va1200_sim_top t{&ctx};
     auto image = load(rom), disk = adf.empty() ? std::vector<uint8_t>() : load(adf), hard = hdf.empty() ? disk : load(hdf);
     if (hdf.empty()) hard.clear();
-    if (image.size() != 1 << 19) { printf("%s is not 512 KB\n", rom.c_str()); return 2; }
+    if (image.size() != 1 << 19 && !(EXT_ROM && image.size() == 1 << 20)) { printf("%s has the wrong size\n", rom.c_str()); return 2; }
     auto& r = *t.rootp;
 #ifdef A1200_CARD
     // The DE25-Nano's first SDRAM chip, in halfwords; the model keeps its banks one after the other.
     auto& chip = r.a1200_sim_top__DOT__chip__BRA__0__KET____DOT__model__DOT__mem;
     auto cell = [&](uint32_t at) -> SData& { return chip[(at >> 10 & 3) << 23 | (at >> 12) << 10 | (at & 1023)]; };
     for (uint32_t i = 0; i < 1 << 20; i++) cell(i) = 0;
-    for (uint32_t i = 0; i < 1 << 18; i++) cell(0x180000 + i) = image[2 * i] << 8 | image[2 * i + 1];
+    for (uint32_t i = 0; i < image.size() / 2; i++) cell(0x180000 + i) = image[2 * i] << 8 | image[2 * i + 1];
 #else
     for (size_t i = 0; i < 1 << 17; i++)
         r.a1200_sim_top__DOT__rom[i] = image[4 * i] << 24 | image[4 * i + 1] << 16 | image[4 * i + 2] << 8 | image[4 * i + 3];

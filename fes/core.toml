@@ -6,8 +6,8 @@ cores = ["fes.amiga", "fes.amiga-ntsc", "fes.amiga-500plus", "fes.amiga-500plus-
          "fes.amiga-1200-030", "fes.amiga-1200-030-ntsc",
          "fes.amiga-1200-030-fpu", "fes.amiga-1200-030-fpu-ntsc",
          "fes.amiga-cd32", "fes.amiga-cd32-ntsc", "fes.amiga-4000", "fes.amiga-4000-ntsc",
-         "fes.amiga-4000-fast", "fes.amiga-4000-fast-ntsc"]
-fes_ref = "e7cc497936bfaecb88ebaf0d034b0385fdaa404a"
+         "fes.amiga-4000-fast", "fes.amiga-4000-fast-ntsc", "fes.amiga-next"]
+fes_ref = "ea782c649b10027a44b89712a4c9cc3e3c58c4a1"
 
 [de25]
 producer = "boards/de25nano/producers/build_amiga_package.py"
@@ -447,6 +447,30 @@ selection_filename = "fes-amiga-4000-fast-ntsc.package-selection.toml"
 package_dir_env = "FES_AMIGA_4000_FAST_NTSC_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_4000_FAST_NTSC_PACKAGE_SELECTION"
 quartus_role = "DE25 SDRAM NTSC Amiga 4000 with a fast 680x0 package producer"
+
+[recipes.quartus]
+version = "26.3.0"
+edition = "pro"
+device_family = "agilex5"
+seeds = [1]
+threads = 2
+
+[[recipes]]
+core_id = "fes.amiga-next"
+board = "de25-nano"
+toolchain = "quartus"
+front_end = "quartus-pro"
+identity_version = 2
+producer_script = "boards/de25nano/producers/build_amiga_package.py"
+producer_module = "boards.de25nano.producers.build_amiga_package"
+producer_arguments = ["--model", "amiganext-pal"]
+producer_options = { model = "amiganext-pal" }
+authenticate = "_authenticate_tools"
+lock_path = "boards/de25nano/quartus.lock"
+selection_filename = "fes-amiga-next.package-selection.toml"
+package_dir_env = "FES_AMIGA_NEXT_PACKAGE_DIR"
+package_selection_env = "FES_AMIGA_NEXT_PACKAGE_SELECTION"
+quartus_role = "DE25 SDRAM PAL AmigaNext package producer"
 
 [recipes.quartus]
 version = "26.3.0"

@@ -20,6 +20,7 @@
 #   boot-a4000    an A4000's Kickstart on the A4000 with its 68030, FPU and SDRAM
 #   fast       random programs on the A4000's fast processor card, with its cache and SDRAM (fast_card_tb.cpp)
 #   boot-a4000fast  the A4000's Kickstart with that card
+#   boot-amiganext  AROS on it: aros-rom.bin and then aros-ext.bin in one file (docs/amiganext.md)
 #   vats       the test disks of vAmigaTS against the vAmiga emulator's pictures (vats.py), on an
 #              A500, one with an ECS Agnus and an A500+:
 #              make vats VATS=<a clone of vAmigaTS> [PATTERNS='Copper/ bltint'] [VATS_CHIPS=ocs]
@@ -46,7 +47,7 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
-.PHONY: test lint chips ata machine a1200 cd32 gary lisa scenes boot boot-030 boot-030fpu boot-a4000 boot-a4000fast boot-cd32 fast vats clean
+.PHONY: test lint chips ata machine a1200 cd32 gary lisa scenes boot boot-030 boot-030fpu boot-a4000 boot-a4000fast boot-amiganext boot-cd32 fast vats clean
 test: lint chips ata machine a1200 cd32 gary fast
 a1200: lisa scenes
 
@@ -166,12 +167,14 @@ $(BUILD)/boot030/Va1200_sim_top $(BUILD)/boot030fpu/Va1200_sim_top $(BUILD)/boot
 FAST68K := $(addprefix $(M68020)/../fast68k/, $(addsuffix .sv, $(addprefix fast68k, _pkg _ram _front _decode _alu _slow _mem _seq) fast68k))
 FAST_TESTS ?= $(M68020)/../../sim/fast68k
 FAST_CARD := $(FAST68K) $(RTL)/fast_card.sv $(BOARD)/a1200_sdram.sv $(BOARD)/fast_card_sdram.sv $(SDRAM_CHIP)
-$(BUILD)/boot_a4000fast/Va1200_sim_top: $(CHIPS) $(FAST_CARD) a1200_sim_top.sv a1200_tb.cpp
+$(BUILD)/boot_a4000fast/Va1200_sim_top $(BUILD)/boot_amiganext/Va1200_sim_top: $(CHIPS) $(FAST_CARD) a1200_sim_top.sv a1200_tb.cpp
 	@mkdir -p $(BUILD)
-	$(VERILATOR) $(subst a500_sim_top,a1200_sim_top,$(SIMFLAGS)) -DA1200_CARD -DFAST_CARD -CFLAGS "-DA1200_CARD=1 -DFAST_CARD=1" "-GA4000=1'b1" \
+	$(VERILATOR) $(subst a500_sim_top,a1200_sim_top,$(SIMFLAGS)) -DA1200_CARD -DFAST_CARD -CFLAGS "-DA1200_CARD=1 -DFAST_CARD=1 $(if $(findstring next,$@),-DEXT_ROM=1)" "-GA4000=1'b1" $(if $(findstring next,$@),"-GEXT_ROM=1'b1") \
 		--Mdir $(@D) $(A1200_RTL) $(FAST_CARD) a1200_sim_top.sv $(abspath a1200_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
 boot-a4000fast: $(BUILD)/boot_a4000fast/Va1200_sim_top
 	$< --rom $(ROM) --frames 130 --picture $(BUILD)/boot_a4000fast.ppm
+boot-amiganext: $(BUILD)/boot_amiganext/Va1200_sim_top
+	$< --rom $(ROM) --frames 80 --picture $(BUILD)/boot_amiganext.ppm
 
 $(BUILD)/fast_card/Vfast_card_sim_top: $(FAST_CARD) fast_card_sim_top.sv fast_card.vlt fast_card_tb.cpp
 	@mkdir -p $(BUILD)

@@ -20,7 +20,8 @@
 // card a 68882.
 //
 // A4000, with CARD, makes the whole an Amiga 4000: its main board, and the 68030 on its processor card. FAST puts
-// FES's fast 680x0 on that card instead, with cpu_clk at six times clk, and no FPU.
+// FES's fast 680x0 on that card instead, with cpu_clk at six times clk, and no FPU. EXT_ROM, with FAST, adds a second ROM
+// at E00000, as AROS needs it: the upload is the ROM of F80000 and then that one, 512 KiB each.
 //
 // CD32, with AGA, makes the A1200 a CD32: the upload is its Kickstart and then its extended
 // ROM, 512 KiB each. It has no floppies and no hard disk. Its disc is fes.media.atapi-cd,
@@ -40,6 +41,7 @@ module fes_amiga_core
     parameter bit FPU = 1'b0,
     parameter bit A4000 = 1'b0,
     parameter bit FAST = 1'b0,
+    parameter bit EXT_ROM = 1'b0,
     parameter bit ECS = 1'b0,
     parameter bit GAYLE = 1'b0,
     parameter logic [1:0] CHIP_MASK = 2'b00,
@@ -290,7 +292,7 @@ module fes_amiga_core
         logic [7:0]  nv_wdata, nv_rdata;
         // The clock is the PLL's (model_clocks.py).
         a1200_machine #(.DRIVES(2), .CD32(CD32), .A4000(A4000), .CLOCK_HZ(NTSC ? 28_645_833 : 28_373_016)) machine (
-            .clk, .rst(machine_reset), .ntsc(NTSC), .ext_rom(CD32), .phase, .cpu_clk_en_p, .cpu_clk_en_n,
+            .clk, .rst(machine_reset), .ntsc(NTSC), .ext_rom(CD32 || EXT_ROM), .phase, .cpu_clk_en_p, .cpu_clk_en_n,
             .cpu_reset_in_n, .cpu_reset_out, .cpu_addr, .cpu_beyond, .cpu_as_n, .cpu_rw, .cpu_fc, .cpu_siz, .cpu_dout,
             .cpu_din, .cpu_dsack_n, .cpu_berr_n, .cpu_avec_n, .cpu_ipl_n,
             .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr,
@@ -325,7 +327,7 @@ module fes_amiga_core
             logic [255:0] mem_wdata;
             logic [3:0]   mem_got;
             logic [63:0]  mem_rdata [4];
-            fast_card card (
+            fast_card #(.EXT_ROM(EXT_ROM)) card (
                 .clk, .fast_clk(cpu_clk), .rst(cpu_reset), .memory_ready(card_cleared), .phase0(phase[0]),
                 .board_reset_in_n(cpu_reset_in_n), .board_reset_out(cpu_reset_out),
                 .board_addr(cpu_addr), .board_beyond(cpu_beyond), .board_as_n(cpu_as_n), .board_rw(cpu_rw), .board_fc(cpu_fc), .board_siz(cpu_siz),
