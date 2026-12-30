@@ -145,8 +145,8 @@ DE25-Nano. A result belongs to the build that ran, so a later change to the RTL 
 | `cd32-ntsc` | Not noted | The start screen, four discs and a high score kept in the save memory |
 | `a4000-pal` | Passed, with the FPU and 16 and 48 MiB of fast RAM | Kickstart 3.0 and 3.1, Workbench 3.1 from hard disk and floppy, three floppy games, a WHDLoad game |
 | `a4000-ntsc` | Passed, with the FPU and 16 and 48 MiB of fast RAM | Workbench 3.1 from hard disk, one floppy game |
-| `a4000fast-pal` | Passed | Workbench 3.1 from hard disk, two floppy games, a WHDLoad game |
-| `a4000fast-ntsc` | Passed | Workbench 3.1 from hard disk, one floppy game |
+| `a4000fast-pal` | Passed, with the FPU | Workbench 3.1 from hard disk, two floppy games, a WHDLoad game, benchmarks and demos that use the FPU |
+| `a4000fast-ntsc` | Passed, with the FPU | Workbench 3.1 from hard disk, one floppy game, a demo that uses the FPU |
 
 [Real software on a DE25-Nano](../../../cores/fes-amiga/docs/tested-software.md) lists every title,
 how far it was played, what failed and which build ran. Those builds have the 68000 and the 68EC020 from
@@ -166,7 +166,7 @@ The whole design takes this much of the device's 46,800 ALMs:
 | `a1230fpu-pal`, `a1230fpu-ntsc` | 27,826 and 27,831 | e80c6e8 |
 | `cd32-pal` | 18,957 | eddb1c3 |
 | `a4000-pal`, `a4000-ntsc` | 27,984 and 28,045 | c388d6d |
-| `a4000fast-pal`, `a4000fast-ntsc` | 28,645 and 28,381 | 2a14d61 |
+| `a4000fast-pal`, `a4000fast-ntsc` | 32,802 and 32,700 | 42727c1 |
 
 ## Run
 
@@ -202,7 +202,7 @@ CD32 also gets a save memory from the host, and a small program changes a page o
   is in the host's software.
 - **The 68030's clock.** Without the FPU it has 0.70 ns to spare in PAL and 0.62 ns in NTSC, with it
   0.63 and 0.47 ns, and in the A4000 0.65 and 0.61 ns. The FPU isn't what limits it. That changes from fit to fit: an earlier one had 0.003 ns.
-- **The fast 680x0's clock.** It has 0.39 ns to spare in PAL and 0.21 ns in NTSC. Earlier fits had as little as 0.17 ns.
+- **The fast 680x0's clock.** It has 0.10 ns to spare in PAL and 0.39 ns in NTSC; which of the two is tighter changes from fit to fit.
 - **Clock review.** `parent_sha256` in `model_clocks.py` is still empty for every model. Packages are
   built without it.
 - **SDRAM pins.** The controller meets the chip's data sheet with half a clock,

@@ -56,6 +56,6 @@ pages on. Anything that waits for the chips, such as drawing into chip RAM, gain
 
 ## In the FPGA
 
-The PAL machine takes 61 % of a DE25-Nano's logic and half of its block RAM. The processor's clock is the tight one: it
-keeps 0.2 to 0.4 ns, and only with Quartus's high performance effort and its router's maximum timing effort, which `build.py`
+The PAL machine takes 70 % of a DE25-Nano's logic and half of its block RAM; the FPU is 8 % of the logic. The processor's clock is the tight one: it
+keeps 0.1 to 0.4 ns, and only with Quartus's high performance effort and its router's maximum timing effort, which `build.py`
 asks for in this model alone.
