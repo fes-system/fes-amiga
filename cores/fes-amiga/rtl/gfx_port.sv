@@ -46,13 +46,13 @@ module gfx_port (
         if (push) begin queue[head[3:0]] <= pushed; head <= head + 5'd1; end
         if (rst) head <= '0;
     end
-    logic rst_there = 1'b1;
+    logic rst_there = 1'b1;                                    // head is 0 all the while, so head_there needs no reset
     wire  load = tail != head_there && (!e_valid || e_take);
     always_ff @(posedge clk) begin
         rst_there <= rst; head_there <= head;
         if (e_take) e_valid <= 1'b0;
         if (load) begin {e_read, e_addr, e_be, e_data} <= queue[tail[3:0]]; e_valid <= 1'b1; tail <= tail + 5'd1; end
-        if (rst_there) begin tail <= '0; head_there <= '0; e_valid <= 1'b0; end
+        if (rst_there) begin tail <= '0; e_valid <= 1'b0; end
     end
 
     // The operand. -----------------------------------------------------------------------------
@@ -62,8 +62,8 @@ module gfx_port (
     logic [1:0]   n;
     logic         w, registers, second;    // the second line of an operand that lies in two
     logic [31:0]  v;                       // its bytes, the first in bits 7 to 0
-    logic [159:0] wide;
-    logic [19:0]  wide_be;
+    logic [31:0]  turned;                  // those bytes where they belong in a long word, the same in all of them
+    logic [6:0]   turned_be;               // which they are, from the long word on that the first is in
     logic         held = 1'b0, held_regs;  // the line that is being put together
     logic [26:4]  held_line;
     logic [15:0]  held_be;
@@ -78,8 +78,9 @@ module gfx_port (
     logic         fits, hit;               // it goes into the line that is held; the line is kept
     logic [31:0]  part;
     wire          crosses = {1'b0, a[3:0]} + (5'd1 << n) > 5'd16;
+    wire  [19:0]  wide_be = 20'(turned_be) << {a[3:2], 2'b00};
     wire  [15:0]  new_be = second ? 16'(wide_be[19:16]) : wide_be[15:0];
-    wire  [127:0] new_data = second ? 128'(wide[159:128]) : wide[127:0];
+    wire  [127:0] new_data = {4{turned}};
     wire          flush = held && !full && (state == ASK || (state == REPLY && registers) || (state == IDLE && (held_regs || pause == '1)) ||
                                             ((state == MERGE || state == MERGE2) && !fits));
     wire          ask = state == ASK && !held && !full;
@@ -98,8 +99,8 @@ module gfx_port (
                 if (we) begin ack <= 1'b1; kept <= 1'b0; end
             end
             PLACE: begin
-                wide <= 160'(v) << {a[3:0], 3'd0};
-                wide_be <= (n == 2'd0 ? 20'h1 : n == 2'd1 ? 20'h3 : 20'hF) << a[3:0];
+                for (int i = 0; i < 4; i++) turned[8*i +: 8] <= v[{2'(i) - a[1:0], 3'd0} +: 8];
+                turned_be <= (n == 2'd0 ? 7'h1 : n == 2'd1 ? 7'h3 : 7'hF) << a[1:0];
                 line <= a[26:4]; fits <= held && !held_regs && !registers && held_line == a[26:4];
                 status_read <= a[15:2] == 14'h4;
                 state <= w ? MERGE : registers ? REPLY : LOOK;
