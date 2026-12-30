@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 1 << 17; i++) r.a1200_sim_top__DOT__rom[i] = rom[2 * i] << 16 | rom[2 * i + 1];
         for (int i = 0; i < 1 << 18; i++) { uint64_t v = 0; for (int b = 0; b < 8; b++) v = v << 8 | ram[8 * i + b]; r.a1200_sim_top__DOT__ram[i] = v; }
 
-        t.ntsc = 0; t.fast_ram = 0; t.fd_disk_in = 0; t.fd_protect = 0; t.fd_ack = 0; t.fd_rdata = 0; t.hd_present = 0; t.hd_done = t.hd_buf_we = 0; t.hd_buf_addr = 0; t.key_valid = t.key_up = t.key_code = 0;
+        t.ntsc = 0; t.fast_ram = 0; t.fd_disk_in = 0; t.fd_protect = 0; t.fd_raw = 0; t.fd_ack = 0; t.fd_rdata = 0; t.hd_present = 0; t.hd_done = t.hd_buf_we = 0; t.hd_buf_addr = 0; t.key_valid = t.key_up = t.key_code = 0;
         t.joy0_n = t.joy1_n = 15; t.fire0_n = t.fire1_n = 3; t.rst = 1; t.clk = 0;
         // The second full frame counts; it only needs its upper part.
         int frames = 0, last_y = 0;

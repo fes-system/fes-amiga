@@ -27,7 +27,7 @@ module disks_top (
     output logic [15:0]  buf_wdata,
     input  logic [15:0]  buf_rdata,
     input  logic [1:0]   drive_req, drive_we,
-    input  logic [18:0]  drive_addr [2],
+    input  logic [20:0]  drive_addr [2],
     input  logic [15:0]  drive_wdata [2],
     output logic [1:0]   drive_ack,
     output logic [15:0]  drive_rdata,
@@ -48,6 +48,7 @@ module disks_top (
 );
     logic [2:0]   verify, verify_done;
     logic         verify_ok, hard_busy, hard_written, req, we, done;
+    logic [1:0]   raw;
     logic [31:0]  crc [2];
     logic [27:4]  addr;
     logic [15:0]  be;

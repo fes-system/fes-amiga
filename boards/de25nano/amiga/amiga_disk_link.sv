@@ -10,8 +10,8 @@
 // host may be busy with the shared sector.
 //
 // Floppies: the image lies in the window, and the drives read and write its
-// words in place. Checking a new image is a CRC-32 over it, about 0.1 s, in
-// between everything else.
+// words in place. Checking a new image is a CRC-32 over it, about 0.1 s
+// for an ADF and 0.3 s for raw tracks, in between everything else.
 module amiga_disk_link
     import amiga_board_pkg::*;
 (
@@ -19,6 +19,7 @@ module amiga_disk_link
     // amiga_disks: units 0, 1 and 2.
     input  logic [2:0]   verify,
     input  logic [31:0]  crc [2],
+    input  logic [1:0]   raw,
     output logic [2:0]   verify_done,
     output logic         verify_ok,        // a floppy's; the hard disk needs no check
     output logic         hard_busy, hard_written,
@@ -32,7 +33,7 @@ module amiga_disk_link
     input  logic [15:0]  buf_rdata,
     // The floppy drives, in words, held until ack.
     input  logic [1:0]   drive_req, drive_we,
-    input  logic [18:0]  drive_addr [2],
+    input  logic [20:0]  drive_addr [2],
     input  logic [15:0]  drive_wdata [2],
     output logic [1:0]   drive_ack,
     output logic [15:0]  drive_rdata,
@@ -47,7 +48,8 @@ module amiga_disk_link
 );
     localparam logic [27:4] CONTROL = 24'(`FES_DE25_ATA_PAGED_WINDOW_OFFSET >> 4),
                             SECTOR  = CONTROL + 24'(`FES_DE25_ATA_PAGED_DATA_OFFSET >> 4);
-    localparam logic [15:0] LAST_BEAT = 16'({ADF_SECTORS, 5'd0} - 16'd1);
+    localparam logic [17:0] ADF_LAST    = {ADF_SECTORS, 5'd0} - 18'd1,
+                            TRACKS_LAST = {TRACKS_SECTORS, 5'd0} - 18'd1;
     localparam logic [6:0]  POLL = 7'd127;                   // 4.5 us from answer to question
 
     // The Amiga's words have their first byte on top.
@@ -80,7 +82,7 @@ module amiga_disk_link
             automatic logic d = !drive_req[0];
             req <= 1'b1; given <= 1'b1; owner <= d ? DF1 : DF0;
             we <= drive_we[d]; lane <= drive_addr[d][2:0];
-            addr <= FLOPPY_BASE[27:4] + (d ? FLOPPY_STRIDE[27:4] : '0) + 24'(drive_addr[d][18:3]);
+            addr <= FLOPPY_BASE[27:4] + (d ? FLOPPY_STRIDE[27:4] : '0) + 24'(drive_addr[d][20:3]);
             be <= 16'd3 << {drive_addr[d][2:0], 1'b0}; wdata <= {8{swap(drive_wdata[d])}};
         end else if (hard_req) begin
             req <= 1'b1; owner <= HARD;
@@ -175,7 +177,7 @@ module amiga_disk_link
     endfunction
     enum logic [1:0] {REST, READ, SUM, JUDGE} check;
     logic         checked;                                   // drive
-    logic [15:0]  at;
+    logic [17:0]  at;
     logic [2:0]   k;
     logic [127:0] image;
     logic [31:0]  sum;
@@ -199,8 +201,8 @@ module amiga_disk_link
                     sum <= crc32(sum, image[15:0]); image <= image >> 16;
                     k <= k + 3'd1;
                     if (k == '1) begin
-                        at <= at + 16'd1;
-                        check <= at == LAST_BEAT ? JUDGE : READ;
+                        at <= at + 18'd1;
+                        check <= at == (raw[checked] ? TRACKS_LAST : ADF_LAST) ? JUDGE : READ;
                     end
                 end
                 JUDGE: check <= REST;

@@ -18,7 +18,7 @@ says what that covers.
 | Gayle | The A600's address map, IDE port with its interrupt, and ID. The PCMCIA slot is empty |
 | Memory | 512 KiB to 2 MiB of chip RAM, 512 KiB of slow RAM at C00000 if wanted, Kickstart at F80000, an extension ROM at E00000 if wanted |
 | Expansion | Two boards beside the machine, if wanted: 2, 4 or 8 MiB of fast RAM, and a hard disk controller that Kickstart 1.3 and later start from |
-| Around it | Keyboard controller with its handshake, 1 to 4 floppy drives that read and write ADF images, the analogue audio filters |
+| Around it | Keyboard controller with its handshake, 1 to 4 floppy drives that read and write ADF images and play images of raw tracks, the analogue audio filters |
 
 `rtl/a1200_machine.sv` is an Amiga 1200 with the AGA chips, for the
 [shared 68EC020](https://github.com/fes-system/fes/blob/main/sources/misteross/cores/fes-common/rtl/m68020/README.md): [docs/a1200.md](docs/a1200.md). It is a CD32 too:
@@ -55,6 +55,8 @@ commented there; these are the ones that need more than a line.
   23,000 clocks, while its header passes the head, also when the head changed
   sides just before the sync words. What Paula writes goes back to the image the
   same way; `fd_writing` is set while a track is on its way in.
+  With `fd_raw` the image is raw tracks: MFM cells with how long they last, noise
+  included, for disks that no list of sectors can hold. The drive reads those only.
 - **Expansion.** `exp_sel` claims a CPU cycle for a board by its address alone,
   and `exp_ready` ends it. `rtl/zorro.sv` goes there, with `rtl/ata_drive.sv`
   behind it. The drive asks for one sector at a time and passes it through a
@@ -86,7 +88,7 @@ register.
 | `cia8520.sv` | One CIA |
 | `zorro.sv`, `disk_rom.sv` | Fast RAM and the disk controller, which configure themselves; the controller's boot ROM |
 | `ata_drive.sv` | An ATA hard disk, for that controller or an IDE port |
-| `a500_keyboard.sv`, `floppy_drive.sv`, `a500_audio.sv` | The parts around the chips |
+| `a500_keyboard.sv`, `floppy_drive.sv`, `floppy_tracks.sv`, `a500_audio.sv` | The parts around the chips |
 
 Notes on the timing are at the head of each file and next to the rule they
 explain.

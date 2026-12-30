@@ -8,3 +8,7 @@ public_flat_rd -module "a500_machine" -var "dsk_wg"
 public_flat_rd -module "paula_disk" -var "int_blk"
 // Where the disk under the head is.
 public_flat_rd -module "floppy_drive" -var "off"
+public_flat_rd -module "floppy_tracks" -var "state"
+public_flat_rd -module "floppy_tracks" -var "beat"
+public_flat_rd -module "floppy_tracks" -var "track_q"
+public_flat_rd -module "a500_machine" -var "d_index_n"
