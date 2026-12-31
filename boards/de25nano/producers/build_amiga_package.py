@@ -92,11 +92,11 @@ MACHINE = Machine(
                       '512 KiB Kickstart, 2 MiB of chip RAM, 16 MiB of fast RAM and a 48 MiB Zorro III board, all in the '
                       'board SDRAM, two floppy drives, a writable hard disk on its IDE port, and a relative mouse',
         'a4000fast-pal': 'Standard DE25 Amiga 4000, PAL, with a pipelined processor of FES at 170 MHz that has the 68040\'s '
-                         'instructions and MMU but no FPU, 128 KiB of second-level cache, AGA chips, an uploaded 512 KiB '
+                         'instructions, MMU and FPU, 128 KiB of second-level cache, AGA chips, an uploaded 512 KiB '
                          'Kickstart, 2 MiB of chip RAM, 16 MiB of fast RAM and a 48 MiB Zorro III board, all in the board '
                          'SDRAM, two floppy drives, a writable hard disk on its IDE port, and a relative mouse',
         'a4000fast-ntsc': 'Standard DE25 Amiga 4000, NTSC, with a pipelined processor of FES at 172 MHz that has the 68040\'s '
-                          'instructions and MMU but no FPU, 128 KiB of second-level cache, AGA chips, an uploaded 512 KiB '
+                          'instructions, MMU and FPU, 128 KiB of second-level cache, AGA chips, an uploaded 512 KiB '
                           'Kickstart, 2 MiB of chip RAM, 16 MiB of fast RAM and a 48 MiB Zorro III board, all in the board '
                           'SDRAM, two floppy drives, a writable hard disk on its IDE port, and a relative mouse',
         'amiganext-pal': 'Standard DE25 AmigaNext, PAL, an Amiga 4000 for AROS with a pipelined processor of FES at 170 MHz '

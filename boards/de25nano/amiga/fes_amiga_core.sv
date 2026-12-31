@@ -20,8 +20,8 @@
 // card a 68882.
 //
 // A4000, with CARD, makes the whole an Amiga 4000: its main board, and the 68030 on its processor card. FAST puts
-// FES's fast 680x0 on that card instead, with cpu_clk at six times clk, and no FPU. EXT_ROM, with FAST, adds a second ROM
-// at E00000, as AROS needs it: the upload is the ROM of F80000 and then that one, 512 KiB each.
+// FES's fast 680x0 on that card instead, with an FPU of its own and cpu_clk at six times clk. EXT_ROM, with FAST,
+// adds a second ROM at E00000, as AROS needs it: the upload is the ROM of F80000 and then that one, 512 KiB each.
 //
 // GFX, with FAST, adds the graphics board (gfx_board.sv), whose memory is in the host's window as well.
 //
