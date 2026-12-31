@@ -180,6 +180,7 @@ static u16 wait_for(u16 sources) {
 }
 
 static void measure_lags(void) {
+    wait_frame();                                   // above the picture, whose DMA would hold up a reading by up to 20 E
     irq_off();
     lag = 0;
     const u32 t = now();
