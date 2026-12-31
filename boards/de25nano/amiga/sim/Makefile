@@ -17,6 +17,7 @@
 #              reaches the host's memory (board_tb.cpp)
 #   plus, a600, a1200, a1230, fpu, a4000, fast, next, cd32  the same for the A500+, the A600, the A1200, one with the 68030
 #              card, that with an FPU, the A4000, that with the fast 680x0, the AmigaNext, and the CD32
+#   a1200-ntsc, cd32-ntsc  the A1200 and the CD32 in NTSC
 VERILATOR ?= verilator
 PYTHON ?= python3
 BUILD ?= build
@@ -51,6 +52,8 @@ a600_model := -DFES_AMIGA_600
 a600_run := --a600
 a1200_model := -DFES_AMIGA_1200
 a1200_run := --a1200
+a1200-ntsc_model := -DFES_AMIGA_1200_NTSC
+a1200-ntsc_run := --a1200 --ntsc
 a1230_model := -DFES_AMIGA_1200_030
 a1230_run := --card
 fpu_model := -DFES_AMIGA_1200_030_FPU
@@ -63,11 +66,13 @@ next_model := -DFES_AMIGA_NEXT
 next_run := --next
 cd32_model := -DFES_AMIGA_CD32
 cd32_run := --cd32
+cd32-ntsc_model := -DFES_AMIGA_CD32_NTSC
+cd32-ntsc_run := --cd32 --ntsc
 
-.PHONY: test test-rest test-aga test-a4000 lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-next lint-cd32 memory a1200-memory disks graphics cd save input picture pal ntsc plus a600 a1200 a1230 fpu a4000 fast next cd32 clean
+.PHONY: test test-rest test-aga test-a4000 lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-next lint-cd32 memory a1200-memory disks graphics cd save input picture pal ntsc plus a600 a1200 a1230 fpu a4000 fast next cd32 a1200-ntsc cd32-ntsc clean
 test: test-rest test-aga test-a4000
 test-rest: lint memory a1200-memory disks graphics cd save input picture pal ntsc plus a600
-test-aga: a1200 a1230 fpu cd32
+test-aga: a1200 a1200-ntsc a1230 fpu cd32 cd32-ntsc
 test-a4000: a4000 fast next
 
 # The files are written again only where they differ, so their ages stay right.
@@ -144,9 +149,9 @@ $(BUILD)/picture/Vamiga_picture $(BUILD)/picture_ntsc/Vamiga_picture: ../amiga_p
 		> $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 # The simulation top leaves ports open; lint checks the component on its own.
-pal ntsc plus a600 a1200 a1230 fpu a4000 fast next cd32: %: $(BUILD)/%/Vboard_top
+pal ntsc plus a600 a1200 a1230 fpu a4000 fast next cd32 a1200-ntsc cd32-ntsc: %: $(BUILD)/%/Vboard_top
 	$< $(DIAGNOSTIC) $($*_run)
-$(BUILD)/pal/Vboard_top $(BUILD)/ntsc/Vboard_top $(BUILD)/plus/Vboard_top $(BUILD)/a600/Vboard_top $(BUILD)/a1200/Vboard_top $(BUILD)/a1230/Vboard_top $(BUILD)/fpu/Vboard_top $(BUILD)/a4000/Vboard_top $(BUILD)/fast/Vboard_top $(BUILD)/next/Vboard_top $(BUILD)/cd32/Vboard_top: $(BUILD)/%/Vboard_top: $(STAGE)/sources.f board_top.sv board_tb.cpp
+$(BUILD)/pal/Vboard_top $(BUILD)/ntsc/Vboard_top $(BUILD)/plus/Vboard_top $(BUILD)/a600/Vboard_top $(BUILD)/a1200/Vboard_top $(BUILD)/a1230/Vboard_top $(BUILD)/fpu/Vboard_top $(BUILD)/a4000/Vboard_top $(BUILD)/fast/Vboard_top $(BUILD)/next/Vboard_top $(BUILD)/cd32/Vboard_top $(BUILD)/a1200-ntsc/Vboard_top $(BUILD)/cd32-ntsc/Vboard_top: $(BUILD)/%/Vboard_top: $(STAGE)/sources.f board_top.sv board_tb.cpp
 	$(VERILATOR) $(SIMFLAGS) $($*_model) --x-assign unique --x-initial unique --no-timing -Wno-fatal -Wno-lint \
 		-Wno-style -I$(STAGE) -I$(STAGE)/generated --top-module board_top --Mdir $(@D) -f $< board_top.sv \
 		$(CHIP) $(HERE)/board_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
