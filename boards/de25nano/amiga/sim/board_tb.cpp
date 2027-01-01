@@ -110,6 +110,9 @@ public:
         require((window(W_STATUS) & 9) == 1 && window(W_FAULT) == 0, "the window takes no grant");
         run(16);
     }
+    // After a hold, what was under way still goes out. A copy of the save memory takes
+    // the longest, about 0.1 ms; this waits 0.4 ms, at about 10 ns for a read.
+    void drain() { for (int i = 0; (window(W_STATUS) & 6) != 6; i++) require(i < 40000, "the window doesn't drain"); }
 
     // One request: the answer, and whether it is an error.
     uint32_t request(int opcode, int index, uint32_t argument) {
@@ -654,7 +657,7 @@ int main(int argc, char **argv) {
         require(b.save(0x30) == 1, "the save memory's image does not come");
         require(!memcmp(b.memory(SAVES + 0x30000), saved.data(), 1024), "the save memory's image is wrong");
         b.ask(EXECUTION, 0, 0);
-        for (int i = 0; (b.window(W_STATUS) & 6) != 6; i++) require(i < 1000, "the window doesn't drain");
+        b.drain();
         printf("The save memory came from the host and went back with a page changed\n");
     }
 
@@ -683,7 +686,7 @@ int main(int argc, char **argv) {
             require(!memcmp(g + 0x100000 + i, want, 4), "the graphics board's picture is wrong at " + std::to_string(i));
         }
         b.ask(EXECUTION, 0, 0);
-        for (int i = 0; (b.window(W_STATUS) & 6) != 6; i++) require(i < 1000, "the window doesn't drain");
+        b.drain();
         printf("The graphics board showed %d pictures of its own and played %zu pairs of samples\n", b.own_pictures, b.tones.size());
     }
 
