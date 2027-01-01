@@ -84,7 +84,8 @@ enable:	move.w	#-126,%d0
 | Others use this line as well, so the system always goes on to the next one.
 	.globl	interrupt, fill
 interrupt:
-	btst	#6,12(%a1)
+	move.l	12(%a1),%d0			| the registers answer long words only
+	btst	#30,%d0
 	beq.s	1f
 	moveq	#1,%d0
 	move.l	%d0,4(%a1)
