@@ -317,6 +317,13 @@ module fes_amiga_core
         logic        nv_we, nv_idle, nv_changed;
         logic [9:0]  nv_addr;
         logic [7:0]  nv_wdata, nv_rdata;
+        // The board's sound goes beside the machine's own.
+        logic               sound_int_n;
+        logic signed [15:0] machine_left, machine_right;
+        if (!GFX) begin : no_sound
+            assign sound_int_n = 1'b1;
+            assign {audio_left, audio_right} = {machine_left, machine_right};
+        end
         // The clock is the PLL's (model_clocks.py).
         a1200_machine #(.DRIVES(2), .CD32(CD32), .A4000(A4000), .CLOCK_HZ(NTSC ? 28_645_833 : 28_373_016)) machine (
             .clk, .rst(machine_reset), .ntsc(NTSC), .ext_rom(CD32 || EXT_ROM), .phase, .cpu_clk_en_p, .cpu_clk_en_n,
@@ -324,12 +331,12 @@ module fes_amiga_core
             .cpu_din, .cpu_dsack_n, .cpu_berr_n, .cpu_avec_n, .cpu_ipl_n,
             .ram_req, .ram_we, .ram_be, .ram_addr, .ram_wdata, .ram_rdata, .rom_req, .rom_addr,
             .rom_valid(rom_wait && memory_ack), .rom_rdata(cpu_memory), .exp_sel, .exp_ready, .exp_rdata,
-            .exp_int2_n(1'b1), .exp_int6_n(1'b1), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata,
+            .exp_int2_n(1'b1), .exp_int6_n(sound_int_n), .ide_cs_n, .ide_addr, .ide_rd, .ide_wr, .ide_wdata, .ide_rdata,
             .ide_wait(1'b0), .ide_irq, .fd_connected({second_drive, !CD32}), .fd_disk_in(drive_in), .fd_protect(drive_protect), .fd_raw(drive_raw), .fd_req(drive_req),
             .fd_we(drive_we), .fd_addr(drive_addr), .fd_wdata(drive_wdata), .fd_ack(drive_ack), .fd_rdata(drive_rdata),
             .fd_writing(drive_writing), .fd_led(),
             .rgb, .hsync_n(), .vsync_n(), .csync_n(), .hblank(), .vblank(), .long_field(), .video_x, .video_y,
-            .audio_l(audio_left), .audio_r(audio_right), .power_led(),
+            .audio_l(machine_left), .audio_r(machine_right), .power_led(),
             .key_valid, .key_code, .key_up, .key_ready, .caps_led(), .joy0_n, .joy1_n, .fire0_n, .fire1_n,
             .mid_n(2'b11), .pot_pos(no_paddles),
             .cd_disc, .cd_first, .cd_last, .cd_toc_track, .cd_toc_data, .cd_read_start, .cd_read_stop, .cd_read_from,
@@ -373,9 +380,28 @@ module fes_amiga_core
                 logic [127:0] e_data, answer_data;
                 (* preserve, dont_merge *) logic port_reset = 1'b1;
                 always_ff @(posedge clk) port_reset <= !card_cleared;
+                // The sound part's registers are a page of their own, from 07FE0000 on. The address is there a clock before the request.
+                logic         for_sound, gfx_ack, sound_ack;
+                logic [31:0]  gfx_rdata, sound_rdata;
+                always_ff @(posedge cpu_clk) for_sound <= port_addr[26:16] == 11'h7FE;
+                assign port_ack   = gfx_ack || sound_ack;
+                assign port_rdata = for_sound ? sound_rdata : gfx_rdata;
+                logic signed [15:0] sound_left, sound_right;
+                board_sound sound (
+                    .clk, .fast_clk(cpu_clk), .fast_rst(port_reset), .rst(expansion_reset), .req(port_req && for_sound), .we(port_we),
+                    .addr(port_addr[4:2]), .wdata(port_wdata), .ack(sound_ack), .rdata(sound_rdata), .int_n(sound_int_n),
+                    .left(sound_left), .right(sound_right));
+                function automatic logic signed [15:0] add(input logic signed [15:0] a, input logic signed [15:0] b);
+                    automatic logic signed [16:0] sum = 17'(a) + 17'(b);
+                    return sum[16] == sum[15] ? sum[15:0] : {sum[16], {15{!sum[16]}}};
+                endfunction
+                always_ff @(posedge clk) begin
+                    audio_left  <= add(machine_left, sound_left);
+                    audio_right <= add(machine_right, sound_right);
+                end
                 gfx_port port (
-                    .clk, .fast_clk(cpu_clk), .rst(port_reset), .req(port_req), .we(port_we), .addr(port_addr), .size(port_size),
-                    .wdata(port_wdata), .ack(port_ack), .rdata(port_rdata), .e_valid, .e_read, .e_addr, .e_be, .e_data,
+                    .clk, .fast_clk(cpu_clk), .rst(port_reset), .req(port_req && !for_sound), .we(port_we), .addr(port_addr), .size(port_size),
+                    .wdata(port_wdata), .ack(gfx_ack), .rdata(gfx_rdata), .e_valid, .e_read, .e_addr, .e_be, .e_data,
                     .e_take, .answer, .answer_data, .status({gfx_pictures, 14'd0, gfx_between}), .working);
                 gfx_board board (
                     .clk, .reset_n(!cold_reset), .hold(gfx_hold), .board_off(expansion_reset), .e_valid, .e_read, .e_addr, .e_be,

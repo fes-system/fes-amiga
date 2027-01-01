@@ -13,6 +13,7 @@
 #   a1200      Lisa against a model (lisa_tb.cpp), and random AGA pictures on the whole
 #              A1200 with the FES 68EC020 (a1200_scenes.cpp)
 #   gary       an A4000's Fat Gary and Ramsey (fat_gary_tb.cpp)
+#   sound      the AmigaNext's sound part against a model (sound_tb.cpp)
 #   cd32       Akiko, the drive, the save memory and the pad against models (cd32_chips_tb.cpp)
 #   boot-cd32  the CD32 with its two ROMs and a disc (cd32_tb.cpp)
 #   boot       a 512 KB Kickstart on the A1200: make boot ROM=<file> (a1200_tb.cpp)
@@ -48,8 +49,8 @@ WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && e
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 --x-assign unique --x-initial unique --no-timing -Wno-fatal \
 	-Wno-lint -Wno-style --top-module a500_sim_top -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
 
-.PHONY: test lint chips tracks ata machine a1200 cd32 gary lisa scenes boot boot-030 boot-030fpu boot-a4000 boot-a4000fast boot-amiganext boot-cd32 fast vats clean
-test: lint chips tracks ata machine a1200 cd32 gary fast
+.PHONY: test lint chips tracks ata machine a1200 cd32 gary sound lisa scenes boot boot-030 boot-030fpu boot-a4000 boot-a4000fast boot-amiganext boot-cd32 fast vats clean
+test: lint chips tracks ata machine a1200 cd32 gary sound fast
 a1200: lisa scenes
 
 lint:
@@ -142,6 +143,15 @@ $(BUILD)/gary/Vfat_gary: $(RTL)/fat_gary.sv fat_gary_tb.cpp
 	$(VERILATOR) --cc --exe --build -j $(JOBS) -O3 $(WARNINGS) --x-assign unique --x-initial unique \
 		-CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2" --top-module fat_gary --Mdir $(@D) \
 		$< $(abspath fat_gary_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
+
+# What the AmigaNext's board has for sound.
+sound: $(BUILD)/sound/Vboard_sound
+	@for seed in 1 2 3 4; do echo "--seed $$seed"; done | xargs -P $(JOBS) -L 1 $<
+$(BUILD)/sound/Vboard_sound: $(RTL)/board_sound.sv sound_tb.cpp
+	@mkdir -p $(BUILD)
+	$(VERILATOR) --cc --exe --build -j $(JOBS) -O3 $(WARNINGS) --x-assign unique --x-initial unique \
+		-CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2" --top-module board_sound --Mdir $(@D) \
+		$< $(abspath sound_tb.cpp) > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 # What a CD32 has beside an A1200, against models.
 cd32: $(BUILD)/cd32_chips/Vcd32_chips_top
