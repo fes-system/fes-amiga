@@ -72,6 +72,8 @@ public:
     const bool ntsc, a1200, fast;
     uint64_t clocks = 0;                      // of the machine
     int own_pictures = 0;                     // the graphics board's
+    bool listen = false;
+    std::vector<uint32_t> tones;              // the pairs of samples that the machine sent, each once
     int pictures = 0, sounds = 0, loud = 0;   // compared so far
     std::vector<uint8_t> hard_disk;           // the image behind the page
     int sectors_read = 0, sectors_written = 0;
@@ -259,6 +261,8 @@ private:
             sent_[pixels_ % RING * 2 + t.half] = t.rgb;
             pixels_ += t.half;
         }
+        if (listen && uint16_t(t.audio_left) && (tones.empty() || tones.back() != (uint32_t(uint16_t(t.audio_left)) << 16 | uint16_t(t.audio_right))))
+            tones.push_back(uint32_t(uint16_t(t.audio_left)) << 16 | uint16_t(t.audio_right));
         heard_[clocks % RING] = uint32_t(uint16_t(t.audio_right)) << 16 | uint16_t(t.audio_left);
         const bool taken = t.reset_n && t.win_write && !t.win_waitrequest;
         uint32_t address = 0;
@@ -393,16 +397,21 @@ std::vector<uint8_t> save_rom(int page, const uint8_t *bytes) {
 
 // A program for the AmigaNext: it gives both Zorro III boards their addresses, 40000000 and 48000000, notes on the
 // second, the graphics board, what the boards said of themselves, reads that back and writes it again 256 bytes on, fills a
-// picture, copies the notes into it, shows it, waits for the blitter and leaves a mark at 200.
+// picture, copies the notes into it, shows it, waits for the blitter and leaves a mark at 200. While the blitter fills it
+// starts the sound part, writes 600 pairs, and notes at 204 that part's version, its status and INTREQ before them and its
+// status after them.
 std::vector<uint8_t> graphics_rom() {
     static const uint16_t program[] = {0x0000, 0x4000, 0x00f8, 0x0008,       // stack and start
-        0x45f9, 0xff00, 0x0000, 0x142a, 0x0100, 0x357c, 0x4000, 0x0044, 0x1612, 0x182a, 0x0100, 0x1a2a, 0x0004, 0x1c2a,
-        0x0104, 0x357c, 0x4800, 0x0044, 0x41f9, 0x4800, 0x0000, 0x43f9, 0x4fff, 0x0000, 0x10c2, 0x10c3, 0x10c4, 0x10c5,
-        0x10c6, 0x20d1, 0x41f9, 0x4800, 0x0000, 0x2168, 0x0001, 0x0101, 0x237c, 0x0010, 0x0000, 0x0024, 0x237c, 0x0000,
-        0x1400, 0x002c, 0x237c, 0x02d0, 0x0500, 0x0030, 0x237c, 0x1122, 0x3300, 0x0034, 0x237c, 0x0000, 0x0001, 0x0038,
-        0x237c, 0x0000, 0x0000, 0x0020, 0x237c, 0x0010, 0xc850, 0x0024, 0x237c, 0x0001, 0x0042, 0x0030, 0x237c, 0x0000,
-        0x0002, 0x0038, 0x237c, 0x0010, 0x0000, 0x0008, 0x237c, 0x0000, 0x1400, 0x000c, 0x237c, 0x0000, 0x0001, 0x0004,
-        0x2029, 0x0010, 0x0800, 0x0000, 0x66f6, 0x217c, 0x600d, 0x600d, 0x0200, 0x60fe};
+        0x45f9, 0xff00, 0x0000, 0x142a, 0x0100, 0x357c, 0x4000, 0x0044, 0x1612, 0x182a, 0x0100, 0x1a2a, 0x0004,
+        0x1c2a, 0x0104, 0x357c, 0x4800, 0x0044, 0x41f9, 0x4800, 0x0000, 0x43f9, 0x4fff, 0x0000, 0x10c2, 0x10c3,
+        0x10c4, 0x10c5, 0x10c6, 0x20d1, 0x41f9, 0x4800, 0x0000, 0x2168, 0x0001, 0x0101, 0x237c, 0x0010, 0x0000,
+        0x0024, 0x237c, 0x0000, 0x1400, 0x002c, 0x237c, 0x02d0, 0x0500, 0x0030, 0x237c, 0x1122, 0x3300, 0x0034,
+        0x237c, 0x0000, 0x0001, 0x0038, 0x45f9, 0x4ffe, 0x0000, 0x2412, 0x7002, 0x2540, 0x0008, 0x7007, 0x2540,
+        0x0004, 0x4e71, 0x262a, 0x000c, 0x3839, 0x00df, 0xf01e, 0x203c, 0x4001, 0x8001, 0x323c, 0x0257, 0x2540,
+        0x0010, 0x0680, 0x0001, 0x0001, 0x51c9, 0xfff4, 0x2a2a, 0x000c, 0x7001, 0x2540, 0x0004, 0x237c, 0x0000,
+        0x0000, 0x0020, 0x237c, 0x0010, 0xc850, 0x0024, 0x237c, 0x0001, 0x0042, 0x0030, 0x237c, 0x0000, 0x0002,
+        0x0038, 0x237c, 0x0010, 0x0000, 0x0008, 0x237c, 0x0000, 0x1400, 0x000c, 0x237c, 0x0000, 0x0001, 0x0004,
+        0x2029, 0x0010, 0x0800, 0x0000, 0x66f6, 0x48e8, 0x003c, 0x0204, 0x217c, 0x600d, 0x600d, 0x0200, 0x60fe};
     std::vector<uint8_t> rom(1 << 20, 0xff);
     size_t at = 0;
     for (uint16_t v : program) { rom[at++] = v >> 8; rom[at++] = v; }
@@ -656,11 +665,18 @@ int main(int argc, char **argv) {
         b.restart();
         b.ask(EXECUTION, 0, 1);
         const uint8_t *g = b.memory(GRAPHICS), notes[9] = {0x2f, 0x8f, 0x3f, 0xaf, 0xdf, 0xfe, 0x50, 0x00, 0x01};
+        b.listen = true;
         b.all_clocks = true;                                              // HDMI's sync brings the pictures
         for (int i = 0; !b.own_pictures || memcmp(g + 0x200, "\x60\x0d\x60\x0d", 4); i++) {
             require(i < 60, "the graphics board shows no picture"); b.run(frame / 4);
         }
         require(!memcmp(g, notes, 9) && !memcmp(g + 0x101, notes + 1, 4), "the graphics board's configuration or memory is wrong");
+        auto noted = [&](int at) { return uint32_t(g[at] << 24 | g[at + 1] << 16 | g[at + 2] << 8 | g[at + 3]); };
+        require(noted(0x204) == 0xfe500101 && noted(0x208) == 0x40000000 && noted(0x20c) & 0x2000, "the sound part has no interrupt");
+        require(noted(0x210) > 500 && noted(0x210) <= 600, "the sound part's queue is wrong");
+        for (int i = 0; b.tones.size() < 600; i++) { require(i < 4, "the sound part is silent"); b.run(frame / 4); }
+        require(b.tones.size() == 600, "the sound part sends too much");
+        for (uint32_t i = 0; i < 600; i++) require(b.tones[i] == 0x40018001 + i * 0x10001, "the sound part's pair " + std::to_string(i) + " is wrong");
         for (int i = 0; i < 1280 * 720 * 4; i += 4) {
             const int x = i - (5120 * 10 + 80);
             const uint8_t *want = x >= 0 && x < 0x42 * 4 ? g + x : reinterpret_cast<const uint8_t *>("\x11\x22\x33");
@@ -668,7 +684,7 @@ int main(int argc, char **argv) {
         }
         b.ask(EXECUTION, 0, 0);
         for (int i = 0; (b.window(W_STATUS) & 6) != 6; i++) require(i < 1000, "the window doesn't drain");
-        printf("The graphics board showed %d pictures of its own\n", b.own_pictures);
+        printf("The graphics board showed %d pictures of its own and played %zu pairs of samples\n", b.own_pictures, b.tones.size());
     }
 
     require(b.window(W_FAULT) == 0 && b.read(TRANSPORT_FAULT) == 0, "the shell reports a fault");

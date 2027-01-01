@@ -30,6 +30,11 @@ mkdir -p system/Libs/Picasso96
 cp "$driver/AmigaNext.card" system/Libs/Picasso96/
 cp system/Devs/Monitors/P96 system/Devs/Monitors/AmigaNext
 cp "$driver/ScreenMode.prefs" system/Prefs/Env-Archive/SYS/
+# The sound driver, its modes, and AHI's settings, which choose it. AROS knows WAV files but leaves them switched off.
+cp "$driver/amiganext.audio" system/Devs/AHI/
+cp "$driver/AMIGANEXT" system/Devs/AudioModes/
+cp "$driver/ahi.prefs" system/Prefs/Env-Archive/SYS/
+cp system/Storage/DataTypes/WAVE system/Devs/DataTypes/
 rdbtool aros.hdf create size=300Mi + init > /dev/null
 rdbtool aros.hdf add size=95% name=DH0 dostype=DOS3 bootable=True > /dev/null
 files=()

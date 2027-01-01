@@ -22,7 +22,7 @@ each:
 | `fes.amiga-cd32`, `fes.amiga-cd32-ntsc` | `cd32-pal`, `cd32-ntsc` | [CD32](../../../cores/fes-amiga/docs/cd32.md): an A1200 with Akiko and a CD drive, without disks, Kickstart 3.1 and its extended ROM |
 | `fes.amiga-4000`, `fes.amiga-4000-ntsc` | `a4000-pal`, `a4000-ntsc` | [A4000](../../../cores/fes-amiga/docs/a4000.md): a 28 MHz 68030 with a 68882, AGA chips, 2 MiB of chip RAM, 16 MiB of fast RAM and 48 on a Zorro III board, the A4000's Kickstart 3.0 or 3.1 |
 | `fes.amiga-4000-fast`, `fes.amiga-4000-fast-ntsc` | `a4000fast-pal`, `a4000fast-ntsc` | [A4000 with FES's fast 680x0](../../../cores/fes-amiga/docs/a4000-fast.md): the same with a 68040-compatible processor at 170 MHz and 128 KiB of second-level cache, without an FPU |
-| `fes.amiga-next` | `amiganext-pal` | [AmigaNext](../../../cores/fes-amiga/docs/amiganext.md): that A4000 with AROS's two ROMs and a graphics board. PAL only |
+| `fes.amiga-next` | `amiganext-pal` | [AmigaNext](../../../cores/fes-amiga/docs/amiganext.md): that A4000 with AROS's two ROMs and a board for graphics and 16-bit sound. PAL only |
 
 ## What is here
 
