@@ -593,6 +593,7 @@ static u16 test_events(void) {
     CIAB(CRB) |= 0x80;
     CIAB(TODHI) = alarm >> 16; CIAB(TODMID) = alarm >> 8; CIAB(TODLO) = alarm;
     CIAB(CRB) &= 0x7f;
+    (void)CIAB(ICR);                                // the alarm also rings if the counter meets it half written
     seen = icr_b = 0; timed = EXTER;
     const u32 t = now();
     CIAB(ICR) = 0x84;
