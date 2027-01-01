@@ -197,8 +197,10 @@ module fes_amiga_core
     // DF1 is connected only when it has a disk as the machine starts. Kickstart
     // 1.3 polls an empty DF1 by stepping its head, without waiting for its turn at
     // the drives. When that meets a read of DF0, AmigaDOS asks for DF0's disk back.
+    // hold, not machine_reset: one register for synchronous clears and a clock enable
+    // is a finding of Quartus's design rules (LNT-30010).
     logic        second_drive;
-    always_ff @(posedge clk) if (machine_reset) second_drive <= drive_in[1];
+    always_ff @(posedge clk) if (hold) second_drive <= drive_in[1];
     logic [23:0] rgb;
     logic [9:0]  video_x;
     logic [10:0] video_y;
