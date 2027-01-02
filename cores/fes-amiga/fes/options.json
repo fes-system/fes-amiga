@@ -1,0 +1,17 @@
+{
+  "layout": "fes.machine.model",
+  "options": [
+    {
+      "group": "Machine",
+      "key": "standard",
+      "word": 0,
+      "label": "Television standard",
+      "help": "PAL is the Amiga of Europe and Australia, with 50 pictures a second. NTSC is that of North America and Japan, with 60. Most games were made for PAL.",
+      "default": "pal",
+      "choices": [
+        {"id": "pal", "label": "PAL (50 Hz)", "value": 0},
+        {"id": "ntsc", "label": "NTSC (60 Hz)", "value": 1}
+      ]
+    }
+  ]
+}

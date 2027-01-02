@@ -34,7 +34,7 @@ module a1200_machine
     parameter int DRIVES = 1,             // 1 to 4; DF0 is the internal drive
     parameter bit CD32 = 1'b0,
     parameter bit A4000 = 1'b0,           // not with CD32
-    parameter int CLOCK_HZ = 28_375_160   // for the disc and Fat Gary
+    parameter int PAL_HZ = 28_375_160, NTSC_HZ = 28_636_364     // clk, by ntsc, for the disc and Fat Gary
 ) (
     input  logic        clk, rst,         // rst: power-on or host reset
     input  logic        ntsc,
@@ -416,7 +416,7 @@ module a1200_machine
     logic [15:0] gayle_dout;
     logic [31:0] gary_dout;
     if (A4000) begin : a4000
-        fat_gary #(.CLOCK_HZ(CLOCK_HZ)) gary_i (.clk, .rst(chip_rst), .sel(start && is_gary && io_time == 3'd2 && cpu_addr[15:7] == 0
+        fat_gary #(.PAL_HZ(PAL_HZ), .NTSC_HZ(NTSC_HZ)) gary_i (.clk, .rst(chip_rst), .ntsc, .sel(start && is_gary && io_time == 3'd2 && cpu_addr[15:7] == 0
             && cpu_addr[5:2] == 0), .wr(!cpu_rw), .version(cpu_addr[6]), .be(cpu_be), .wdata(cpu_dout), .rdata(gary_dout),
             .lost, .done(lost_done), .berr(lost_berr));
         assign gayle_int2_n = !ide_irq;
@@ -455,7 +455,7 @@ module a1200_machine
             .dma_ack(dma_grant && cck_end), .dma_rdata(dma_addr[2] ? ram_rdata[31:0] : ram_rdata[63:32]),
             .tx_valid, .tx_data, .tx_ready, .rx_valid, .rx_data, .rx_ready, .sec_open, .sec_valid, .sec_data, .sec_ready, .sec_idle, .sub_valid,
             .scl_o(scl), .sda_o(sda_out), .sda_i(sda_in));
-        cd32_drive #(.CLOCK_HZ(CLOCK_HZ)) drive_i (.clk, .rst(chip_rst), .tx_valid, .tx_data, .tx_ready, .rx_valid, .rx_data, .rx_ready,
+        cd32_drive #(.PAL_HZ(PAL_HZ), .NTSC_HZ(NTSC_HZ)) drive_i (.clk, .rst(chip_rst), .ntsc, .tx_valid, .tx_data, .tx_ready, .rx_valid, .rx_data, .rx_ready,
             .sec_open, .sec_valid, .sec_data, .sec_ready, .sec_idle, .sub_valid, .disc(cd_disc), .first_track(cd_first), .last_track(cd_last),
             .toc_track(cd_toc_track), .toc_data(cd_toc_data), .read_start(cd_read_start), .read_stop(cd_read_stop), .read_from(cd_read_from),
             .word_valid(cd_word_valid), .word(cd_word), .word_take(cd_word_take), .read_error(cd_read_error),

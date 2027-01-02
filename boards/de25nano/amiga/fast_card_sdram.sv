@@ -30,6 +30,8 @@ module fast_card_sdram #(
     (* ramstyle = "logic" *) output logic [63:0] mem_rdata [4],          // a RAM with two clocks promises less than registers
     output logic         mem_wrote,
     // a1200_sdram.
+    input  logic         still,           // a1200_sdram's closed: start nothing
+    output logic         stands,
     input  logic [4:0]   slot_step,
     input  logic         slot_first, slot_first_we, slot_second, slot_second_we,
     input  logic         slot_command,    // it uses the command pins in this clock
@@ -59,6 +61,7 @@ module fast_card_sdram #(
     logic [255:0] data;
     logic [20:0]  clearing;
     logic         refresh_due;
+    assign stands = still && state == S_IDLE;
     assign holds_second = state != S_IDLE && !writing;
 
     // Where the four words of a read, or one that is written, can go.
@@ -84,7 +87,7 @@ module fast_card_sdram #(
                     default:    begin own_command = C_MODE; own_a = EXTENDED_MODE; own_ba = 2'b10; end
                 endcase
             end
-            S_IDLE: if (refresh_due && !slot_command) begin own_go = 1'b1; own_command = C_REF; end
+            S_IDLE: if (refresh_due && !slot_command && !still) begin own_go = 1'b1; own_command = C_REF; end
             S_ACT:  own_go = !slot_command;
             S_READ: if (rest == 0 && !slot_command && read_fits) begin                // A10: precharge afterwards
                 own_go = 1'b1; own_command = C_READ; own_a = {2'b00, n[1:0] == 2'd3, line[10:5], eight, 2'b00};
@@ -113,7 +116,7 @@ module fast_card_sdram #(
                     if (own_go) begin setup <= setup + 3'd1; rest <= 4'd8; end
                     if (setup == 3'd5 && rest == 0) state <= S_IDLE;
                 end
-                S_IDLE: begin
+                S_IDLE: if (!still) begin
                     n <= '0;
                     if (refresh_due) begin
                         if (own_go) begin since_refresh <= '0; refresh_due <= 1'b0; state <= S_REST; rest <= 4'd6; end      // tRFC

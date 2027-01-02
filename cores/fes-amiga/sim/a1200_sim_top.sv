@@ -155,10 +155,10 @@ module a1200_sim_top
     logic        ras_n, cas_n, we_n, dq_oe;
     logic [12:0] a;
     logic [15:0] dq_o, dq_i, chip_q [2];
-    logic        drive [2];
+    logic        drive [2], closed, own_still;
     a1200_sdram memory (.clk, .clk3, .rst, .phase, .ready, .ram_req, .ram_we, .ram_be, .ram_addr(23'(ram_addr)), .ram_wdata, .ram_rdata,
         .cpu_req(rom_wait), .cpu_we(1'b0), .cpu_be(4'hF), .cpu_addr(24'h0C0000 + 24'(rom_addr)), .cpu_wdata('0), .cpu_rdata(rom_rdata),
-        .cpu_ack(memory_ack), .io_req(1'b0), .io_be('0), .io_addr('0), .io_wdata('0), .io_ack(), .*);
+        .cpu_ack(memory_ack), .io_req(1'b0), .io_be('0), .io_addr('0), .io_wdata('0), .io_ack(), .park(1'b0), .parked(), .cke(), .*);
 `ifdef FAST_CARD
     logic         mem_read, mem_write, mem_wrote, cleared;
     logic [25:5]  mem_addr;
@@ -166,9 +166,9 @@ module a1200_sim_top
     logic [255:0] mem_wdata;
     logic [3:0]   mem_got;
     logic [63:0]  mem_rdata [4];
-    fast_card_sdram #(.CLEAR(1'b0)) fast_memory (.start(ready), .*);
+    fast_card_sdram #(.CLEAR(1'b0)) fast_memory (.start(ready), .still(closed), .stands(own_still), .*);
 `else
-    a1230_sdram #(.CLEAR(1'b0)) fast_memory (.start(ready), .cleared(), .*);
+    a1230_sdram #(.CLEAR(1'b0)) fast_memory (.start(ready), .cleared(), .still(closed), .stands(own_still), .*);
 `endif
     for (genvar i = 0; i < 2; i++) begin : chip
         fes_sdram_chip #(.CHIP(i), .CLK_PS(11636), .T_INIT_PS(100000000), .T_REFI_PS(7800000), .POSTPONE_MAX(1), .EXPECT_EMRS(1)) model (

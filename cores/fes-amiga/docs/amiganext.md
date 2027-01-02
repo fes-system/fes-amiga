@@ -2,7 +2,7 @@
 
 An Amiga that was never built, for [AROS](https://aros.sourceforge.io/), the open system that runs Amiga
 programs. It is the [A4000 with FES's fast 680x0](a4000-fast.md) with AROS's second ROM and a board of its own for graphics
-and 16-bit sound, in PAL. The AGA chips and Paula stay. More memory for programs is still to come.
+and 16-bit sound. The AGA chips and Paula stay. More memory for programs is still to come.
 
 ## The ROMs
 

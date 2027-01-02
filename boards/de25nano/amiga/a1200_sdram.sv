@@ -22,11 +22,20 @@
 //
 // Every access opens its row and closes it with auto-precharge. At 11.6 ns a clock
 // tRCD, tRP, tRAS, tRC, tWR and tRFC (18, 18, 42, 60, 15 and 80 ns) all fit.
-module a1200_sdram (
+//
+// park puts the chips into self refresh, so that they keep their contents while the
+// clocks stand still or change. Nothing starts from the clock in which park comes until
+// a refresh after the chips are awake again, and the pins don't move while parked is high.
+module a1200_sdram #(
+    parameter bit CARD = 1'b0             // the second chip is in use
+) (
     input  logic        clk, clk3,        // clk3 is three times clk, with a common rising edge
     input  logic        rst,              // on clk; the chip is set up again after this
     input  logic [2:0]  phase,
     output logic        ready,            // the chip is set up
+    input  logic        park,
+    output logic        parked,
+    output logic        closed,           // requests on the chip bus are not taken, and a1230_sdram has to stand still
 
     // Chip bus: one clock of clk in phase 1. The edges that end phases 5, 6 and 7 can use
     // the data of a read; it has a third of phase 5 to get there.
@@ -55,6 +64,7 @@ module a1200_sdram (
     output logic        slot_first, slot_first_we, slot_second, slot_second_we, slot_command,
     output logic [31:0] in_words,
     input  logic        holds_second, own_go,
+    input  logic        own_still,        // that module does, as closed asks for; 1 without it
     input  logic [2:0]  own_command,
     input  logic [1:0]  own_ba, own_dqm,
     input  logic [12:0] own_a,
@@ -62,7 +72,7 @@ module a1200_sdram (
     input  logic [15:0] own_dq,
 
     output logic [1:0]  cs_n,
-    output logic        ras_n, cas_n, we_n,
+    output logic        cke, ras_n, cas_n, we_n,
     output logic [1:0]  ba, dqm,
     output logic [12:0] a,
     output logic [15:0] dq_o,
@@ -71,6 +81,7 @@ module a1200_sdram (
 );
     // On the machine's clock: requests are registered here, and the slot that ended is reported.
     typedef enum logic [1:0] {S_IDLE, S_CPU, S_IO, S_REFRESH} source_t;
+    typedef enum logic [1:0] {AWAKE, ASLEEP, WAKING} power_t;
     typedef struct packed {
         logic        go, we;
         logic [24:0] addr;
@@ -79,6 +90,9 @@ module a1200_sdram (
     } access_t;
     access_t first, second;
     source_t source;
+    power_t  power;
+    logic    awake;                       // what the chips' clock enable follows
+    assign closed = park || power != AWAKE;
     logic    cpu_low;                     // the processor's four bytes are the later ones
     logic    setup;                       // the chip's power-up sequence has the second slot
     logic [9:0] boot;
@@ -93,9 +107,10 @@ module a1200_sdram (
         cpu_ack <= 1'b0; io_ack <= 1'b0;
         if (rst) begin
             first <= '0; second <= '0; source <= S_IDLE; setup <= 1'b0; boot <= '0; since_refresh <= '0;
+            power <= AWAKE; awake <= 1'b1; parked <= 1'b0;
         end else begin
             if (phase == 3'd1)
-                first <= '{go: ready && ram_req, we: ram_we, addr: {ram_addr, 2'b00}, be: ram_be, data: ram_wdata};
+                first <= '{go: ready && ram_req && !closed, we: ram_we, addr: {ram_addr, 2'b00}, be: ram_be, data: ram_wdata};
             if (phase == 3'd0) begin
                 cpu_ack <= source == S_CPU; io_ack <= source == S_IO;
             end
@@ -103,16 +118,28 @@ module a1200_sdram (
                 source <= S_IDLE; setup <= 1'b0;
                 second <= '0;
                 if (since_refresh != '1) since_refresh <= since_refresh + 5'd1;
-                if (!ready) begin
+                parked <= 1'b0;
+                if (!ready && park && boot < SETUP) begin
+                    boot <= '0;                            // the chips' quiet time begins again
+                    parked <= boot == 0;
+                end else if (power == ASLEEP) begin
+                    parked <= park;
+                    if (!park) begin awake <= 1'b1; power <= WAKING; end
+                end else if (ready && closed && (own_still || power == WAKING)) begin
+                    // The refresh that begins the sleep, or ends it.
+                    source <= S_REFRESH; since_refresh <= '0;
+                    if (power == AWAKE) begin awake <= 1'b0; power <= ASLEEP; end
+                    else power <= AWAKE;
+                end else if (!ready) begin
                     setup <= 1'b1; boot <= boot + 10'd1; since_refresh <= '0;
                 end else if (refresh_must || (refresh_due && !cpu_req)) begin
                     source <= S_REFRESH; since_refresh <= '0;
-                end else if (cpu_req && !holds_second) begin
+                end else if (cpu_req && !holds_second && !closed) begin
                     source <= S_CPU;
                     second <= '{go: 1'b1, we: cpu_we, addr: {cpu_addr[24:2], 2'b00},
                         be: cpu_addr[1] ? {4'b0000, cpu_be} : {cpu_be, 4'b0000}, data: {2{cpu_wdata}}};
                     cpu_low <= cpu_addr[1];
-                end else if (io_req && !holds_second) begin
+                end else if (io_req && !holds_second && !closed) begin
                     source <= S_IO;
                     second <= '{go: 1'b1, we: 1'b1, addr: {io_addr[24:2], 2'b00},
                         be: {io_be, 6'b000000} >> {io_addr[1:0], 1'b0}, data: {4{io_wdata}}};
@@ -142,8 +169,8 @@ module a1200_sdram (
     command_t command = C_NOP;
     assign {ras_n, cas_n, we_n} = command;
     // Without a second chip in use, its chip select never moves and neither does the first one's.
-    logic own = 1'b0;
-    assign cs_n = {!own, own};
+    logic own = 1'b0, both = 1'b0;       // both: they go to sleep together
+    assign cs_n = {!(own || both), own};
 
     // One access: ACT, the column command two clocks later, and then the beats.
     access_t    cur;
@@ -181,9 +208,11 @@ module a1200_sdram (
             cur.data <= cur.data << 16; cur.be <= cur.be << 2;
         end
         own <= own_go;
+        both <= 1'b0;
+        if (step == 5'd12) begin cke <= awake; both <= CARD && cke && !awake; end
         if (own_go) begin command <= command_t'(own_command); {a, ba} <= {own_a, own_ba}; end
         if (own_oe) {dqm, dq_oe, dq_o} <= {own_dqm, 1'b1, own_dq};
-        if (rst) begin beat <= 3'd7; cur <= '0; end
+        if (rst) begin beat <= 3'd7; cur <= '0; cke <= 1'b1; end
     end
     assign slot_step = step;
     assign {slot_first, slot_first_we, slot_second, slot_second_we} = {first.go, first.we, second.go, second.we};

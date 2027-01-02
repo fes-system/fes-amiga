@@ -9,7 +9,8 @@
 // controls, and looks for them there too. All the while it compares every
 // picture and every block of sound in the host's memory with what the machine
 // sent. The hard disk is served from a sector page, as fes's runtime does it.
-// --plus is for an A500+.
+// --ntsc runs it in NTSC; either way the host changes the standard on the way, and at the end the machine starts
+// in the other one. --plus is for an A500+.
 // An A600 has no slow RAM either, and its hard disk is behind Gayle. An A1200 is
 // like it, but with a 68EC020, and with a clock of its own for the SDRAM. An A4000
 // is an A1200 with the 68030 card to the bench: the diagnostic knows the difference. A CD32 is an
@@ -47,8 +48,9 @@ uint32_t crc32(const uint8_t *p, size_t n) {
 
 // Requests to the mailbox, and register offsets.
 enum { IDENTITY = 1, EXECUTION, KEYBOARD, PAD, MOUSE = 11, DISK_INFO = 16, DISK_CONTROL, MENU_CONFIGURE = 0x13,
-       MENU_CONTROL, DISK_COMMIT = 22, ROM_INFO = 29, ROM_BEGIN, ROM_DATA, ROM_COMMIT };
+       MENU_CONTROL, DISK_COMMIT = 22, DATA_CONTROL = 24, DATA_READ, DATA_WRITE, DATA_INFO, ROM_INFO = 29, ROM_BEGIN, ROM_DATA, ROM_COMMIT };
 enum { DISK_PREPARE = 0, DISK_COMMIT_NOW, DISK_EJECT, DISK_FREEZE, DISK_RESUME, DISK_SAVED };
+enum { DATA_FREEZE = 0, DATA_BEGIN, DATA_COMMIT, DATA_RESUME };
 enum { BAD_ARGUMENT = 3, BAD_STATE = 4 };
 enum { GPO = 0x0c, GPI = 0x10, TRANSPORT_FAULT = 0x14 };
 enum { W_STATUS = 0x08, W_COMMAND = 0x0c, W_BASE = 0x10, W_BASE_HI = 0x14, W_SPAN = 0x18, W_GENERATION = 0x1c,
@@ -69,7 +71,8 @@ class Board {
 public:
     Vboard_top t;
     std::mt19937 random;
-    const bool ntsc, a1200, fast;
+    bool ntsc = false;                        // the standard that the host has asked for
+    const bool a1200, fast;
     uint64_t clocks = 0;                      // of the machine
     int own_pictures = 0;                     // the graphics board's
     bool listen = false;
@@ -81,7 +84,7 @@ public:
     int tables = 0;                           // how often its contents were asked for
     bool all_clocks = true;                   // or only the machine's, and the bus's while it is in use
 
-    Board(bool ntsc, bool a1200, bool fast, int seed) : random(seed), ntsc(ntsc), a1200(a1200), fast(fast) {
+    Board(bool a1200, bool fast, int seed) : random(seed), a1200(a1200), fast(fast) {
         t.clk_sys = t.machine_clk = t.mem_clk = t.cpu_clk = t.pixel_clk = t.reset_n = 0;
         t.computer_read = t.computer_write = t.window_read = t.window_write = 0;
         t.computer_address = t.window_address = 0; t.computer_writedata = t.window_writedata = 0;
@@ -118,7 +121,7 @@ public:
     uint32_t request(int opcode, int index, uint32_t argument) {
         toggle_ = !toggle_;
         write(GPO, uint32_t(toggle_) << 31 | opcode << 24 | index << 16 | argument);
-        for (int i = 0; i < 20000; i++) {
+        for (int i = 0; i < 200000; i++) {
             const uint32_t v = read(GPI);
             if (v >> 24 == 0xf5 && (v >> 23 & 1) == toggle_) return v & 0x7fffff;
         }
@@ -142,6 +145,24 @@ public:
 
     // A control record of the save memory; 0 until it is written.
     uint32_t save(uint32_t at) const { return word(SAVES + at) == 0x4d564153 ? word(SAVES + at + 4) : 0; }
+
+    // The host's option, for which the machine has to be held. The answer comes when the clocks are right.
+    void standard(bool wanted) {
+        ask(DATA_CONTROL, 0, DATA_BEGIN);
+        for (int i = 0; i < 4; i++) ask(DATA_WRITE, i, i ? 0 : wanted);
+        const bool all = all_clocks;
+        all_clocks = true;
+        ask(DATA_CONTROL, 0, DATA_COMMIT);
+        all_clocks = all;
+        ntsc = wanted;
+        check_standard();
+    }
+    void check_standard() {
+        const double hz = 1e15 / t.pll_fs, want = a1200 ? (ntsc ? 28645833.3 : 28373015.9) : ntsc ? 28636363.6 : 28375000.0;
+        require(t.ntsc == ntsc && hz > want * 0.999999 && hz < want * 1.000001 && (!a1200 || t.pll_mem == 3) && (!fast || t.pll_cpu == 6),
+                "the clocks are not the standard's: " + std::to_string(hz) + " Hz");
+    }
+    int frame() const { return ntsc ? 4 * 227.5 * 2 * 262.5 : 4 * 227 * 2 * 312.5; }     // clocks
 
     // How many halfwords of the machine's RAM are not zero, the card's included.
     int used() { t.survey = !t.survey; t.eval(); return t.used; }
@@ -201,14 +222,18 @@ private:
     uint64_t pixels_ = 0, line_start_[512] = {};
     std::vector<uint32_t> heard_ = std::vector<uint32_t>(RING);     // and its sound, clock by clock
     // The clocks in a sample, as a fraction (fes_de25_amiga_standard).
-    const uint64_t rate_[2] = {a1200 ? (ntsc ? 50727u : 39604u) : ntsc ? 13125u : 28375u, a1200 ? (ntsc ? 85u : 67u) : ntsc ? 22u : 48u};
+    uint64_t rate(int i) const {
+        return i ? a1200 ? (ntsc ? 85 : 67) : ntsc ? 22 : 48 : a1200 ? (ntsc ? 50727 : 39604) : ntsc ? 13125 : 28375;
+    }
     uint32_t last_picture_ = 0, last_sound_ = 0;
 
     // The next clock edge. Returns true if clk_sys has risen.
     bool step(bool bus, bool hdmi) {
         // An A1200's clocks come from one PLL: three of mem_clk in one of machine_clk. sixth_ counts half clocks of mem_clk,
         // or of cpu_clk with the fast 680x0.
-        const uint64_t half[3] = {fast ? (ntsc ? 2909u : 2937u) : a1200 ? (ntsc ? 5818u : 5874u) : ntsc ? 17460u : 17621u, 5000, 6734};
+        // Without a lock the clocks are too fast, too slow or none.
+        const uint64_t period = t.pll_fs ? t.pll_fs / 1000 : random() % 20 ? 1000 + random() % 50000 : 2000000;
+        const uint64_t half[3] = {period / (fast ? 12 : a1200 ? 6 : 2), 5000, 6734};
         if (!bus) next_[1] = next_[0];                                  // a clock that stands still
         if (!hdmi) next_[2] = next_[0];
         int c = 0;
@@ -346,7 +371,7 @@ private:
         const uint64_t first = word(at + 8) | uint64_t(word(at + 12)) << 32;
         bool any = false;
         for (int i = 0; i < 128; i++) {
-            const uint64_t clock = first + (i * rate_[0] / rate_[1]);
+            const uint64_t clock = first + (i * rate(0) / rate(1));
             const uint32_t got = word(at + 64 + 4 * i);
             require(got == heard_[clock % RING] || got == heard_[(clock + 1) % RING], name + " differs at sample " + std::to_string(i));
             any |= got != 0;
@@ -500,9 +525,8 @@ int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     Verilated::randReset(2);
     Verilated::randSeed(seed);
-    Board b(ntsc, a1200, fast, seed);
+    Board b(a1200, fast, seed);
     Screen screen(b, font);
-    const int frame = ntsc ? 4 * 227.5 * 2 * 262.5 : 4 * 227 * 2 * 312.5;     // clocks
 
     // What another core left in the SDRAM.
     require(b.used() > 0x500000, "the SDRAM should start with noise in it");
@@ -514,9 +538,11 @@ int main(int argc, char **argv) {
         require(b.ask(IDENTITY, 8 + i) == 0x1100 + 0x2222 * i, "the build's identity is wrong");
     const int capabilities = b.ask(IDENTITY, 7);
     printf("Capabilities %04x\n", capabilities);
-    // Video, keyboard, pads and sound; mouse; memory window and session display. The disks and the CD are in the next word.
-    require(capabilities == 0x310f && b.ask(IDENTITY, 16) == (cd32 ? 0x200 : 0x41), "the capabilities are wrong");
+    // Video, keyboard, pads and sound; mouse; memory window and session display. The disks, the CD and the settings are in the next word.
+    require(capabilities == 0x310f && b.ask(IDENTITY, 16) == (cd32 ? 0x602 : 0x443), "the capabilities are wrong");
     require(b.ask(ROM_INFO, 0) == 0 && b.ask(ROM_INFO, 1) == (cd32 || next ? 16 : plus ? 8 : 4) && b.ask(ROM_INFO, 2) == 0, "it should want another size of ROM");
+    b.check_standard();                                  // PAL, after the retune that begins every session
+    require(b.ask(DATA_INFO, 0) == 4 && b.ask(DATA_INFO, 1) == 5 && b.ask(DATA_INFO, 2) == 1 && b.ask(DATA_INFO, 3) == 0, "the settings are not a machine's model");
     b.refuses(BAD_STATE, EXECUTION, 0, 1, "to start without a ROM");
     b.refuses(BAD_STATE, MENU_CONTROL, 1, 1, "the screen to the CPU while the display is quiet");
     b.refuses(BAD_ARGUMENT, MENU_CONTROL, 1, 9, "an unknown screen mode");
@@ -567,6 +593,17 @@ int main(int argc, char **argv) {
         printf("The floppy's check took %.0f ms\n", (b.clocks - from) * 35.2e-6);
         b.refuses(2, DISK_CONTROL, 3, DISK_PREPARE, "a third drive");
     }
+    // The standard, which changes nothing that came before. One that is there already takes no time.
+    b.standard(true);
+    if (!ntsc) b.standard(false);
+    from = b.clocks;
+    b.standard(ntsc);
+    require(b.clocks - from < 1000, "the same standard again should change nothing");
+    b.ask(DATA_CONTROL, 0, DATA_BEGIN);
+    for (int i = 0; i < 4; i++) b.ask(DATA_WRITE, i, i ? 0 : 2);
+    b.refuses(BAD_ARGUMENT, DATA_CONTROL, 0, DATA_COMMIT, "a third standard");
+    for (size_t i = 0; i < rom.size(); i += 2)
+        require(b.peek(ROM + i) == (rom[i] << 8 | rom[i + 1]), "the ROM differs after a change of standard at " + std::to_string(i));
     require(b.t.exec_reset && b.pictures == 0, "the machine should be held until its release");
 
     // Run, with all clocks at first once the RAM is cleared.
@@ -581,12 +618,12 @@ int main(int argc, char **argv) {
     b.ask(MENU_CONFIGURE, 0, 1); b.ask(MENU_CONTROL, 0, 1);
     b.run(32);
     for (int mode : {1, 3, 5, 7, 0}) require(b.ask(MENU_CONTROL, 1, mode) == 0, "the CPU can't have the screen");
-    b.run(3 * frame);
+    b.run(3 * b.frame());
     require(!b.t.exec_reset && b.pictures >= 2, "no picture after three frames");
     b.all_clocks = false;
     auto report = [&](int offset) { return b.peek(RAM + 0x400 + offset); };
     auto done = [&] { return report(0) == 0x444f && report(2) == 0x4e45; };
-    while (!done() && report(0) != 0x5452 && b.clocks - from < 400ull * frame) b.run(frame / 4);
+    while (!done() && report(0) != 0x5452 && b.clocks - from < 400ull * b.frame()) b.run(b.frame() / 4);
     screen.print();
     require(done(), "the diagnostic doesn't come to its end");
     printf("The tests took %.2f s of the machine's time\n", (b.clocks - from) * 35.2e-9);
@@ -623,26 +660,39 @@ int main(int argc, char **argv) {
 
     // Ctrl and both Amiga keys restart the program and keep the memory.
     b.ask(KEYBOARD, 8, 1 << 0 | 1 << 3 | 1 << 7);
-    b.run(2 * frame);
+    b.run(2 * b.frame());
     require(screen.line(13).substr(1, 5) == "Mouse" && b.used() > 1000, "a reset from the keyboard should keep the memory");
     b.ask(KEYBOARD, 8, 0);
-    for (int i = 0; done(); i++) { require(i < 100, "a reset from the keyboard does nothing"); b.run(frame / 4); }
+    for (int i = 0; done(); i++) { require(i < 100, "a reset from the keyboard does nothing"); b.run(b.frame() / 4); }
 
     // A hold, for which the display has to be quiet, stops the machine and keeps the
     // ROM; a release starts it again.
     b.all_clocks = true;
     b.refuses(BAD_STATE, EXECUTION, 0, 0, "a hold while the display is on");
+    b.refuses(BAD_STATE, DATA_CONTROL, 0, DATA_BEGIN, "another standard while the machine runs");
+    b.ask(DATA_CONTROL, 0, DATA_FREEZE);
+    require(b.ask(DATA_READ, 0) == ntsc, "the setting reads wrong");
+    b.ask(DATA_CONTROL, 0, DATA_RESUME);
     b.ask(MENU_CONTROL, 0, 0);
     b.all_clocks = false;
     const int before = b.pictures;
     b.ask(EXECUTION, 0, 0);
-    b.run(3 * frame);
+    b.run(3 * b.frame());
     require(b.t.exec_reset && b.pictures <= before + 1, "a hold should stop the pictures");
     require(b.ask(ROM_INFO, 2) == 2, "a hold should keep the ROM");
     b.restart();
     b.ask(EXECUTION, 0, 1);
-    b.run(12 * frame);
+    b.run(12 * b.frame());
     require(b.pictures >= before + 10 && !done(), "the machine should start again");
+
+    // The same machine in the other standard. The change comes right after the hold, with a picture on its way.
+    b.ask(EXECUTION, 0, 0);
+    b.standard(!ntsc);
+    b.restart();
+    const int shown = b.pictures, sounded = b.sounds;
+    b.ask(EXECUTION, 0, 1);
+    b.run(8 * b.frame());
+    require(b.pictures >= shown + 6 && b.sounds > sounded + 40, "the machine should start in the other standard");
 
     // The program saves, and a hold leaves the window drained.
     if (cd32) {
@@ -653,7 +703,7 @@ int main(int argc, char **argv) {
         upload(save_rom(0x2b, page.data()));
         b.restart();
         b.ask(EXECUTION, 0, 1);
-        for (int i = 0; i < 8 && !b.save(0x30); i++) b.run(frame / 4);
+        for (int i = 0; i < 8 && !b.save(0x30); i++) b.run(b.frame() / 4);
         require(b.save(0x30) == 1, "the save memory's image does not come");
         require(!memcmp(b.memory(SAVES + 0x30000), saved.data(), 1024), "the save memory's image is wrong");
         b.ask(EXECUTION, 0, 0);
@@ -671,13 +721,13 @@ int main(int argc, char **argv) {
         b.listen = true;
         b.all_clocks = true;                                              // HDMI's sync brings the pictures
         for (int i = 0; !b.own_pictures || memcmp(g + 0x200, "\x60\x0d\x60\x0d", 4); i++) {
-            require(i < 60, "the graphics board shows no picture"); b.run(frame / 4);
+            require(i < 60, "the graphics board shows no picture"); b.run(b.frame() / 4);
         }
         require(!memcmp(g, notes, 9) && !memcmp(g + 0x101, notes + 1, 4), "the graphics board's configuration or memory is wrong");
         auto noted = [&](int at) { return uint32_t(g[at] << 24 | g[at + 1] << 16 | g[at + 2] << 8 | g[at + 3]); };
         require(noted(0x204) == 0xfe500101 && noted(0x208) == 0x40000000 && noted(0x20c) & 0x2000, "the sound part has no interrupt");
         require(noted(0x210) > 500 && noted(0x210) <= 600, "the sound part's queue is wrong");
-        for (int i = 0; b.tones.size() < 600; i++) { require(i < 4, "the sound part is silent"); b.run(frame / 4); }
+        for (int i = 0; b.tones.size() < 600; i++) { require(i < 4, "the sound part is silent"); b.run(b.frame() / 4); }
         require(b.tones.size() == 600, "the sound part sends too much");
         for (uint32_t i = 0; i < 600; i++) require(b.tones[i] == 0x40018001 + i * 0x10001, "the sound part's pair " + std::to_string(i) + " is wrong");
         for (int i = 0; i < 1280 * 720 * 4; i += 4) {
@@ -691,6 +741,10 @@ int main(int argc, char **argv) {
     }
 
     require(b.window(W_FAULT) == 0 && b.read(TRANSPORT_FAULT) == 0, "the shell reports a fault");
+    require(!b.t.pll_broken, "the PLL is reconfigured against its rules");
+    // The first retune comes before the chips are set up; a PAL run has one change more.
+    require(b.t.sleeps == (ntsc ? 2 : 3) && !b.t.sleep_faults,
+            "the SDRAM sleeps " + std::to_string(b.t.sleeps) + " times, with " + std::to_string(b.t.sleep_faults) + " faults");
     require(b.t.violations == 0, "the SDRAM saw broken timing rules");
     printf("%s board: ok. %d pictures and %d sound blocks arrived as the machine sent them\n", ntsc ? "NTSC" : "PAL",
            b.pictures, b.sounds);

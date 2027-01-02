@@ -32,11 +32,11 @@ module fast_card_sim_top (
     logic [2:0]   own_command;
     logic [12:0]  own_a, a;
     logic [15:0]  own_dq, dq_o, dq_i, chip_q [2];
-    logic         ras_n, cas_n, we_n, dq_oe, drive [2];
+    logic         ras_n, cas_n, we_n, dq_oe, drive [2], closed, own_still;
     a1200_sdram memory (.clk, .clk3, .rst, .phase, .ready, .ram_req, .ram_we, .ram_be, .ram_addr('0), .ram_wdata('1), .ram_rdata(),
         .cpu_req, .cpu_we(ram_be[0]), .cpu_be(ram_be[4:1]), .cpu_addr('0), .cpu_wdata('0), .cpu_rdata(),
-        .cpu_ack(), .io_req(1'b0), .io_be('0), .io_addr('0), .io_wdata('0), .io_ack(), .*);
-    fast_card_sdram #(.CLEAR(1'b0)) fast_memory (.start(ready), .cleared(memory_ready), .*);
+        .cpu_ack(), .io_req(1'b0), .io_be('0), .io_addr('0), .io_wdata('0), .io_ack(), .park(1'b0), .parked(), .cke(), .*);
+    fast_card_sdram #(.CLEAR(1'b0)) fast_memory (.start(ready), .cleared(memory_ready), .still(closed), .stands(own_still), .*);
     fast_card card (.clk, .fast_clk, .rst(rst || !memory_ready), .memory_ready, .phase0, .board_reset_in_n(reset_n), .board_reset_out(reset_out), .board_addr(addr),
         .board_beyond(beyond), .board_as_n(as_n), .board_rw(rw), .board_fc(), .board_siz(siz), .board_dout(dout), .board_din(din), .board_dsack_n(dsack_n),
         .board_berr_n(berr_n), .board_ipl_n(ipl_n), .halted, .gfx_req(), .gfx_we(), .gfx_addr(), .gfx_size(), .gfx_wdata(), .gfx_ack(1'b0), .gfx_rdata('0), 
