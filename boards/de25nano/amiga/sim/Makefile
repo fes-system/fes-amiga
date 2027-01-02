@@ -28,6 +28,7 @@ HERE := $(CURDIR)
 MISTEROSS := $(abspath ../../../..)
 FES := $(MISTEROSS)/boards/de25nano
 CHIP := $(MISTEROSS)/cores/fes-common/sim/sdram/fes_sdram_chip.v
+PLL := $(MISTEROSS)/cores/fes-common/sim/clock/fes_sim_hvio_iopll.v
 AMIGA := $(MISTEROSS)/cores/fes-amiga
 RTL := $(wildcard ../*.sv) $(wildcard $(AMIGA)/rtl/*.sv) $(wildcard $(MISTEROSS)/cores/fes-common/rtl/m68000/*.sv) \
 	$(wildcard $(MISTEROSS)/cores/fes-common/rtl/m68020/*.sv) \
@@ -44,7 +45,6 @@ WARNINGS := -Wall -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-D
 # Newer versions warn about a register with a power-up value; older ones don't know the warning.
 WARNINGS += $(shell $(VERILATOR) -Wno-PROCASSINIT --version >/dev/null 2>&1 && echo -Wno-PROCASSINIT)
 SIMFLAGS := --cc --exe --build -j $(JOBS) -O3 -CFLAGS "-std=c++17" -MAKEFLAGS "OPT_FAST=-O2 OPT_GLOBAL=-O2"
-ntsc_model := -DFES_AMIGA_NTSC
 ntsc_run := --ntsc
 plus_model := -DFES_AMIGA_500PLUS
 plus_run := --plus
@@ -52,7 +52,7 @@ a600_model := -DFES_AMIGA_600
 a600_run := --a600
 a1200_model := -DFES_AMIGA_1200
 a1200_run := --a1200
-a1200-ntsc_model := -DFES_AMIGA_1200_NTSC
+a1200-ntsc_model := -DFES_AMIGA_1200
 a1200-ntsc_run := --a1200 --ntsc
 a1230_model := -DFES_AMIGA_1200_030
 a1230_run := --card
@@ -66,10 +66,10 @@ next_model := -DFES_AMIGA_NEXT
 next_run := --next
 cd32_model := -DFES_AMIGA_CD32
 cd32_run := --cd32
-cd32-ntsc_model := -DFES_AMIGA_CD32_NTSC
+cd32-ntsc_model := -DFES_AMIGA_CD32
 cd32-ntsc_run := --cd32 --ntsc
 
-.PHONY: test test-rest test-aga test-a4000 lint lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-next lint-cd32 memory a1200-memory disks graphics cd save input picture pal ntsc plus a600 a1200 a1230 fpu a4000 fast next cd32 a1200-ntsc cd32-ntsc clean
+.PHONY: test test-rest test-aga test-a4000 lint lint-a500 lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-next lint-cd32 memory a1200-memory disks graphics cd save input picture pal ntsc plus a600 a1200 a1230 fpu a4000 fast next cd32 a1200-ntsc cd32-ntsc clean
 test: test-rest test-aga test-a4000
 test-rest: lint memory a1200-memory disks graphics cd save input picture pal ntsc plus a600
 test-aga: a1200 a1200-ntsc a1230 fpu cd32 cd32-ntsc
@@ -82,21 +82,21 @@ $(STAGE)/sources.f: stage.py ../build.py ../fes_de25_amiga_standard_hw.tcl $(RTL
 	@touch $@
 
 # FES's shared modules take some resets both on and off the clock.
-lint: lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-next lint-cd32
-lint-pal lint-ntsc lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-next lint-cd32: lint-%: $(STAGE)/sources.f
+lint: lint-a500 lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-next lint-cd32
+lint-a500 lint-plus lint-a600 lint-a1200 lint-a1230 lint-fpu lint-a4000 lint-fast lint-next lint-cd32: lint-%: $(STAGE)/sources.f
 	$(VERILATOR) --lint-only $(WARNINGS) -Wno-SYNCASYNCNET $($*_model) -I$(STAGE) -I$(STAGE)/generated \
 		--top-module fes_de25_amiga_standard -f $<
 
 memory: $(BUILD)/memory/Vmemory_top
 	$<
-$(BUILD)/memory/Vmemory_top: ../amiga_board_pkg.sv ../amiga_firmware.sv ../amiga_memory_clear.sv ../amiga_sdram.sv memory_top.sv memory_tb.cpp
+$(BUILD)/memory/Vmemory_top: ../amiga_board_pkg.sv ../amiga_firmware.sv ../amiga_memory_clear.sv ../amiga_sdram.sv sleeping_chip.sv memory_top.sv memory_tb.cpp
 	@mkdir -p $(BUILD)
 	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) -Wno-BLKSEQ --x-initial unique --top-module memory_top \
 		--Mdir $(@D) $(filter %.sv, $^) -v $(CHIP) $(HERE)/memory_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 a1200-memory: $(BUILD)/a1200_memory/Va1200_memory_top
 	$<
-$(BUILD)/a1200_memory/Va1200_memory_top: ../a1200_sdram.sv ../a1230_sdram.sv a1200_memory_top.sv a1200_memory_tb.cpp
+$(BUILD)/a1200_memory/Va1200_memory_top: ../a1200_sdram.sv ../a1230_sdram.sv sleeping_chip.sv a1200_memory_top.sv a1200_memory_tb.cpp
 	@mkdir -p $(BUILD)
 	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) -Wno-BLKSEQ --x-initial unique --top-module a1200_memory_top \
 		--Mdir $(@D) $(filter %.sv, $^) -v $(CHIP) $(HERE)/a1200_memory_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
@@ -139,22 +139,21 @@ $(BUILD)/input/Vamiga_input $(BUILD)/input_cd32/Vamiga_input: ../amiga_input.sv 
 	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) $(INPUT) --top-module amiga_input --Mdir $(@D) $< $(HERE)/input_tb.cpp \
 		> $(@D).log || { tail -40 $(@D).log; exit 1; }
 
-picture: $(BUILD)/picture/Vamiga_picture $(BUILD)/picture_ntsc/Vamiga_picture
+picture: $(BUILD)/picture/Vamiga_picture
 	$<
-	$(BUILD)/picture_ntsc/Vamiga_picture
-$(BUILD)/picture_ntsc/Vamiga_picture: PICTURE := "-GNTSC=1'b1" -CFLAGS -DNTSC=1
-$(BUILD)/picture/Vamiga_picture $(BUILD)/picture_ntsc/Vamiga_picture: ../amiga_picture.sv picture_tb.cpp
+	$< --ntsc
+$(BUILD)/picture/Vamiga_picture: ../amiga_picture.sv picture_tb.cpp
 	@mkdir -p $(BUILD)
-	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) $(PICTURE) --top-module amiga_picture --Mdir $(@D) $< $(HERE)/picture_tb.cpp \
+	$(VERILATOR) $(SIMFLAGS) $(WARNINGS) --top-module amiga_picture --Mdir $(@D) $< $(HERE)/picture_tb.cpp \
 		> $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 # The simulation top leaves ports open; lint checks the component on its own.
 pal ntsc plus a600 a1200 a1230 fpu a4000 fast next cd32 a1200-ntsc cd32-ntsc: %: $(BUILD)/%/Vboard_top
 	$< $(DIAGNOSTIC) $($*_run)
-$(BUILD)/pal/Vboard_top $(BUILD)/ntsc/Vboard_top $(BUILD)/plus/Vboard_top $(BUILD)/a600/Vboard_top $(BUILD)/a1200/Vboard_top $(BUILD)/a1230/Vboard_top $(BUILD)/fpu/Vboard_top $(BUILD)/a4000/Vboard_top $(BUILD)/fast/Vboard_top $(BUILD)/next/Vboard_top $(BUILD)/cd32/Vboard_top $(BUILD)/a1200-ntsc/Vboard_top $(BUILD)/cd32-ntsc/Vboard_top: $(BUILD)/%/Vboard_top: $(STAGE)/sources.f board_top.sv board_tb.cpp
+$(BUILD)/pal/Vboard_top $(BUILD)/ntsc/Vboard_top $(BUILD)/plus/Vboard_top $(BUILD)/a600/Vboard_top $(BUILD)/a1200/Vboard_top $(BUILD)/a1230/Vboard_top $(BUILD)/fpu/Vboard_top $(BUILD)/a4000/Vboard_top $(BUILD)/fast/Vboard_top $(BUILD)/next/Vboard_top $(BUILD)/cd32/Vboard_top $(BUILD)/a1200-ntsc/Vboard_top $(BUILD)/cd32-ntsc/Vboard_top: $(BUILD)/%/Vboard_top: $(STAGE)/sources.f sleeping_chip.sv board_top.sv board_tb.cpp
 	$(VERILATOR) $(SIMFLAGS) $($*_model) --x-assign unique --x-initial unique --no-timing -Wno-fatal -Wno-lint \
-		-Wno-style -I$(STAGE) -I$(STAGE)/generated --top-module board_top --Mdir $(@D) -f $< board_top.sv \
-		$(CHIP) $(HERE)/board_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
+		-Wno-style -I$(STAGE) -I$(STAGE)/generated --top-module board_top --Mdir $(@D) -f $< sleeping_chip.sv \
+		board_top.sv $(CHIP) $(PLL) $(HERE)/board_tb.cpp > $(@D).log || { tail -40 $(@D).log; exit 1; }
 
 clean:
 	rm -rf $(BUILD)

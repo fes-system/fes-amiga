@@ -16,10 +16,9 @@
 // A 14 MHz pixel takes two clocks, and the colour can differ in the second: then
 // it is two pixels of ECS Denise's super high resolution, and the picture gets
 // the mean of both, as a monitor of the time would show.
-module amiga_picture #(
-    parameter bit NTSC = 1'b0
-) (
+module amiga_picture (
     input  logic         clk, rst,
+    input  logic         ntsc,               // what the machine starts in
     input  logic         phase0,             // 1 in the first clock of a pixel
     input  logic [23:0]  rgb,
     input  logic [9:0]   video_x,
@@ -36,7 +35,7 @@ module amiga_picture #(
     logic [10:0]  line;                       // the line before this pixel
     always_ff @(posedge clk)
         if (rst) begin
-            short_field <= NTSC; last_short <= NTSC; line <= '0;
+            short_field <= ntsc; last_short <= ntsc; line <= '0;
         end else if (phase0) begin
             line <= video_y;
             if (video_y < line) begin

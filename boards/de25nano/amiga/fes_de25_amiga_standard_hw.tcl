@@ -20,12 +20,12 @@ add_fileset_file fes_de25_amiga_standard.sv SYSTEM_VERILOG PATH fes_de25_amiga_s
 foreach file {fes_de25_computer_transport.v fes_gp_crossing.v
     fes_de25_hps_window_capture.v fes_de25_hps_window_control.v fes_hps_ddr_guard.v
     fes_de25_raw_capture_dyn.v fes_de25_pcm_capture.v
-    fes_de25_min_scanout.v fes_display_cdc.v} {
+    fes_de25_min_scanout.v fes_display_cdc.v fes_pll_reconfig_hvio.v} {
     add_fileset_file $file VERILOG PATH $file
 }
 # The shared mailbox and display use SystemVerilog under a .v name. In the
 # Amiga's own files, a package comes before the files that use it.
-foreach file {fes_firmware_upload.v fes_computer_mailbox.v fes_de25_min_session_display.v fes_menu_control.v
+foreach file {fes_firmware_upload.v fes_computer_mailbox.v fes_machine_model.sv fes_de25_min_session_display.v fes_menu_control.v
     m68000_pkg.sv m68000_ucode.sv m68000_decode.sv m68000_alu.sv m68000_muldiv.sv m68000_bus.sv m68000.sv
     m68020_pkg.sv m68020_decode.sv m68020_alu.sv m68020_muldiv.sv m68020_bus.sv m68020_fetch.sv m68030_clocks.sv
     m68030_ram.sv m68030_mmu.sv m68030_bus.sv m680x0.sv m68020.sv m68030.sv
@@ -36,7 +36,7 @@ foreach file {fes_firmware_upload.v fes_computer_mailbox.v fes_de25_min_session_
     paula_audio.sv paula_disk.sv paula.sv cia8520.sv gary.sv gayle.sv a500_keyboard.sv floppy_drive.sv floppy_tracks.sv
     a500_audio.sv a500_machine.sv ata_drive.sv disk_rom.sv zorro.sv
     akiko.sv cd32_drive.sv eeprom_24c08.sv cd32_pad.sv fat_gary.sv a1200_machine.sv a1200_fast_ram.sv a1230_card.sv fast_card.sv gfx_port.sv gfx_board.sv board_sound.sv
-    amiga_board_pkg.sv amiga_sdram.sv a1200_sdram.sv a1230_sdram.sv fast_card_sdram.sv amiga_memory_clear.sv amiga_firmware.sv amiga_picture.sv amiga_input.sv amiga_disks.sv
+    amiga_board_pkg.sv amiga_sdram.sv a1200_sdram.sv a1230_sdram.sv fast_card_sdram.sv amiga_memory_clear.sv amiga_firmware.sv amiga_standard.sv amiga_picture.sv amiga_input.sv amiga_disks.sv
     amiga_disk_link.sv amiga_window.sv amiga_screen.sv amiga_cd_link.sv amiga_cd_unit.sv amiga_save_memory.sv fes_amiga_core.sv} {
     add_fileset_file $file SYSTEM_VERILOG PATH $file
 }
@@ -123,13 +123,15 @@ set_interface_property audio associatedClock machine_clk
 add_interface_port audio audio_left left Output 16
 add_interface_port audio audio_right right Output 16
 add_interface_port audio exec_reset reset Output 1
-# The board's SDRAM. The top level owns the tri-state of DQ.
+# The board's SDRAM, and the machine's PLL. The top level owns the tri-state of DQ.
 add_interface sdram conduit end
 set_interface_property sdram associatedClock machine_clk
 foreach {port role direction width} {dram_clk clk Output 1 dram_cke cke Output 1 dram_addr addr Output 13
     dram_ba ba Output 2 dram_cs_n cs_n Output 2 dram_dqm dqm Output 2 dram_ras_n ras_n Output 1
     dram_cas_n cas_n Output 1 dram_we_n we_n Output 1 dram_dq_i dq_i Input 16 dram_dq_o dq_o Output 16
-    dram_dq_oe dq_oe Output 1} {
+    dram_dq_oe dq_oe Output 1 pll_locked pll_locked Input 1 pll_address pll_address Output 9
+    pll_read pll_read Output 1 pll_write pll_write Output 1 pll_writedata pll_writedata Output 8
+    pll_readdata pll_readdata Input 8} {
     add_interface_port sdram $port $role $direction $width
 }
 # For a look from outside only.

@@ -23,11 +23,19 @@
 // Every access opens its row and closes it with auto-precharge. At 34.9 ns a
 // clock that satisfies the chip's tRCD, tRP, tRAS, tRC, tWR and tRFC (18, 18,
 // 42, 60, 15 and 80 ns) with the four clocks between slots.
+//
+// park puts the chip into self refresh, so that it keeps its contents while the
+// clock stands still or changes. Nothing starts from the clock in which park comes
+// until a refresh after the chip is awake again, and the pins don't move while
+// parked is high.
 module amiga_sdram (
     input  logic        clk,
     input  logic        rst,              // the chip is set up again after this
     input  logic [2:0]  phase,
     output logic        ready,            // the chip is set up
+    input  logic        park,
+    output logic        parked,
+    output logic        closed,           // requests on the chip bus are not taken
 
     // Chip bus: one clock in phase 1. Data from the middle of phase 5 to that
     // of the next.
@@ -51,7 +59,7 @@ module amiga_sdram (
     input  logic [15:0] io_wdata,
     output logic        io_ack,
 
-    output logic        cs_n, ras_n, cas_n, we_n,
+    output logic        cke, cs_n, ras_n, cas_n, we_n,
     output logic [1:0]  ba, dqm,
     output logic [12:0] a,
     output logic [15:0] dq_o,
@@ -81,6 +89,10 @@ module amiga_sdram (
     logic [4:0] since_refresh;
     wire refresh_due = since_refresh >= REFRESH;
 
+    typedef enum logic [1:0] {AWAKE, ASLEEP, WAKING} power_t;
+    power_t power = AWAKE;
+    assign closed = park || power != AWAKE;
+
     typedef enum logic [1:0] {S_IDLE, S_CPU, S_IO} source_t;
     source_t    second;                               // who has the second slot
     logic       open, write;                          // a column command follows
@@ -101,6 +113,7 @@ module amiga_sdram (
         io_ack <= 1'b0;
         open <= 1'b0;
         if (rst) begin
+            power <= AWAKE; cke <= 1'b1; parked <= 1'b0;
             step <= '0; since_refresh <= '0; second <= S_IDLE;
             write <= 1'b0; pair <= 1'b0; mask <= '1; column <= '0; a <= '0; ba <= '0; dq_o <= '0;
         end else begin
@@ -114,14 +127,18 @@ module amiga_sdram (
                 3'd1: begin
                     io_ack <= second == S_IO;
                     dq_o <= ram_wdata;
-                    if (ready && ram_req) activate(ram_addr, ram_we, ram_be);
-                    pair <= ready && ram_req && ram_we && ram_pair;
+                    if (ready && ram_req && !closed) activate(ram_addr, ram_we, ram_be);
+                    pair <= ready && ram_req && !closed && ram_we && ram_pair;
                 end
                 3'd5: begin
                     second <= S_IDLE;
                     dq_o <= cpu_req ? cpu_wdata : io_wdata;
                     if (since_refresh != '1) since_refresh <= since_refresh + 5'd1;
-                    if (!ready) begin
+                    parked <= 1'b0;
+                    if (!ready && park && step < SETUP) begin
+                        step <= '0;                       // the chip's quiet time begins again
+                        parked <= step == 0;
+                    end else if (!ready) begin
                         step <= step + 10'd1;
                         ba <= 2'b00;
                         case (step)
@@ -135,6 +152,14 @@ module amiga_sdram (
                             default: ;
                         endcase
                         since_refresh <= '0;
+                    end else if (power == ASLEEP) begin
+                        parked <= park;
+                        if (!park) begin cke <= 1'b1; power <= WAKING; end
+                    end else if (closed) begin            // the refresh that begins the sleep, or ends it
+                        command <= C_REF;
+                        since_refresh <= '0;
+                        if (power == AWAKE) begin cke <= 1'b0; power <= ASLEEP; end
+                        else power <= AWAKE;
                     end else if (cpu_req) begin
                         second <= S_CPU;
                         activate(cpu_addr, cpu_we, cpu_be);

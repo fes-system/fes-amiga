@@ -4,8 +4,12 @@
 # audio master clock, and its IP declares them both. No clock group is cut, so
 # every crossing is bounded here or in clocks.sdc (clocks_min.sdc).
 #
-# This is the constraint file of FES's Atari ST (atari-st-clocks.sdc) for the same
-# shell. The two differ in this text and in the names that errors report.
+# The fit is for the NTSC machine's clocks. The PLL can be retuned to the PAL machine's,
+# which are 0.95 % slower, all in the same ratios to each other. That leaves every check
+# here as good or better but two, in an A1200; they get the difference at the end.
+#
+# Otherwise this is the constraint file of FES's Atari ST (atari-st-clocks.sdc) for the
+# same shell.
 set fes_de25_min_scanout_base {soc_inst|subsys_periph|fes_scanout|fes_scanout|display|memory}
 source [file join [file dirname [info script]] clocks.sdc]
 unset fes_de25_min_scanout_base
@@ -38,6 +42,12 @@ foreach {label source expected head second} {
         {cpu_hdmi_owns_sync[0]} {cpu_hdmi_owns_sync[1]}
     cpu_hdmi_crop {cpu_hdmi_crop_960} 1
         {cpu_hdmi_crop_sync[0]} {cpu_hdmi_crop_sync[1]}
+    standard_go {standard|go} 1
+        {standard|go_sync[0]} {standard|go_sync[1]}
+    standard_done {standard|done} 1
+        {standard|done_sync[0]} {standard|done_sync[1]}
+    standard_ntsc {standard|ntsc_source} 1
+        {standard|ntsc_sync[0]} {standard|ntsc_sync[1]}
 } {
     set launches [get_registers "${base}|${source}"]
     set first_d [get_pins -compatibility_mode -nocase "${base}|${head}|d"]
@@ -206,6 +216,16 @@ set i2s_lock [get_registers {fes_machine_pll|machine_pll|tennm_ph2_iopll~pll_ctr
 if {[get_collection_size $i2s_lock] != 1} {error "DE25 Amiga I2S lock gate changed"}
 set_false_path -from $i2s_lock -to $i2s_data
 
+# The same lock, into the two synchronisers of the PLL's retune (amiga_standard.sv, and fes_pll_reconfig_hvio in it).
+foreach stage {standard|lock_sync standard|bridge|lock_sync} {
+    set first [get_registers "${base}|${stage}\[0\]"]
+    set second [get_registers "${base}|${stage}\[1\]"]
+    if {[get_collection_size $first] != 1 || [get_collection_size $second] != 1} {
+        error "DE25 Amiga PLL lock synchronizer endpoints changed"
+    }
+    set_false_path -from $i2s_lock -to $first
+}
+
 # An A1200's SDRAM has a clock of its own, the PLL's third output.
 set memory_clock [get_clocks -nowarn {fes_machine_pll|machine_pll_outclk2}]
 set fast_memory [expr {[get_collection_size $memory_clock] == 1}]
@@ -232,4 +252,11 @@ if {$fast_memory} {
     if {[get_collection_size $sdram_capture] != 16} {error "DE25 Amiga SDRAM capture registers changed"}
     set_multicycle_path -setup -end 2 -from [get_clocks DRAM_CLK] -to $sdram_capture
     set_multicycle_path -hold -end 0 -from [get_clocks DRAM_CLK] -to $sdram_capture
+
+    # In PAL the clock's half period, which the word after has to outlast, is 0.056 ns longer.
+    set_clock_uncertainty -add -hold -from [get_clocks DRAM_CLK] -to $memory_clock 0.060
+    # And an A1200's audio master clock is 0.055 ns shorter.
+    set audio_clock [get_clocks -nowarn {fes_machine_pll|machine_pll_outclk1}]
+    if {[get_collection_size $audio_clock] != 1} {error "DE25 Amiga audio clock is missing or ambiguous"}
+    set_clock_uncertainty -add -setup -from $audio_clock -to $audio_clock 0.060
 }

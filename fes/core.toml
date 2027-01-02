@@ -1,13 +1,9 @@
 # The Amiga family for FES (docs/native-core-repos.md in fes-system/fes).
 version = 1
 family = "amiga"
-cores = ["fes.amiga", "fes.amiga-ntsc", "fes.amiga-500plus", "fes.amiga-500plus-ntsc",
-         "fes.amiga-600", "fes.amiga-600-ntsc", "fes.amiga-1200", "fes.amiga-1200-ntsc",
-         "fes.amiga-1200-030", "fes.amiga-1200-030-ntsc",
-         "fes.amiga-1200-030-fpu", "fes.amiga-1200-030-fpu-ntsc",
-         "fes.amiga-cd32", "fes.amiga-cd32-ntsc", "fes.amiga-4000", "fes.amiga-4000-ntsc",
-         "fes.amiga-4000-fast", "fes.amiga-4000-fast-ntsc", "fes.amiga-next"]
-fes_ref = "b2a4a845db6fa4bd67ef2d59e0089201f754fa6e"
+cores = ["fes.amiga", "fes.amiga-500plus", "fes.amiga-600", "fes.amiga-1200", "fes.amiga-1200-030",
+         "fes.amiga-1200-030-fpu", "fes.amiga-cd32", "fes.amiga-4000", "fes.amiga-4000-fast", "fes.amiga-next"]
+fes_ref = "c0ce3648ecb292b5ddba2ee5c9d121921941df57"
 
 [de25]
 producer = "boards/de25nano/producers/build_amiga_package.py"
@@ -40,31 +36,7 @@ lock_path = "boards/de25nano/quartus.lock"
 selection_filename = "fes-amiga.package-selection.toml"
 package_dir_env = "FES_AMIGA_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM PAL Amiga 500 package producer"
-
-[recipes.quartus]
-version = "26.3.0"
-edition = "pro"
-device_family = "agilex5"
-seeds = [1]
-threads = 2
-
-[[recipes]]
-core_id = "fes.amiga-ntsc"
-board = "de25-nano"
-toolchain = "quartus"
-front_end = "quartus-pro"
-identity_version = 2
-producer_script = "boards/de25nano/producers/build_amiga_package.py"
-producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a500-ntsc"]
-producer_options = { model = "a500-ntsc" }
-authenticate = "_authenticate_tools"
-lock_path = "boards/de25nano/quartus.lock"
-selection_filename = "fes-amiga-ntsc.package-selection.toml"
-package_dir_env = "FES_AMIGA_NTSC_PACKAGE_DIR"
-package_selection_env = "FES_AMIGA_NTSC_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM NTSC Amiga 500 package producer"
+quartus_role = "DE25 SDRAM Amiga 500 package producer"
 
 [recipes.quartus]
 version = "26.3.0"
@@ -81,38 +53,14 @@ front_end = "quartus-pro"
 identity_version = 2
 producer_script = "boards/de25nano/producers/build_amiga_package.py"
 producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a500plus-pal"]
-producer_options = { model = "a500plus-pal" }
+producer_arguments = ["--model", "a500plus"]
+producer_options = { model = "a500plus" }
 authenticate = "_authenticate_tools"
 lock_path = "boards/de25nano/quartus.lock"
 selection_filename = "fes-amiga-500plus.package-selection.toml"
 package_dir_env = "FES_AMIGA_500PLUS_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_500PLUS_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM PAL Amiga 500 Plus package producer"
-
-[recipes.quartus]
-version = "26.3.0"
-edition = "pro"
-device_family = "agilex5"
-seeds = [1]
-threads = 2
-
-[[recipes]]
-core_id = "fes.amiga-500plus-ntsc"
-board = "de25-nano"
-toolchain = "quartus"
-front_end = "quartus-pro"
-identity_version = 2
-producer_script = "boards/de25nano/producers/build_amiga_package.py"
-producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a500plus-ntsc"]
-producer_options = { model = "a500plus-ntsc" }
-authenticate = "_authenticate_tools"
-lock_path = "boards/de25nano/quartus.lock"
-selection_filename = "fes-amiga-500plus-ntsc.package-selection.toml"
-package_dir_env = "FES_AMIGA_500PLUS_NTSC_PACKAGE_DIR"
-package_selection_env = "FES_AMIGA_500PLUS_NTSC_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM NTSC Amiga 500 Plus package producer"
+quartus_role = "DE25 SDRAM Amiga 500 Plus package producer"
 
 [recipes.quartus]
 version = "26.3.0"
@@ -129,38 +77,14 @@ front_end = "quartus-pro"
 identity_version = 2
 producer_script = "boards/de25nano/producers/build_amiga_package.py"
 producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a600-pal"]
-producer_options = { model = "a600-pal" }
+producer_arguments = ["--model", "a600"]
+producer_options = { model = "a600" }
 authenticate = "_authenticate_tools"
 lock_path = "boards/de25nano/quartus.lock"
 selection_filename = "fes-amiga-600.package-selection.toml"
 package_dir_env = "FES_AMIGA_600_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_600_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM PAL Amiga 600 package producer"
-
-[recipes.quartus]
-version = "26.3.0"
-edition = "pro"
-device_family = "agilex5"
-seeds = [1]
-threads = 2
-
-[[recipes]]
-core_id = "fes.amiga-600-ntsc"
-board = "de25-nano"
-toolchain = "quartus"
-front_end = "quartus-pro"
-identity_version = 2
-producer_script = "boards/de25nano/producers/build_amiga_package.py"
-producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a600-ntsc"]
-producer_options = { model = "a600-ntsc" }
-authenticate = "_authenticate_tools"
-lock_path = "boards/de25nano/quartus.lock"
-selection_filename = "fes-amiga-600-ntsc.package-selection.toml"
-package_dir_env = "FES_AMIGA_600_NTSC_PACKAGE_DIR"
-package_selection_env = "FES_AMIGA_600_NTSC_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM NTSC Amiga 600 package producer"
+quartus_role = "DE25 SDRAM Amiga 600 package producer"
 
 [recipes.quartus]
 version = "26.3.0"
@@ -177,38 +101,14 @@ front_end = "quartus-pro"
 identity_version = 2
 producer_script = "boards/de25nano/producers/build_amiga_package.py"
 producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a1200-pal"]
-producer_options = { model = "a1200-pal" }
+producer_arguments = ["--model", "a1200"]
+producer_options = { model = "a1200" }
 authenticate = "_authenticate_tools"
 lock_path = "boards/de25nano/quartus.lock"
 selection_filename = "fes-amiga-1200.package-selection.toml"
 package_dir_env = "FES_AMIGA_1200_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_1200_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM PAL Amiga 1200 package producer"
-
-[recipes.quartus]
-version = "26.3.0"
-edition = "pro"
-device_family = "agilex5"
-seeds = [1]
-threads = 2
-
-[[recipes]]
-core_id = "fes.amiga-1200-ntsc"
-board = "de25-nano"
-toolchain = "quartus"
-front_end = "quartus-pro"
-identity_version = 2
-producer_script = "boards/de25nano/producers/build_amiga_package.py"
-producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a1200-ntsc"]
-producer_options = { model = "a1200-ntsc" }
-authenticate = "_authenticate_tools"
-lock_path = "boards/de25nano/quartus.lock"
-selection_filename = "fes-amiga-1200-ntsc.package-selection.toml"
-package_dir_env = "FES_AMIGA_1200_NTSC_PACKAGE_DIR"
-package_selection_env = "FES_AMIGA_1200_NTSC_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM NTSC Amiga 1200 package producer"
+quartus_role = "DE25 SDRAM Amiga 1200 package producer"
 
 [recipes.quartus]
 version = "26.3.0"
@@ -225,38 +125,14 @@ front_end = "quartus-pro"
 identity_version = 2
 producer_script = "boards/de25nano/producers/build_amiga_package.py"
 producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a1230-pal"]
-producer_options = { model = "a1230-pal" }
+producer_arguments = ["--model", "a1230"]
+producer_options = { model = "a1230" }
 authenticate = "_authenticate_tools"
 lock_path = "boards/de25nano/quartus.lock"
 selection_filename = "fes-amiga-1200-030.package-selection.toml"
 package_dir_env = "FES_AMIGA_1200_030_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_1200_030_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM PAL Amiga 1200 with a 68030 package producer"
-
-[recipes.quartus]
-version = "26.3.0"
-edition = "pro"
-device_family = "agilex5"
-seeds = [1]
-threads = 2
-
-[[recipes]]
-core_id = "fes.amiga-1200-030-ntsc"
-board = "de25-nano"
-toolchain = "quartus"
-front_end = "quartus-pro"
-identity_version = 2
-producer_script = "boards/de25nano/producers/build_amiga_package.py"
-producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a1230-ntsc"]
-producer_options = { model = "a1230-ntsc" }
-authenticate = "_authenticate_tools"
-lock_path = "boards/de25nano/quartus.lock"
-selection_filename = "fes-amiga-1200-030-ntsc.package-selection.toml"
-package_dir_env = "FES_AMIGA_1200_030_NTSC_PACKAGE_DIR"
-package_selection_env = "FES_AMIGA_1200_030_NTSC_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM NTSC Amiga 1200 with a 68030 package producer"
+quartus_role = "DE25 SDRAM Amiga 1200 with a 68030 package producer"
 
 [recipes.quartus]
 version = "26.3.0"
@@ -273,38 +149,14 @@ front_end = "quartus-pro"
 identity_version = 2
 producer_script = "boards/de25nano/producers/build_amiga_package.py"
 producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a1230fpu-pal"]
-producer_options = { model = "a1230fpu-pal" }
+producer_arguments = ["--model", "a1230fpu"]
+producer_options = { model = "a1230fpu" }
 authenticate = "_authenticate_tools"
 lock_path = "boards/de25nano/quartus.lock"
 selection_filename = "fes-amiga-1200-030-fpu.package-selection.toml"
 package_dir_env = "FES_AMIGA_1200_030_FPU_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_1200_030_FPU_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM PAL Amiga 1200 with a 68030 and FPU package producer"
-
-[recipes.quartus]
-version = "26.3.0"
-edition = "pro"
-device_family = "agilex5"
-seeds = [1]
-threads = 2
-
-[[recipes]]
-core_id = "fes.amiga-1200-030-fpu-ntsc"
-board = "de25-nano"
-toolchain = "quartus"
-front_end = "quartus-pro"
-identity_version = 2
-producer_script = "boards/de25nano/producers/build_amiga_package.py"
-producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a1230fpu-ntsc"]
-producer_options = { model = "a1230fpu-ntsc" }
-authenticate = "_authenticate_tools"
-lock_path = "boards/de25nano/quartus.lock"
-selection_filename = "fes-amiga-1200-030-fpu-ntsc.package-selection.toml"
-package_dir_env = "FES_AMIGA_1200_030_FPU_NTSC_PACKAGE_DIR"
-package_selection_env = "FES_AMIGA_1200_030_FPU_NTSC_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM NTSC Amiga 1200 with a 68030 and FPU package producer"
+quartus_role = "DE25 SDRAM Amiga 1200 with a 68030 and FPU package producer"
 
 [recipes.quartus]
 version = "26.3.0"
@@ -321,38 +173,14 @@ front_end = "quartus-pro"
 identity_version = 2
 producer_script = "boards/de25nano/producers/build_amiga_package.py"
 producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "cd32-pal"]
-producer_options = { model = "cd32-pal" }
+producer_arguments = ["--model", "cd32"]
+producer_options = { model = "cd32" }
 authenticate = "_authenticate_tools"
 lock_path = "boards/de25nano/quartus.lock"
 selection_filename = "fes-amiga-cd32.package-selection.toml"
 package_dir_env = "FES_AMIGA_CD32_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_CD32_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM PAL Amiga CD32 package producer"
-
-[recipes.quartus]
-version = "26.3.0"
-edition = "pro"
-device_family = "agilex5"
-seeds = [1]
-threads = 2
-
-[[recipes]]
-core_id = "fes.amiga-cd32-ntsc"
-board = "de25-nano"
-toolchain = "quartus"
-front_end = "quartus-pro"
-identity_version = 2
-producer_script = "boards/de25nano/producers/build_amiga_package.py"
-producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "cd32-ntsc"]
-producer_options = { model = "cd32-ntsc" }
-authenticate = "_authenticate_tools"
-lock_path = "boards/de25nano/quartus.lock"
-selection_filename = "fes-amiga-cd32-ntsc.package-selection.toml"
-package_dir_env = "FES_AMIGA_CD32_NTSC_PACKAGE_DIR"
-package_selection_env = "FES_AMIGA_CD32_NTSC_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM NTSC Amiga CD32 package producer"
+quartus_role = "DE25 SDRAM Amiga CD32 package producer"
 
 [recipes.quartus]
 version = "26.3.0"
@@ -369,38 +197,14 @@ front_end = "quartus-pro"
 identity_version = 2
 producer_script = "boards/de25nano/producers/build_amiga_package.py"
 producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a4000-pal"]
-producer_options = { model = "a4000-pal" }
+producer_arguments = ["--model", "a4000"]
+producer_options = { model = "a4000" }
 authenticate = "_authenticate_tools"
 lock_path = "boards/de25nano/quartus.lock"
 selection_filename = "fes-amiga-4000.package-selection.toml"
 package_dir_env = "FES_AMIGA_4000_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_4000_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM PAL Amiga 4000 package producer"
-
-[recipes.quartus]
-version = "26.3.0"
-edition = "pro"
-device_family = "agilex5"
-seeds = [1]
-threads = 2
-
-[[recipes]]
-core_id = "fes.amiga-4000-ntsc"
-board = "de25-nano"
-toolchain = "quartus"
-front_end = "quartus-pro"
-identity_version = 2
-producer_script = "boards/de25nano/producers/build_amiga_package.py"
-producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a4000-ntsc"]
-producer_options = { model = "a4000-ntsc" }
-authenticate = "_authenticate_tools"
-lock_path = "boards/de25nano/quartus.lock"
-selection_filename = "fes-amiga-4000-ntsc.package-selection.toml"
-package_dir_env = "FES_AMIGA_4000_NTSC_PACKAGE_DIR"
-package_selection_env = "FES_AMIGA_4000_NTSC_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM NTSC Amiga 4000 package producer"
+quartus_role = "DE25 SDRAM Amiga 4000 package producer"
 
 [recipes.quartus]
 version = "26.3.0"
@@ -417,38 +221,14 @@ front_end = "quartus-pro"
 identity_version = 2
 producer_script = "boards/de25nano/producers/build_amiga_package.py"
 producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a4000fast-pal"]
-producer_options = { model = "a4000fast-pal" }
+producer_arguments = ["--model", "a4000fast"]
+producer_options = { model = "a4000fast" }
 authenticate = "_authenticate_tools"
 lock_path = "boards/de25nano/quartus.lock"
 selection_filename = "fes-amiga-4000-fast.package-selection.toml"
 package_dir_env = "FES_AMIGA_4000_FAST_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_4000_FAST_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM PAL Amiga 4000 with a fast 680x0 package producer"
-
-[recipes.quartus]
-version = "26.3.0"
-edition = "pro"
-device_family = "agilex5"
-seeds = [1]
-threads = 2
-
-[[recipes]]
-core_id = "fes.amiga-4000-fast-ntsc"
-board = "de25-nano"
-toolchain = "quartus"
-front_end = "quartus-pro"
-identity_version = 2
-producer_script = "boards/de25nano/producers/build_amiga_package.py"
-producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "a4000fast-ntsc"]
-producer_options = { model = "a4000fast-ntsc" }
-authenticate = "_authenticate_tools"
-lock_path = "boards/de25nano/quartus.lock"
-selection_filename = "fes-amiga-4000-fast-ntsc.package-selection.toml"
-package_dir_env = "FES_AMIGA_4000_FAST_NTSC_PACKAGE_DIR"
-package_selection_env = "FES_AMIGA_4000_FAST_NTSC_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM NTSC Amiga 4000 with a fast 680x0 package producer"
+quartus_role = "DE25 SDRAM Amiga 4000 with a fast 680x0 package producer"
 
 [recipes.quartus]
 version = "26.3.0"
@@ -465,14 +245,14 @@ front_end = "quartus-pro"
 identity_version = 2
 producer_script = "boards/de25nano/producers/build_amiga_package.py"
 producer_module = "boards.de25nano.producers.build_amiga_package"
-producer_arguments = ["--model", "amiganext-pal"]
-producer_options = { model = "amiganext-pal" }
+producer_arguments = ["--model", "amiganext"]
+producer_options = { model = "amiganext" }
 authenticate = "_authenticate_tools"
 lock_path = "boards/de25nano/quartus.lock"
 selection_filename = "fes-amiga-next.package-selection.toml"
 package_dir_env = "FES_AMIGA_NEXT_PACKAGE_DIR"
 package_selection_env = "FES_AMIGA_NEXT_PACKAGE_SELECTION"
-quartus_role = "DE25 SDRAM PAL AmigaNext package producer"
+quartus_role = "DE25 SDRAM AmigaNext package producer"
 
 [recipes.quartus]
 version = "26.3.0"

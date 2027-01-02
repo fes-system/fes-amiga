@@ -119,6 +119,25 @@ struct Bench {
         clocks++;
     }
 
+    // Both chips sleep, and wake with what they held. The machine has to be quiet.
+    uint64_t asleep = 0;
+    void nap(int length) {
+        const double rates[4] = {ram_rate, cpu_rate, io_rate, card_rate};
+        ram_rate = cpu_rate = io_rate = card_rate = 0;
+        for (int i = 0; i < 200; i++) clock();
+        t.park = 1;
+        int i = 0;
+        for (; !t.parked && i < 200; i++) clock();
+        check(t.parked, "the chips don't go to sleep", clocks);
+        const int slept = t.sleeps[0];
+        asleep += length;
+        for (i = 0; i < length; i++) { clock(); check(t.parked, "the chips don't stay asleep", clocks); }
+        check(t.sleeps[0] == slept && t.sleeps[1] == slept, "the chips don't sleep together", clocks);
+        t.park = 0;
+        for (i = 0; i < 40; i++) clock();
+        ram_rate = rates[0]; cpu_rate = rates[1]; io_rate = rates[2]; card_rate = rates[3];
+    }
+
     void machine() {
         t.ram_req = 0;
         t.ram_we = random() & 1; t.ram_be = random(); t.ram_addr = random() & 0x7fffff; t.ram_wdata = random();
@@ -182,34 +201,40 @@ int main(int argc, char **argv) {
     Bench b;
     b.t.rst = 1; b.t.clk3 = 0;
     for (int i = 0; i < 16; i++) b.clock();
-    b.t.rst = 0;
-    while (!b.t.ready && b.clocks < 20000) b.clock();
+    // The board starts with a retune, before the chips are set up.
+    b.t.park = 1; b.t.rst = 0;
+    for (int i = 0; i < 5000; i++) b.clock();
+    check(b.t.parked && !b.t.ready, "the power-up doesn't wait", b.clocks);
+    b.t.park = 0;
+    while (!b.t.ready && b.clocks < 25000) b.clock();
     check(b.t.ready, "the chip is not set up", b.clocks);
     // The card's chip is cleared before the card starts, beside the machine's own clearing and the Kickstart.
     auto used = [&] { b.t.survey = !b.t.survey; b.t.eval(); return b.t.used; };
     check(used() > 1 << 24, "the chip should start with noise in it", b.clocks);
     const uint64_t from = b.clocks;
     b.ram_rate = 1; b.io_rate = 0.3;
-    while (!b.t.cleared && b.clocks < from + 40000000) { if (b.clocks == from + 6000000) b.ram_rate = b.io_rate = 0; b.clock(); }
+    while (!b.t.cleared && b.clocks < from + 40000000) { if (b.clocks == from + 6000000) b.ram_rate = b.io_rate = 0; b.clock(); if (b.random() % 50000 == 0) b.nap(b.random() % 3000); }
     check(b.t.cleared && used() == 0, "the card's memory is not cleared", b.clocks);
     printf("card: cleared in %.0f ms\n", (b.clocks - from) * 34.92e-6);
     const double rates[][3] = {{1, 0, 0}, {0, 1, 0}, {0.9, 0.9, 0.5}, {1, 1, 1}, {0.3, 0.05, 0.02}, {0.5, 0.3, 1}, {1, 0.6, 0}};
     for (const auto &r : rates) {
         b.ram_rate = r[0]; b.cpu_rate = r[1]; b.io_rate = r[2];
-        for (int i = 0; i < 60000; i++) b.clock();
+        for (int i = 0; i < 60000; i++) { b.clock(); if (b.random() % 10000 == 0) b.nap(b.random() % 1000); }
     }
     // With the card, alone at first. The machine's accesses must not notice it.
     const double card_rates[][4] = {{0, 0, 1, 0}, {0, 0, 1, 1}, {1, 0, 1, 0.5}, {0.5, 0.1, 0.5, 0.5}, {0.9, 0.9, 0.2, 0.3}, {1, 1, 1, 1}};
     for (const auto &r : card_rates) {
         b.ram_rate = r[0]; b.cpu_rate = r[1]; b.io_rate = 0; b.card_rate = r[2]; b.burst_rate = r[3];
         const unsigned reads = b.card_reads, words = b.card_words, writes = b.card_writes; const uint64_t first = b.card_first;
-        for (int i = 0; i < 80000; i++) b.clock();
+        for (int i = 0; i < 80000; i++) { b.clock(); if (b.random() % 10000 == 0) b.nap(b.random() % 1000); }
         printf("card: chip bus %.1f, ROM %.1f, bursts %.1f: %u reads of %u long words and %u writes; the first word after %.2f clocks\n", r[0], r[1], r[3],
                b.card_reads - reads, b.card_words - words, b.card_writes - writes, double(b.card_first - first) / (b.card_reads - reads));
     }
     b.card_rate = 0;
     b.read_back(4000);
-    const double each = double(b.clocks) * 34.92e-3 / (b.t.refreshes < b.t.fast_refreshes ? b.t.refreshes : b.t.fast_refreshes);
+    const double each = double(b.clocks - b.asleep) * 34.92e-3 / (b.t.refreshes < b.t.fast_refreshes ? b.t.refreshes : b.t.fast_refreshes);
+    check(b.t.sleeps[0] > 50 && !b.t.sleep_faults[0] && !b.t.sleep_faults[1], "the chips don't sleep as they should", b.clocks);
+    printf("%d sleeps\n", b.t.sleeps[0]);
     check(each <= 7.8, "refreshes too far apart", b.clocks);
     check(b.t.violations[0] == 0 && b.t.violations[1] == 0 && b.t.violations[2] == 0, "the chip's timing rules", b.clocks);
     check(b.t.collisions == 0, "both chips drive the data lines", b.clocks);

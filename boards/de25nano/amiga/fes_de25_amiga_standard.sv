@@ -16,52 +16,30 @@
 // registers that cross between the clocks, so they keep the names they have
 // there.
 //
-// A model is one define: the television standard, and an A500, an A500+, an A600, an A1200, one with a
-// 68030 card, a CD32, an A4000, one with the fast 680x0, or the AmigaNext.
-`ifdef FES_AMIGA_CD32_NTSC
-  `define FES_AMIGA_CD32
-  `define FES_AMIGA_1200_NTSC
-`endif
+// A model is one define: an A500, an A500+, an A600, an A1200, one with a 68030 card, a CD32, an A4000, one
+// with the fast 680x0, or the AmigaNext. Each is a PAL and an NTSC machine: the host chooses, and
+// amiga_standard.sv sets the PLL.
 `ifdef FES_AMIGA_CD32
   `define FES_AMIGA_1200
 `endif
 `ifdef FES_AMIGA_NEXT
   `define FES_AMIGA_4000_FAST
 `endif
-`ifdef FES_AMIGA_4000_FAST_NTSC
-  `define FES_AMIGA_4000_FAST
-  `define FES_AMIGA_4000_NTSC
-`endif
 `ifdef FES_AMIGA_4000_FAST
   `define FES_AMIGA_4000
-`endif
-`ifdef FES_AMIGA_4000_NTSC
-  `define FES_AMIGA_4000
-  `define FES_AMIGA_1200_030_FPU_NTSC
 `endif
 `ifdef FES_AMIGA_4000
   `define FES_AMIGA_1200_030_FPU
 `endif
-`ifdef FES_AMIGA_1200_030_FPU_NTSC
-  `define FES_AMIGA_1200_030_FPU
-  `define FES_AMIGA_1200_030_NTSC
-`endif
 `ifdef FES_AMIGA_1200_030_FPU
   `define FES_AMIGA_1200_030
-`endif
-`ifdef FES_AMIGA_1200_030_NTSC
-  `define FES_AMIGA_1200_030
-  `define FES_AMIGA_1200_NTSC
 `endif
 `ifdef FES_AMIGA_1200_030
   `define FES_AMIGA_1200
 `endif
-`ifdef FES_AMIGA_1200_NTSC
-  `define FES_AMIGA_1200
-  `define FES_AMIGA_NTSC
-`endif
 module fes_de25_amiga_standard #(
-    parameter [127:0] BUILD_ID = 128'd0
+    parameter [127:0] BUILD_ID = 128'd0,
+    parameter int PLL_RETRY = 50_000, PLL_REST = 1000                 // amiga_standard's READY_RETRY and REST
 ) (
     input  logic         clk_sys, machine_clk, pixel_clk,
 `ifdef FES_AMIGA_1200
@@ -129,6 +107,12 @@ module fes_de25_amiga_standard #(
     input  logic [15:0]  dram_dq_i,
     output logic [15:0]  dram_dq_o,
     output logic         dram_dq_oe,
+    // The machine's PLL, whose reconfiguration bus is on clk_sys.
+    input  logic         pll_locked,
+    output logic [8:0]   pll_address,
+    output logic         pll_read, pll_write,
+    output logic [7:0]   pll_writedata,
+    input  logic [7:0]   pll_readdata,
     output logic         ui_active, display_faulted, display_quiesced
 );
 `ifdef FES_AMIGA_1200
@@ -168,19 +152,11 @@ module fes_de25_amiga_standard #(
     localparam bit EXT_ROM = 1'b0;
     localparam bit GFX = 1'b0;
 `endif
-`ifdef FES_AMIGA_600_NTSC
-  `define FES_AMIGA_600
-  `define FES_AMIGA_500PLUS_NTSC
-`endif
 `ifdef FES_AMIGA_600
   `define FES_AMIGA_500PLUS
     localparam bit GAYLE = 1'b1;                                      // Kickstart 2.05
 `else
     localparam bit GAYLE = 1'b0;
-`endif
-`ifdef FES_AMIGA_500PLUS_NTSC
-  `define FES_AMIGA_500PLUS
-  `define FES_AMIGA_NTSC
 `endif
 `ifdef FES_AMIGA_1200
     // Kickstart 3.0 or 3.1. The core knows the rest.
@@ -204,26 +180,23 @@ module fes_de25_amiga_standard #(
     localparam logic [1:0] CHIP_MASK = 2'b00;
     localparam int FIRMWARE_BYTES = 262144;
 `endif
-    // The two standards are two bitstreams, each with a PLL of its own. The sound
-    // goes to the host at 48 kHz: machine clock * INC / MOD.
-`ifdef FES_AMIGA_NTSC
-    localparam bit NTSC = 1'b1;
-  `ifdef FES_AMIGA_1200
-    localparam logic [15:0] SAMPLE_INC = 16'd85, SAMPLE_MOD = 16'd50727;    // 28.645833 MHz
-  `else
-    localparam logic [15:0] SAMPLE_INC = 16'd22, SAMPLE_MOD = 16'd13125;   // 28.636364 MHz
-  `endif
+    // Each standard's PLL dividers, {C3, C2, C1, C0, M, N} (model_clocks.py), and the sound's way to the host
+    // at 48 kHz: machine clock * INC / MOD.
+`ifdef FES_AMIGA_1200
+    localparam logic [8:0]  PAL_C3 = FAST ? 9'd21 : CARD ? 9'd63 : 9'd0, NTSC_C3 = FAST ? 9'd16 : CARD ? 9'd48 : 9'd0;
+    localparam logic [53:0] PAL_PLL  = {PAL_C3, 9'd42, 9'd291, 9'd126, 9'd143, 9'd2};
+    localparam logic [53:0] NTSC_PLL = {NTSC_C3, 9'd32, 9'd224, 9'd96, 9'd55, 9'd1};
+    localparam logic [15:0] PAL_INC = 16'd67, PAL_MOD = 16'd39604;          // 28.373016 MHz
+    localparam logic [15:0] NTSC_INC = 16'd85, NTSC_MOD = 16'd50727;        // 28.645833 MHz
 `else
-    localparam bit NTSC = 1'b0;
-  `ifdef FES_AMIGA_1200
-    localparam logic [15:0] SAMPLE_INC = 16'd67, SAMPLE_MOD = 16'd39604;    // 28.373016 MHz
-  `else
-    localparam logic [15:0] SAMPLE_INC = 16'd48, SAMPLE_MOD = 16'd28375;   // 28.375 MHz
-  `endif
+    localparam logic [53:0] PAL_PLL  = {18'd0, 9'd231, 9'd100, 9'd227, 9'd4};
+    localparam logic [53:0] NTSC_PLL = {18'd0, 9'd205, 9'd88, 9'd252, 9'd5};
+    localparam logic [15:0] PAL_INC = 16'd48, PAL_MOD = 16'd28375;          // 28.375 MHz
+    localparam logic [15:0] NTSC_INC = 16'd22, NTSC_MOD = 16'd13125;        // 28.636364 MHz
 `endif
 
     // The host's side. ---------------------------------------------------------------
-    logic [31:0] gpo, gpi, machine_gpo, machine_gpi;
+    logic [31:0] host_gpo, gpo, gpi, machine_gpo, machine_gpi;
     logic        transport_ready, transport_fault;
     (* preserve, dont_merge *) logic transport_ready_source = 1'b0;
     always_ff @(posedge clk_sys) transport_ready_source <= transport_ready;
@@ -249,14 +222,20 @@ module fes_de25_amiga_standard #(
         .address(computer_address), .read(computer_read), .write(computer_write),
         .byteenable(computer_byteenable), .writedata(computer_writedata), .readdata(computer_readdata),
         .readdatavalid(computer_readdatavalid), .writeresponsevalid(computer_writeresponsevalid),
-        .response(computer_response), .waitrequest(computer_waitrequest), .gpo, .gpi, .transport_ready,
+        .response(computer_response), .waitrequest(computer_waitrequest), .gpo(host_gpo), .gpi, .transport_ready,
         .faulted(transport_fault));
     fes_gp_crossing gp_crossing (
         .transport_clk(clk_sys), .machine_clk, .gpo, .gpi, .machine_gpo, .machine_gpi);
 
+    logic ntsc, settled, parked, disk_idle, gfx_idle, window_idle, p0_drained;
+    amiga_standard #(.PAL(PAL_PLL), .NTSC(NTSC_PLL), .READY_RETRY(PLL_RETRY), .REST(PLL_REST)) standard (
+        .clk_sys, .reset_n, .machine_clk, .machine_reset_n, .ntsc, .settled,
+        .quiet(parked && window_idle && p0_drained && disk_idle && gfx_idle), .host_gpo, .gpo,
+        .pll_locked, .pll_address, .pll_read, .pll_write, .pll_writedata, .pll_readdata);
+
     // The machine is held until the host has granted the window, and the window's
     // master as long as the machine is.
-    logic        grant_valid, fault_clear, fault_no_grant, fault_outside, window_idle, p0_reset, p0_drained;
+    logic        grant_valid, fault_clear, fault_no_grant, fault_outside, p0_reset;
     logic [31:0] grant_base;
     logic [2:0]  fault_port;
     logic        mailbox_exec_reset;
@@ -344,20 +323,20 @@ module fes_de25_amiga_standard #(
     logic [9:0]   line_y, frame_width, frame_height;
     logic [6:0]   line_beat, frame_beats;
     logic [127:0] line_data;
-    logic         disk_req, disk_we, disk_done, disk_idle, save_busy;
+    logic         disk_req, disk_we, disk_done, save_busy;
     logic [27:4]  disk_addr;
     logic [15:0]  disk_be;
     logic [127:0] disk_wdata, disk_rdata;
-    logic         gfx_idle, gfx_read, gfx_write, gfx_waitrequest, gfx_readdatavalid, gfx_writeresponsevalid;
+    logic         gfx_read, gfx_write, gfx_waitrequest, gfx_readdatavalid, gfx_writeresponsevalid;
     logic         gfx_show, gfx_changed, gfx_seen;
     logic [26:4]  gfx_address;
     logic [6:0]   gfx_burstcount;
     logic [127:0] gfx_writedata;
     logic [15:0]  gfx_byteenable, gfx_stride;
     logic [26:0]  gfx_start;
-    fes_amiga_core #(.BUILD_ID(BUILD_ID), .NTSC(NTSC), .AGA(AGA), .CD32(CD32), .CARD(CARD), .FPU(FPU), .A4000(A4000), .FAST(FAST), .EXT_ROM(EXT_ROM), .GFX(GFX), .ECS(ECS), .GAYLE(GAYLE),
+    fes_amiga_core #(.BUILD_ID(BUILD_ID), .AGA(AGA), .CD32(CD32), .CARD(CARD), .FPU(FPU), .A4000(A4000), .FAST(FAST), .EXT_ROM(EXT_ROM), .GFX(GFX), .ECS(ECS), .GAYLE(GAYLE),
         .CHIP_MASK(CHIP_MASK), .SLOW_RAM(SLOW_RAM), .FIRMWARE_BYTES(FIRMWARE_BYTES)) core (
-        .clk(machine_clk), .mem_clk, .cpu_clk, .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold),
+        .clk(machine_clk), .mem_clk, .cpu_clk, .cold_reset(!machine_reset_n), .reset_hold(core_reset_hold), .ntsc, .parked, .settled,
         .gpo(machine_gpo), .gpi(machine_gpi), .exec_reset(mailbox_exec_reset), .machine_held(exec_reset),
         .cap_line_we(line_we), .cap_line_y(line_y), .cap_line_beat(line_beat), .cap_line_data(line_data),
         .cap_frame_done(frame_done), .cap_frame_width(frame_width), .cap_frame_height(frame_height),
@@ -417,9 +396,10 @@ module fes_de25_amiga_standard #(
         assign gfx_seen = 1'b0;
         wire unused_gfx = &{1'b0, gfx_show, gfx_changed, gfx_start, gfx_stride};
     end
-    fes_de25_pcm_capture #(
-        .BASE_WORD(28'h010_0500), .SAMPLE_ACC_INC(SAMPLE_INC), .SAMPLE_ACC_MOD(SAMPLE_MOD)
+    fes_de25_pcm_capture_rates #(
+        .BASE_WORD(28'h010_0500), .SAMPLE_ACC_INC(PAL_INC), .SAMPLE_ACC_MOD(PAL_MOD), .ALT_ACC_INC(NTSC_INC), .ALT_ACC_MOD(NTSC_MOD)
     ) pcm_capture (
+        .alt_rate(ntsc),
         .clk(machine_clk), .reset(p0_reset), .clocks, .left_sample(audio_left), .right_sample(audio_right),
         .s_address(raw_address), .s_burstcount(raw_burstcount), .s_write(raw_write), .s_writedata(raw_writedata),
         .s_byteenable(raw_byteenable), .s_waitrequest(raw_waitrequest),
@@ -434,7 +414,8 @@ module fes_de25_amiga_standard #(
     amiga_window window_master (
         .clk(machine_clk), .reset_n(machine_reset_n), .grant_valid, .grant_base, .cap_address, .cap_burstcount,
         .cap_write, .cap_writedata, .cap_byteenable, .cap_waitrequest, .cap_writeresponsevalid,
-        .req(disk_req), .we(disk_we), .addr(disk_addr), .be(disk_be), .wdata(disk_wdata), .done(disk_done),
+        // A disk may want something while the PLL is retuned. It waits.
+        .req(disk_req && settled), .we(disk_we), .addr(disk_addr), .be(disk_be), .wdata(disk_wdata), .done(disk_done),
         .rdata(disk_rdata), .idle(disk_idle), .gfx_address, .gfx_burstcount, .gfx_read, .gfx_write, .gfx_writedata,
         .gfx_byteenable, .gfx_waitrequest, .gfx_readdatavalid, .gfx_writeresponsevalid, .win_address, .win_burstcount, .win_read, .win_write, .win_writedata,
         .win_byteenable, .win_waitrequest, .win_readdata, .win_readdatavalid, .win_writeresponsevalid);

@@ -7,12 +7,9 @@
 #include "verilated.h"
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <random>
 #include <vector>
-
-#ifndef NTSC
-#define NTSC 0
-#endif
 
 namespace {
 struct Bench {
@@ -56,13 +53,15 @@ struct Bench {
 };
 }
 
-int main() {
+int main(int argc, char **argv) {
+    const bool ntsc = argc > 1 && !strcmp(argv[1], "--ntsc");     // what the machine starts in
     Bench b;
+    b.t.ntsc = ntsc;
     b.t.rst = 1; b.t.video_x = b.t.video_y = 0; b.clock(true); b.clock(false); b.t.rst = 0;
     int failures = 0, checks = 0;
     auto check = [&](bool ok, const char *what) { checks++; if (!ok) { failures++; printf("  failed: %s\n", what); } };
-    bool was_pal = !NTSC;
-    for (const bool pal : {!NTSC, bool(NTSC), !NTSC, bool(NTSC)}) {
+    bool was_pal = !ntsc;
+    for (const bool pal : {!ntsc, ntsc, !ntsc, ntsc}) {
         // The first two fields after a switch: those of 60 Hz end before a 50 Hz picture does.
         const int before = b.frames;
         for (int i = 0; i < 2; i++) {
@@ -81,7 +80,7 @@ int main() {
         }
     }
     check(b.wrong == 0, "a frame has wrong pixels");
-    printf("%s picture: %s. %d checks, %d frames\n", NTSC ? "NTSC" : "PAL", failures ? "FAILED" : "ok", checks, b.frames);
+    printf("%s picture: %s. %d checks, %d frames\n", ntsc ? "NTSC" : "PAL", failures ? "FAILED" : "ok", checks, b.frames);
     b.t.final();
     return failures != 0;
 }

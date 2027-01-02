@@ -15,9 +15,10 @@
 // Kickstart asks for no bus errors while it looks for memory, and for bus errors after that.
 // The registers and the times, 9 us and 250 ms, are those of Commodore's A3000+ specification.
 module fat_gary #(
-    parameter int CLOCK_HZ = 28_375_160
+    parameter int PAL_HZ = 28_375_160, NTSC_HZ = 28_636_364     // clk, by ntsc
 ) (
     input  logic        clk, rst,
+    input  logic        ntsc,
     // One access: sel with rd or wr for the length of the strobe. be and the data have the
     // byte of the lowest address on top, as on the processor's bus.
     input  logic        sel, wr,
@@ -28,15 +29,16 @@ module fat_gary #(
     input  logic        lost,             // a cycle that nobody answers, until it ends
     output logic        done, berr        // how it ends
 );
-    localparam int ANSWER = CLOCK_HZ / 111_111, ERROR = CLOCK_HZ / 4;
+    wire  [22:0] answer = ntsc ? 23'(NTSC_HZ / 111_111) : 23'(PAL_HZ / 111_111);
+    wire  [22:0] fault  = ntsc ? 23'(NTSC_HZ / 4) : 23'(PAL_HZ / 4);
 
     logic        cold = 1'b1;
     logic        error, never;
     logic [7:0]  ramsey;
     logic [22:0] count;
     assign rdata = {error, 7'h7F, never, 7'h7F, cold, 7'h7F, version ? 8'h0F : ramsey};
-    assign done = lost && !error && !never && count >= 23'(ANSWER);
-    assign berr = lost && error && !never && count >= 23'(ERROR);
+    assign done = lost && !error && !never && count >= answer;
+    assign berr = lost && error && !never && count >= fault;
 
     always_ff @(posedge clk) begin
         if (!lost) count <= '0; else if (!done && !berr) count <= count + 23'd1;

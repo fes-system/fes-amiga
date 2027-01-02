@@ -44,7 +44,7 @@ module cd32_chips_top (
     logic [31:0] sec_data;
     akiko chip (.*, .scl_o(scl), .sda_o(sda_akiko), .sda_i(sda_memory));
     // 800 kHz makes a sector's time short, and a seek's millisecond too.
-    cd32_drive #(.CLOCK_HZ(800_000), .SEEK_MS(2)) drive (.*);
+    cd32_drive #(.PAL_HZ(800_000), .SEEK_MS(2)) drive (.ntsc(1'b0), .*);
     eeprom_24c08 memory (.clk, .rst, .scl, .sda_i(sda_akiko && sda_memory), .sda_o(sda_memory), .host_we, .host_addr,
         .host_wdata, .rdata(host_rdata), .idle, .changed);
     // The pad is in the right port.

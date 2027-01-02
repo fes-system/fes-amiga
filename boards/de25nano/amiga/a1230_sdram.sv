@@ -38,6 +38,8 @@ module a1230_sdram #(
     output logic [31:0] fast_line [4],
     output logic        fast_taken,
     // a1200_sdram.
+    input  logic        still,           // a1200_sdram's closed: start nothing
+    output logic        stands,
     input  logic [4:0]  slot_step,
     input  logic        slot_first, slot_first_we, slot_second, slot_second_we,
     input  logic        slot_command,     // it uses the command pins in this clock
@@ -90,7 +92,8 @@ module a1230_sdram #(
     logic [1:0] first;                    // the long word that the processor waits for
     logic [12:0] lands;                   // [n]: a read's column command was n clocks ago
     wire refresh_due = since_refresh >= REFRESH;
-    assign start_read = state == S_IDLE && !refresh_due && !full && read_q && !(tag_valid && tag == ra[25:4]);
+    assign stands = still && state == S_IDLE;
+    assign start_read = state == S_IDLE && !still && !refresh_due && !full && read_q && !(tag_valid && tag == ra[25:4]);
     assign long_done = state == S_WRITE2;
     assign holds_second = state != S_IDLE && !writing;
 
@@ -118,7 +121,7 @@ module a1230_sdram #(
                     default:    begin own_command = C_MODE; own_a = EXTENDED_MODE; own_ba = 2'b10; end
                 endcase
             end
-            S_IDLE: if (refresh_due && !slot_command) begin own_go = 1'b1; own_command = C_REF; end
+            S_IDLE: if (refresh_due && !slot_command && !still) begin own_go = 1'b1; own_command = C_REF; end
             S_ACT:  own_go = !slot_command;
             S_COLUMN: if (rest == 0 && !slot_command && (writing ? write_fits : read_fits)) begin
                 own_go = 1'b1; own_command = writing ? C_WRITE : C_READ;
@@ -148,7 +151,7 @@ module a1230_sdram #(
                     if (own_go) begin setup <= setup + 3'd1; rest <= 4'd8; end
                     if (setup == 3'd5 && rest == 0) state <= S_IDLE;
                 end
-                S_IDLE:
+                S_IDLE: if (!still)
                     if (refresh_due) begin
                         if (own_go) begin since_refresh <= '0; state <= S_REST; rest <= 4'd6; end      // tRFC
                     end else if (full || !cleared) begin writing <= 1'b1; state <= S_ACT; end

@@ -5,7 +5,8 @@ module a1200_memory_top (
     input  logic        clk3, rst,
     output logic        clk,
     output logic [2:0]  phase,
-    output logic        ready, cleared,
+    input  logic        park,
+    output logic        ready, cleared, parked,
     input  logic        ram_req, ram_we,
     input  logic [7:0]  ram_be,
     input  logic [24:2] ram_addr,
@@ -31,7 +32,8 @@ module a1200_memory_top (
     output logic [31:0] fast_line [4],
     input  logic        survey,                    // when it changes, the second chip's halfwords that aren't zero are counted
     output int          used,
-    output logic [31:0] violations [3], refreshes, fast_refreshes, collisions
+    output logic [31:0] violations [3], refreshes, fast_refreshes, collisions,
+    output int          sleeps [2], sleep_faults [2]
 );
     // The PLL: clk rises together with every third edge of clk3.
     logic [1:0] third = 2'd0;
@@ -42,7 +44,7 @@ module a1200_memory_top (
     end
     always_ff @(posedge clk) phase <= rst ? 3'd0 : phase + 3'd1;
 
-    logic        ras_n, cas_n, we_n, dq_oe;
+    logic        closed, own_still, cke, ras_n, cas_n, we_n, dq_oe;
     logic [1:0]  cs_n, ba, dqm;
     logic [12:0] a;
     logic [15:0] dq_o, dq_i, chip_q [3];
@@ -53,15 +55,20 @@ module a1200_memory_top (
     logic [1:0]  own_ba, own_dqm;
     logic [12:0] own_a;
     logic [15:0] own_dq;
-    a1200_sdram sdram (.*);
-    a1230_sdram card (.start(ready), .*);
+    a1200_sdram #(.CARD(1'b1)) sdram (.*);
+    a1230_sdram card (.start(ready), .still(closed), .stands(own_still), .*);
 
     // Two for the first chip, which differ in the order they want for the refreshes at power-up, and the second chip.
     logic [31:0] count [3];
     logic        drive [3];
+    logic [1:0]  chip_clk;
+    for (genvar i = 0; i < 2; i++) begin : sleep
+        sleeping_chip #(.CLK_PS(11640)) sleeper (.clk(!clk3), .cke, .cs_n(cs_n[i]), .command({ras_n, cas_n, we_n}),
+            .chip_clk(chip_clk[i]), .sleeps(sleeps[i]), .faults(sleep_faults[i]));
+    end
     for (genvar i = 0; i < 3; i++) begin : chip
         fes_sdram_chip #(.CHIP(i), .CLK_PS(11640), .T_INIT_PS(100000000), .T_REFI_PS(7800000), .POSTPONE_MAX(1),
-            .INIT_ORDER(i % 2), .EXPECT_EMRS(1)) model (.clk(!clk3), .cke(1'b1), .cs_n(cs_n[i / 2]), .ras_n, .cas_n, .we_n, .ba, .a,
+            .INIT_ORDER(i % 2), .EXPECT_EMRS(1)) model (.clk(chip_clk[i / 2]), .cke, .cs_n(cs_n[i / 2]), .ras_n, .cas_n, .we_n, .ba, .a,
             .dqm, .dq_in(dq_o), .dq_in_oe(dq_oe), .fault(4'd0), .dq_out(chip_q[i]), .drive(drive[i]),
             .violations(violations[i]), .refreshes(count[i]), .activates(), .columns());
     end

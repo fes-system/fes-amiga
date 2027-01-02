@@ -62,6 +62,24 @@ struct Bench {
         }
     }
 
+    // The chips sleep, and wake with what they held. The firmware waits; the machine has to be quiet.
+    void nap(int length) {
+        const double rates[2] = {ram_rate, cpu_rate};
+        ram_rate = cpu_rate = 0;
+        for (int i = 0; i < 16; i++) clock();
+        t.park = 1;
+        int i = 0;
+        for (; !t.parked && i < 100; i++) clock();
+        check(t.parked, "the chip doesn't go to sleep", clocks);
+        const int slept = t.sleeps;
+        for (i = 0; i < length; i++) { clock(); check(t.parked, "the chip doesn't stay asleep", clocks); }
+        check(t.sleeps == slept, "the chip sleeps in pieces", clocks);
+        t.park = 0;
+        for (i = 0; i < 40; i++) clock();
+        since = clocks;
+        ram_rate = rates[0]; cpu_rate = rates[1];
+    }
+
     void machine() {
         t.ram_req = t.cpu_req = 0;
         t.ram_we = pick(2); t.ram_be = pick(4); t.ram_addr = random() & 0x1fffff; t.ram_wdata = random();
@@ -119,7 +137,11 @@ int main(int argc, char **argv) {
     Bench b;
     b.t.rst = 1; b.t.firmware_enable = 0;
     for (int i = 0; i < 16; i++) b.clock();
-    b.t.rst = 0;
+    // The board starts with a retune, before the chip is set up.
+    b.t.park = 1; b.t.rst = 0;
+    for (int i = 0; i < 5000; i++) b.clock();
+    check(b.t.parked && !b.t.ready, "the power-up doesn't wait", b.clocks);
+    b.t.park = 0;
     const uint64_t start = b.clocks;
     while (!b.t.ready && b.clocks < start + 20000) b.clock();
     check(b.t.ready, "the chip never became ready", b.clocks);
@@ -129,7 +151,7 @@ int main(int argc, char **argv) {
     auto used = [&] { b.t.survey = !b.t.survey; b.t.eval(); return b.t.used; };
     check(used() > 4 * MiB, "the chip should start with noise in it", b.clocks);
     for (auto &v : b.firmware = std::vector<uint8_t>(MiB / 2)) v = b.random();
-    while (b.t.clearing && b.clocks < start + 80000000) b.clock();
+    while (b.t.clearing && b.clocks < start + 80000000) { b.clock(); if (b.pick(50000) == 0) b.nap(b.pick(3000)); }
     for (int i = 0; i < 8; i++) b.clock();                      // the last one is still on its way
     check(!b.t.clearing && used() == 0, "the RAM is not cleared", b.clocks);
     printf("Cleared in %.0f ms\n", (b.clocks - start) * 0.03492e-3);
@@ -146,7 +168,10 @@ int main(int argc, char **argv) {
         b.ram_rate = l.ram; b.cpu_rate = l.cpu;
         b.rom_reads = b.fast_reads = b.fast_writes = 0;
         const uint64_t from = b.clocks, refreshed = b.t.refreshes;
-        while (l.clocks ? b.clocks < from + l.clocks : b.upload < b.firmware.size() && b.clocks < from + 5000000) b.clock();
+        while (l.clocks ? b.clocks < from + l.clocks : b.upload < b.firmware.size() && b.clocks < from + 5000000) {
+            b.clock();
+            if (l.ram && b.pick(50000) == 0) b.nap(b.pick(1000));
+        }
         const double us = (b.clocks - from) * 0.03492;
         printf("%-18s %6u ROM reads, %6u fast reads, %6u fast writes; a refresh every %.2f us\n", l.name, b.rom_reads,
                b.fast_reads, b.fast_writes, us / (b.t.refreshes - refreshed));
@@ -160,6 +185,8 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 12000000 && b.upload < b.firmware.size(); i++) b.clock();
     check(b.upload == b.firmware.size(), "the firmware never arrived beside a busy machine", b.clocks);
     for (int i = 0; i < 300000; i++) b.clock();
+    check(b.t.sleeps > 100 && b.t.sleep_faults == 0, "the chip doesn't sleep as it should", b.clocks);
+    printf("%d sleeps\n", b.t.sleeps);
     check(b.t.violations[0] == 0 && b.t.violations[1] == 0, "the chip saw broken timing rules", b.clocks);
     printf("%s, %d failed\n", failures ? "FAILED" : "Memory: ok", failures);
     return failures != 0;

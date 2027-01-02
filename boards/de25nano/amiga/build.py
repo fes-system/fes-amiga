@@ -18,24 +18,17 @@ DIRECTORY = "amiga"
 CORE_ID = "fes.amiga"
 COMPONENT = "fes_de25_amiga_standard"
 SDC = LOCAL + "amiga-clocks.sdc"
-# Each television standard has a clock of its own (model_clocks.py) and so a bitstream of its own.
-MODELS = {"a500-pal": None, "a500-ntsc": "FES_AMIGA_NTSC",
-          "a500plus-pal": "FES_AMIGA_500PLUS", "a500plus-ntsc": "FES_AMIGA_500PLUS_NTSC",
-          "a600-pal": "FES_AMIGA_600", "a600-ntsc": "FES_AMIGA_600_NTSC",
-          "a1200-pal": "FES_AMIGA_1200", "a1200-ntsc": "FES_AMIGA_1200_NTSC",
-          "a1230-pal": "FES_AMIGA_1200_030", "a1230-ntsc": "FES_AMIGA_1200_030_NTSC",
-          "a1230fpu-pal": "FES_AMIGA_1200_030_FPU", "a1230fpu-ntsc": "FES_AMIGA_1200_030_FPU_NTSC",
-          "cd32-pal": "FES_AMIGA_CD32", "cd32-ntsc": "FES_AMIGA_CD32_NTSC",
-          "a4000-pal": "FES_AMIGA_4000", "a4000-ntsc": "FES_AMIGA_4000_NTSC",
-          "a4000fast-pal": "FES_AMIGA_4000_FAST", "a4000fast-ntsc": "FES_AMIGA_4000_FAST_NTSC",
-          "amiganext-pal": "FES_AMIGA_NEXT"}
+# Each is a PAL and an NTSC machine in one bitstream: the core retunes its PLL (model_clocks.py).
+MODELS = {"a500": None, "a500plus": "FES_AMIGA_500PLUS", "a600": "FES_AMIGA_600", "a1200": "FES_AMIGA_1200",
+          "a1230": "FES_AMIGA_1200_030", "a1230fpu": "FES_AMIGA_1200_030_FPU", "cd32": "FES_AMIGA_CD32",
+          "a4000": "FES_AMIGA_4000", "a4000fast": "FES_AMIGA_4000_FAST", "amiganext": "FES_AMIGA_NEXT"}
 WINDOW = True
 MINIMAL_SCANOUT = True
 STEREO_AUDIO = True
 # The Kickstart image that the upload endpoint takes: 1.2 or 1.3, or the core's own diagnostic, and
 # 2.04, 2.05 or 3.1 for the A500+ and the A600, 3.0 or 3.1 for the A1200 and the A4000, and the CD32's 3.1 with
 # its extended ROM after it. The AmigaNext takes AROS's two ROMs in the same way.
-FIRMWARE_BYTES = {model: {"a500": 262144, "cd32": 1048576, "amiganext": 1048576}.get(model.split("-")[0], 524288) for model in MODELS}
+FIRMWARE_BYTES = {model: {"a500": 262144, "cd32": 1048576, "amiganext": 1048576}.get(model, 524288) for model in MODELS}
 # The reset register of the whole machine: without copies its fan-out trips the sign-off's Design
 # Assistant rule TMC-20602, as the Atari ST's did.
 ASSIGNMENTS = (("MAX_FANOUT", "256", "core|machine_reset"),)
@@ -59,14 +52,13 @@ FAST_EFFORT = (("OPTIMIZATION_MODE", '"HIGH PERFORMANCE EFFORT"'), ("ROUTER_TIMI
 
 def effort_assignments(model=None):
     """One model's settings for the whole compile, as machine/board.py takes them."""
-    return FAST_EFFORT if (model or "").startswith(("a4000fast", "amiganext")) else ()
+    return FAST_EFFORT if model in ("a4000fast", "amiganext") else ()
 
 
 def assignments(model=None):
     """One model's synthesis assignments, as machine/board.py takes them."""
-    machine = (model or "").split("-")[0]
     return ASSIGNMENTS + {"a1200": (), "cd32": (), "a4000fast": FAST_ASSIGNMENTS, "amiganext": FAST_ASSIGNMENTS, "a1230": CARD_ASSIGNMENTS, "a1230fpu": FPU_ASSIGNMENTS,
-                          "a4000": FPU_ASSIGNMENTS}.get(machine, CPU_ASSIGNMENTS)
+                          "a4000": FPU_ASSIGNMENTS}.get(model, CPU_ASSIGNMENTS)
 
 
 # In the order they compile in: a package comes before the files that use it.
@@ -86,7 +78,7 @@ CORE_FILES = ("amiga_pkg.sv", "agnus_beam.sv", "agnus_copper.sv", "agnus_blitter
               "fat_gary.sv", "a1200_machine.sv", "a1200_fast_ram.sv", "a1230_card.sv", "fast_card.sv",
               "gfx_port.sv", "gfx_board.sv", "board_sound.sv")
 BOARD_FILES = ("amiga_board_pkg.sv", "amiga_sdram.sv", "a1200_sdram.sv", "a1230_sdram.sv", "fast_card_sdram.sv", "amiga_memory_clear.sv", "amiga_firmware.sv",
-               "amiga_picture.sv", "amiga_input.sv", "amiga_disks.sv", "amiga_disk_link.sv", "amiga_window.sv", "amiga_screen.sv", "amiga_cd_link.sv", "amiga_cd_unit.sv",
+               "amiga_standard.sv", "amiga_picture.sv", "amiga_input.sv", "amiga_disks.sv", "amiga_disk_link.sv", "amiga_window.sv", "amiga_screen.sv", "amiga_cd_link.sv", "amiga_cd_unit.sv",
                "amiga_save_memory.sv", "fes_amiga_core.sv", "fes_de25_amiga_standard.sv",
                "fes_de25_amiga_standard_hw.tcl")
 SHARED_FILES = ("fes_de25_hps_window_capture.v", "fes_de25_hps_window_control.v",
@@ -95,6 +87,8 @@ SHARED_FILES = ("fes_de25_hps_window_capture.v", "fes_de25_hps_window_control.v"
 ATA_PAGED = BOARD + "pc386/generated/fes_de25_ata_paged.vh"
 ATAPI_CD = "sources/misteross/cores/fes-common/generated/fes_pc386_atapi_cd.vh"
 SAVE_MEMORY = "sources/misteross/cores/fes-common/generated/fes_de25_save_memory.vh"
+PLL_BRIDGE = "sources/misteross/cores/fes-common/rtl/clock/fes_pll_reconfig_hvio.v"
+MACHINE_MODEL = "sources/misteross/cores/fes-common/rtl/fes_machine_model.sv"
 WINDOW_GUARD = "sources/misteross/cores/fes-common/rtl/fes_hps_ddr_guard.v"
 
 
@@ -111,37 +105,39 @@ SOURCES = ({LOCAL + name for name in (*BOARD_FILES, "amiga-clocks.sdc", "signoff
                                       "model_clocks.py", "build.py")} |
            {LOCAL + clock["pll_ip"] for clock in CLOCKS.MODEL_CLOCKS.values()} |
            {CPU + name for name in CPU_FILES} | {CORE + name for name in CORE_FILES} |
-           {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {ATA_PAGED, ATAPI_CD, SAVE_MEMORY, WINDOW_GUARD})
+           {BOARD + "shared-rtl/" + name for name in SHARED_FILES} | {ATA_PAGED, ATAPI_CD, SAVE_MEMORY, WINDOW_GUARD, PLL_BRIDGE, MACHINE_MODEL})
 
 
 def model_clock(model=None):
-    """One model's machine clock, as machine/board.py's clocks() takes it."""
+    """One model's clocks as its PLL's IP and the fit have them, the NTSC machine's, as machine/board.py's clocks() takes them."""
     model = model or next(iter(MODELS))
     if model not in MODELS or model not in CLOCKS.MODEL_CLOCKS:
         raise ValueError("the Amiga has no model " + str(model))
     entry = CLOCKS.MODEL_CLOCKS[model]
-    vco = Fraction(CLOCKS.REFERENCE_HZ * entry["m"], entry["n"])
-    machine, audio = vco / entry["c0"], vco / entry["c1"]
+    dividers = entry["ntsc"]
+    vco = Fraction(CLOCKS.REFERENCE_HZ * dividers["m"], dividers["n"])
+    machine, audio = vco / dividers["c0"], vco / dividers["c1"]
     megahertz = lambda hz: f"{float(hz / 1_000_000):.6f}"
     third, words, clocks = {}, "", ()
-    if "c2" in entry:
-        memory = vco / entry["c2"]
+    if "c2" in dividers:
+        memory = vco / dividers["c2"]
         third = {"gui_number_of_clocks": "3", "gui_output_clock_frequency2": megahertz(memory), "gui_phase_shift2": "0.0"}
-        words = f"// Output 2, /{entry['c2']}, is the {megahertz(memory)} MHz SDRAM clock, three times the machine's.\n"
+        words = f"// Output 2, /{dividers['c2']}, is the {megahertz(memory)} MHz SDRAM clock, three times the machine's.\n"
         clocks = (("mem_clk", 2),)
-    if "c3" in entry:
-        processor = vco / entry["c3"]
+    if "c3" in dividers:
+        processor = vco / dividers["c3"]
         third.update({"gui_number_of_clocks": "4", "gui_output_clock_frequency3": megahertz(processor)})
-        words += f"// Output 3, /{entry['c3']}, is the {megahertz(processor)} MHz clock of the processor card, {entry['c0'] // entry['c3']} times the machine's.\n"
+        words += f"// Output 3, /{dividers['c3']}, is the {megahertz(processor)} MHz clock of the processor card, {dividers['c0'] // dividers['c3']} times the machine's.\n"
         clocks += (("cpu_clk", 3),)
     return {"hz": round(machine), "pll_ip": LOCAL + entry["pll_ip"],
             "pll_parameters": {"gui_number_of_clocks": "2", "gui_output_clock_frequency0": megahertz(machine),
-                               "gui_output_clock_frequency1": megahertz(audio), **third},
-            "sdram_clocks": clocks,
+                               "gui_output_clock_frequency1": megahertz(audio), "gui_en_hvio_reconf": "true", **third},
+            "sdram_clocks": clocks, "pll_reconf": True, "pll_outputs": entry["pll_outputs"],
             "pll_comment": ("// One PLL on CLOCK1_50 in place of the stock audio PLL, whose pin can feed no\n"
-                            f"// second one: x {entry['m']}/{entry['n']}, then /{entry['c0']} for the {model}'s "
+                            f"// second one: x {dividers['m']}/{dividers['n']}, then /{dividers['c0']} for the {model}'s "
                             f"{megahertz(machine)} MHz machine\n"
-                            f"// clock and /{entry['c1']} for the {megahertz(audio)} MHz audio master clock.\n" + words),
+                            f"// clock and /{dividers['c1']} for the {megahertz(audio)} MHz audio master clock, in NTSC. The core\n"
+                            "// retunes it for PAL.\n" + words),
             "parent_sha256": entry["parent_sha256"]}
 
 
@@ -161,7 +157,8 @@ def component_files(sources, model=None):
     files.update({Path(name).name: sources[CPU + name] for name in CPU_FILES})
     files.update({Path(name).name: sources[CORE + name] for name in CORE_FILES})
     files.update({name: sources[BOARD + "shared-rtl/" + name] for name in SHARED_FILES})
-    files["fes_hps_ddr_guard.v"] = sources[WINDOW_GUARD]
+    for name in (WINDOW_GUARD, PLL_BRIDGE, MACHINE_MODEL):
+        files[Path(name).name] = sources[name]
     files["generated/fes_de25_ata_paged.vh"] = sources[ATA_PAGED]
     files["generated/fes_pc386_atapi_cd.vh"] = sources[ATAPI_CD]
     files["generated/fes_de25_save_memory.vh"] = sources[SAVE_MEMORY]

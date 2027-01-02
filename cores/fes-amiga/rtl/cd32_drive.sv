@@ -7,10 +7,10 @@
 // Times are minutes, seconds and frames in binary, counted from the start of the
 // disc's lead-in, so that the first track starts at 00:02:00.
 module cd32_drive #(
-    parameter int CLOCK_HZ = 28_375_160,
+    parameter int PAL_HZ = 28_375_160, NTSC_HZ = 28_636_364,     // clk, by ntsc
     parameter int SEEK_MS = 20
 ) (
-    input  logic        clk, rst,
+    input  logic        clk, rst, ntsc,
 
     // Akiko: bytes both ways, sectors in longs with the first byte on top.
     input  logic        tx_valid,
@@ -82,14 +82,15 @@ module cd32_drive #(
     endfunction
 
     // Time. One tick per stereo sample at normal speed; 588 of them are a sector. -----
-    logic [24:0] rate;
+    logic [24:0] rate, hz;
+    assign hz = ntsc ? 25'(NTSC_HZ) : 25'(PAL_HZ);
     logic        tick;
     localparam logic [24:0] SAMPLES = 25'd44_100;
     always_ff @(posedge clk)
         if (rst) begin rate <= '0; tick <= 1'b0; end
         else begin
-            tick <= rate + SAMPLES >= 25'(CLOCK_HZ);
-            rate <= rate + SAMPLES >= 25'(CLOCK_HZ) ? rate + SAMPLES - 25'(CLOCK_HZ) : rate + SAMPLES;
+            tick <= rate + SAMPLES >= hz;
+            rate <= rate + SAMPLES >= hz ? rate + SAMPLES - hz : rate + SAMPLES;
         end
 
     // Commands. ---------------------------------------------------------------------
@@ -148,7 +149,7 @@ module cd32_drive #(
     wire         frame   = tick && ticks == 10'd587 || tick && fast && ticks == 10'd293;
     wire         reached = rew ? now <= until_ || now == '0 : now >= until_ || now >= out;
     wire  msf_t  jump    = fwd ? ahead(now) : back(now);
-    localparam logic [14:0] MS = 15'(CLOCK_HZ / 1000 - 1);
+    wire  [14:0] millisecond = ntsc ? 15'(NTSC_HZ / 1000 - 1) : 15'(PAL_HZ / 1000 - 1);
 
     // The track that now is in: its start and control come from a walk over the
     // table that never ends. The table of contents uses the same port.
@@ -196,7 +197,7 @@ module cd32_drive #(
             read_from <= '0; entry <= '0;
         end else begin
             {finished, read_start, read_stop, sub_valid} <= '0;
-            ms <= ms == MS ? 15'd0 : ms + 15'd1;
+            ms <= ms == millisecond ? 15'd0 : ms + 15'd1;
             if (tick) ticks <= frame ? 10'd0 : ticks + 10'd1;
             if (frame) due <= 1'b1;
             if (read_error) broken <= 1'b1;
@@ -210,7 +211,7 @@ module cd32_drive #(
                         due <= 1'b0;
                         entry <= entry == 7'd3 + last_track - first_track ? 7'd0 : entry + 7'd1;
                     end
-                SEEK: if (wait_ms != 0) begin if (ms == MS) wait_ms <= wait_ms - 16'd1; end
+                SEEK: if (wait_ms != 0) begin if (ms == millisecond) wait_ms <= wait_ms - 16'd1; end
                     else if (!paused) begin
                         doing <= as_data ? DATA : AUDIO; {at, begun, due} <= '0; ticks <= '0;
                         lead <= now < START;
