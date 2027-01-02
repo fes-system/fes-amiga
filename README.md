@@ -14,7 +14,7 @@ one and runs AROS.
 [How accurate it is](cores/fes-amiga/docs/accuracy.md) has a page of its own. The
 [DE25-Nano layer](boards/de25nano/amiga/README.md) puts it on the first board.
 
-Ten models, five machines in PAL and NTSC, have been built for the DE25-Nano. All
+Ten models have been built for the DE25-Nano, each for PAL and NTSC with a setting that chooses. All
 have run games there, and those with disks Workbench.
 [Real software on a DE25-Nano](cores/fes-amiga/docs/tested-software.md) lists the titles, and
 [What has run on a board](boards/de25nano/amiga/README.md#what-has-run-on-a-board) has the

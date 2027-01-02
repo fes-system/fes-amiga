@@ -293,7 +293,7 @@ class Signoff(unittest.TestCase):
 
 class Package(unittest.TestCase):
     REPOSITORY = 'https://github.com/fes-system/fes'
-    INTERFACES = {'fes.persistence.words', 'fes.machine.model', 
+    INTERFACES = {'fes.persistence.words', 'fes.machine.model',
         'fes.video.fixed-720p60', 'fes.keyboard.hid', 'fes.gamepad.ports', 'fes.audio.pcm-s16-stereo-48k',
         'fes.video.session-display', 'fes.fabric.video.display-plane', 'fes.mouse.relative', 'fes.memory.hps-ddr',
         'fes.capture.de25-native', 'fes.fabric.firmware-upload', 'fes.fabric.de25-hps-window', 'fes.fabric.de25-scanout'}

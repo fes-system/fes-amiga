@@ -742,7 +742,9 @@ int main(int argc, char **argv) {
 
     require(b.window(W_FAULT) == 0 && b.read(TRANSPORT_FAULT) == 0, "the shell reports a fault");
     require(!b.t.pll_broken, "the PLL is reconfigured against its rules");
-    require(b.t.sleeps >= 3 && !b.t.sleep_faults, "the SDRAM does not sleep as it should");
+    // The first retune comes before the chips are set up; a PAL run has one change more.
+    require(b.t.sleeps == (ntsc ? 2 : 3) && !b.t.sleep_faults,
+            "the SDRAM sleeps " + std::to_string(b.t.sleeps) + " times, with " + std::to_string(b.t.sleep_faults) + " faults");
     require(b.t.violations == 0, "the SDRAM saw broken timing rules");
     printf("%s board: ok. %d pictures and %d sound blocks arrived as the machine sent them\n", ntsc ? "NTSC" : "PAL",
            b.pictures, b.sounds);
