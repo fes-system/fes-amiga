@@ -75,7 +75,7 @@ module board_top
     function automatic int total(input logic [31:0] divider);        // high + low
         return divider[8] ? 1 : int'(divider[30:23]) + int'(divider[7:0]);
     endfunction
-    wire int     pll_n = pll_mn[8] ? 1 : int'(pll_mn[7:0]) + int'(pll_mn[16:9]);
+    wire signed [31:0] pll_n = pll_mn[8] ? 1 : int'(pll_mn[7:0]) + int'(pll_mn[16:9]);
     always_comb begin
 `ifdef FES_AMIGA_1200
         pll_fs = 34909091;
