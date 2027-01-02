@@ -279,7 +279,10 @@ module fes_de25_amiga_standard #(
     logic [6:0]  display_opcode;
     logic [7:0]  display_index;
     logic [15:0] display_argument, response_data;
-    logic        cpu_hdmi_valid = 1'b0, cpu_hdmi_error = 1'b0;
+    // Without this Quartus can clear it with display_request, which clears a register in the mailbox
+    // in the other polarity (LNT-30023).
+    (* altera_attribute = "-name ALLOW_SYNCH_CTRL_USAGE OFF" *) logic cpu_hdmi_valid = 1'b0;
+    logic        cpu_hdmi_error = 1'b0;
     logic [15:0] cpu_hdmi_data = '0;
     (* preserve, noprune, dont_merge *) logic cpu_hdmi_owns_scanout = 1'b0;
     (* preserve, noprune, dont_merge *) logic cpu_hdmi_crop_960 = 1'b0;
